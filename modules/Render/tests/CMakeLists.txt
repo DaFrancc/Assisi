@@ -1,5 +1,6 @@
 add_executable(Assisi-Render-Tests
   main.cpp
+  TestAmdgpuTelemetry.cpp
   TestBloom.cpp
   TestCelestial.cpp
   TestClouds.cpp

@@ -92,7 +92,7 @@ extern bool g_useHardwareTicks;
 [[nodiscard]] std::uint64_t ReadFallbackTicks() noexcept;
 
 /// @brief Per-thread capture state. Allocated on first emit, never freed —
-/// which makes late-thread teardown (Jolt's pool, the NVML worker, static
+/// which makes late-thread teardown (Jolt's pool, the GPU telemetry worker, static
 /// destructors) a non-issue rather than a lifetime puzzle.
 struct ThreadBuffer
 {

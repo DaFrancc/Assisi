@@ -108,12 +108,12 @@ private:
 
     bool _showOptions = false;
 
-    /// NVIDIA GPU telemetry (clocks/power/util/temp). Initialises NVML on first
-    /// poll, so it costs nothing until the overlay is opened, and reports an
-    /// invalid sample on non-NVIDIA systems.
+    /// GPU telemetry (clocks/power/util/temp) for NVIDIA cards, and AMD cards on
+    /// Linux. Starts on first poll, so it costs nothing until the overlay is
+    /// opened, and reports an invalid sample on any other card.
     Assisi::Render::GpuTelemetry _gpuTelemetry;
 
-    /// Ring buffers behind the telemetry graphs, advanced once per fresh NVML
+    /// Ring buffers behind the telemetry graphs, advanced once per fresh driver
     /// sample (~5 Hz, gated on `GpuTelemetrySample::sequence`) rather than per
     /// frame, so they span ~30 s whatever the frame rate. `_gpuTelemetryOffset`
     /// is the next write slot and the chronological start ImPlot wants;

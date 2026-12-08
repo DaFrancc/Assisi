@@ -65,7 +65,7 @@ ClockGuard EvaluateClockGuard(std::span<const PerfSample> samples)
 {
     ClockGuard guard;
 
-    // One entry per *distinct* NVML reading rather than per frame. Frames
+    // One entry per *distinct* telemetry reading rather than per frame. Frames
     // sharing a sequence share a reading, so keeping the duplicates would let a
     // fast run claim hundreds of clock samples it never took, and weight the
     // trend by frame rate rather than by time.
@@ -103,7 +103,7 @@ ClockGuard EvaluateClockGuard(std::span<const PerfSample> samples)
     {
         // Not a pass. Without telemetry there is no evidence the clock held, and
         // the honest report is that the guard could not run — a capture on a
-        // machine with no NVML is still useful for A/B against another capture
+        // machine with no telemetry is still useful for A/B against another capture
         // on the same machine, but it must not be quoted as an absolute.
         guard.trustworthy = false;
         guard.reason      = "no GPU telemetry available, so clock stability could not be checked";
@@ -112,7 +112,7 @@ ClockGuard EvaluateClockGuard(std::span<const PerfSample> samples)
 
     if (guard.telemetrySamples < kMinTelemetrySamples)
     {
-        // Not a verdict either way. The run was too short for NVML to have
+        // Not a verdict either way. The run was too short for the driver to have
         // sampled the clock enough times to say whether it held, and inventing a
         // trend from a handful of readings is worse than admitting the gap.
         guard.reason = Core::Format("only {} independent GPU telemetry readings (need {}): the run was too short "

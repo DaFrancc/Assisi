@@ -53,7 +53,7 @@ namespace
 // --- Process-wide state -----------------------------------------------------
 //
 // Everything here is deliberately never destroyed. Threads can emit during
-// static destruction (Jolt's pool, the NVML worker), and a capture runtime that
+// static destruction (Jolt's pool, the GPU telemetry worker), and a capture runtime that
 // tears itself down while its producers are still alive trades a profiling
 // feature for a shutdown crash.
 

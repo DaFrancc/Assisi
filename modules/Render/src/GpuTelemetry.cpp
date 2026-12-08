@@ -2,10 +2,13 @@
 
 #include <Assisi/Render/GpuTelemetry.hpp>
 
+#include <Assisi/Render/AmdgpuTelemetry.hpp>
+
 #include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -124,6 +127,8 @@ void *resolve(LibHandle lib, const char *base)
 }
 
 constexpr auto kThrottle = std::chrono::milliseconds(200);
+
+constexpr const char *kDrmRoot = "/sys/class/drm";
 } // namespace
 
 namespace Assisi::Render
@@ -157,6 +162,16 @@ struct GpuTelemetry::Impl
     };
     PowerSource powerSource  = PowerSource::None;
     unsigned int powerFieldId = kNvmlFiDevPowerInstant; // which field id worked, when Field
+
+    // Which driver the readings come from: NVML for NVIDIA cards, else amdgpu's sysfs files for AMD cards on Linux.
+    enum class Source : std::uint8_t
+    {
+        None,
+        Nvml,
+        Amdgpu
+    };
+    Source source = Source::None;
+    AmdgpuTelemetry amdgpu;
 
     GpuTelemetrySample working; // the worker's scratch sample (name + accumulating fields + sequence)
 
@@ -253,12 +268,47 @@ struct GpuTelemetry::Impl
         working.powerSupported = (powerSource != PowerSource::None);
     }
 
+    // Opens NVML, else the amdgpu files, and records which one answered.
+    void OpenSource()
+    {
+        Initialize();
+        if (ok)
+        {
+            source = Source::Nvml;
+            return;
+        }
+        Cleanup();
+
+        // Where libdrm installs its table of AMD card names: distribution packages, then AMD's own driver packages.
+        const std::array<std::filesystem::path, 2> idsFiles = {"/usr/share/libdrm/amdgpu.ids",
+                                                               "/opt/amdgpu/share/libdrm/amdgpu.ids"};
+        if (amdgpu.Open(kDrmRoot, idsFiles, working))
+        {
+            source = Source::Amdgpu;
+        }
+    }
+
     // Query every metric once into `working` and bump its sequence. Worker thread
     // only; these are the blocking driver calls we moved off the render thread.
     void QueryOnce()
     {
         ++working.sequence;
+        switch (source)
+        {
+        case Source::Nvml:
+            QueryNvml();
+            break;
+        case Source::Amdgpu:
+            amdgpu.Query(working);
+            break;
+        case Source::None:
+            break;
+        }
+        working.valid = true;
+    }
 
+    void QueryNvml()
+    {
         // Query each metric independently; a driver that doesn't support one
         // (e.g. power on some laptop GPUs) leaves that field at 0 rather than
         // sinking the whole sample.
@@ -295,8 +345,6 @@ struct GpuTelemetry::Impl
             working.memUsedBytes  = m.used;
             working.memTotalBytes = m.total;
         }
-
-        working.valid = true;
     }
 
     void Cleanup()
@@ -308,17 +356,16 @@ struct GpuTelemetry::Impl
         lib = nullptr;
     }
 
-    // Background loop: initialise NVML, then re-query every kThrottle and publish
-    // the result under `mutex`, until the dtor sets `stop`. If NVML isn't
-    // available we clean up and exit; `shared` stays valid=false so Poll() reports
+    // Background loop: open a source, then re-query every kThrottle and publish
+    // the result under `mutex`, until the dtor sets `stop`. With no source the
+    // worker exits and `shared` stays valid=false, so Poll() reports
     // "unavailable". The kThrottle sleep is a cv wait so shutdown is prompt rather
     // than blocking on a full interval.
     void Run()
     {
-        Initialize();
-        if (!ok)
+        OpenSource();
+        if (source == Source::None)
         {
-            Cleanup();
             return;
         }
 
@@ -341,7 +388,7 @@ struct GpuTelemetry::Impl
     const GpuTelemetrySample &Poll()
     {
         // Spin the worker up on first use, so an app that never opens the overlay
-        // never starts the thread or pays the NVML init cost.
+        // never starts the thread or pays the driver's init cost.
         if (!started)
         {
             started = true;

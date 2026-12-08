@@ -21,7 +21,7 @@ At the top:
 | **CPU**, **GPU**, **Frame** | How long the last frame took on the processor and on the graphics card, in milliseconds, and the frame rate. |
 | **Frame Time (ms)** | A graph of the last 360 frames, the processor's in orange and the graphics card's in green. A spike is one slow frame. |
 | **Avg**, **1% low**, **Min/Max** | The average frame time over that graph, the slowest 1% of frames, and the fastest and slowest. |
-| **Clock**, **Util**, **Power**, **VRAM** | The graphics card's speed, how busy it is, its power use and temperature, and its memory. Only on NVIDIA cards. |
+| **Clock**, **Util**, **Power**, **VRAM** | The graphics card's speed, how busy it is, its power use and temperature, and its memory. On NVIDIA cards, and on AMD cards on Linux. |
 
 A frame takes as long as the slower of the two. If **GPU** is much larger than
 **CPU**, the graphics card is the limit, and lowering graphics settings helps.

@@ -20,7 +20,7 @@ using namespace Assisi::App;
 namespace
 {
 
-// Each call advances the NVML sequence, so a sample is a fresh driver reading
+// Each call advances the telemetry sequence, so a sample is a fresh driver reading
 // unless a test deliberately reuses one. Real NVML is polled far slower than the
 // frame rate — see FramesPerReading below for the case that models.
 uint64_t g_sequence = 0;
