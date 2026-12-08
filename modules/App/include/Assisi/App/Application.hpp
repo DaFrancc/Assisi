@@ -806,8 +806,8 @@ private:
     /// before the debug UI draws, so it has to be the next one.
     bool _captureImagePending = false;
 
-    /// NVML readings taken alongside a capture's frame times. Its worker spins
-    /// up on the first Poll(), so a non-capture run never initialises NVML —
+    /// GPU telemetry readings taken alongside a capture's frame times. Its worker
+    /// spins up on the first Poll(), so a non-capture run never starts it —
     /// the F11 overlay keeps its own for the same reason.
     Render::GpuTelemetry _captureTelemetry;
 

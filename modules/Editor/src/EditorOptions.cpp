@@ -928,7 +928,7 @@ bool EditorOptionsPanel::Draw(const Frame &frame)
         ImGui::Text("CPU: %5.2f ms    GPU: %5.2f ms", frame.cpuFrameMs, frame.gpuFrameMs);
         ImGui::Text("Frame: %5.2f ms (%d FPS)", fps > 0 ? 1000.0 / fps : 0.0, fps);
 
-        // Hardware telemetry (NVIDIA/NVML), next to the GPU frame time because it
+        // Hardware telemetry (NVML or amdgpu), next to the GPU frame time because it
         // explains it: a capped frame rate downclocks the GPU, so identical work
         // takes longer and GPU-ms rises with nothing about the scene changed. Low
         // clock and power beside a high GPU-ms is that, not a regression.
@@ -950,7 +950,7 @@ bool EditorOptionsPanel::Draw(const Frame &frame)
                 // `unsigned long long` on Windows, so a literal is wrong on one of them.
                 ImGui::Text("VRAM:  %" PRIu64 " / %" PRIu64 " MiB", gpu.memUsedBytes >> 20, gpu.memTotalBytes >> 20);
 
-            // One point per fresh NVML reading, not per frame. Poll() is throttled, so
+            // One point per fresh driver reading, not per frame. Poll() is throttled, so
             // the sequence bumps ~5x/s and the graphs span ~30 s of history whatever
             // the frame rate.
             if (gpu.sequence != _lastGpuSequence)
@@ -1053,7 +1053,7 @@ bool EditorOptionsPanel::Draw(const Frame &frame)
         }
         else
         {
-            ImGui::TextDisabled("GPU telemetry unavailable (NVML not found)");
+            ImGui::TextDisabled("GPU telemetry unavailable (needs NVIDIA, or AMD on Linux)");
         }
 
         // CPU and GPU share one y-axis, so their heights compare directly. The top is
