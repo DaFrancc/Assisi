@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <Assisi/Core/Errors.hpp>
+#include <Assisi/Image/Codec.hpp>
 #include <Assisi/Image/Image.hpp>
 
 namespace Assisi::Image
@@ -50,13 +51,6 @@ namespace Assisi::Image
 [[nodiscard]] std::expected<DecodedImage, Core::AssetError> DecodeTexture(std::string_view vpath,
                                                                           ColorSpace colorSpace,
                                                                           float alphaCutoff) noexcept;
-
-/// @brief An image's size in pixels.
-struct ImageExtent
-{
-    std::uint32_t width = 0;
-    std::uint32_t height = 0;
-};
 
 /// @brief The size of the image file held in @p bytes, read from its header
 /// without decoding a pixel.

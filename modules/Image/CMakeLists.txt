@@ -4,8 +4,10 @@ Assisi_apply_defaults(Assisi-Image)
 target_sources(Assisi-Image
   PUBLIC
     "include/Assisi/Image/Image.hpp"
+    "include/Assisi/Image/Codec.hpp"
     "include/Assisi/Image/CookedTexture.hpp"
   PRIVATE
+    "src/Codec.cpp"
     "src/CookedTexture.cpp"
     "src/Image.cpp"
 )
@@ -19,13 +21,17 @@ target_link_libraries(Assisi-Image
   PUBLIC
     # Core: Errors, Logger and the bit streams a cooked texture reads through.
     Assisi::Core
+  PRIVATE
+    # The PNG codec behind Codec.hpp, compiled into this library alone.
+    stb::stb
 )
 
 add_library(Assisi::Image ALIAS Assisi-Image)
 
-# Decoding image files and block-compressing them: what the editor and the cook
-# do to source images, and a shipped game never does. A library of its own so the
-# game's link cannot reach the codecs at all. Leaving them in Assisi-Image and
+# Decoding source images in every format an artist may use, and block-compressing
+# them: what the editor and the cook do, and a shipped game never does. A game
+# reads and writes pictures through Codec.hpp in Assisi-Image, which knows only
+# PNG. This is a library of its own so the game's link cannot reach the rest. Leaving them in Assisi-Image and
 # relying on the linker to skip unreferenced objects is not enough: an archive
 # member is also pulled in to satisfy a symbol it happens to share with anything
 # already linked, and that is decided by link order and optimisation level.

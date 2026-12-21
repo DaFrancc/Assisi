@@ -27,6 +27,7 @@ enum class AssetErrorCode : std::uint8_t
     UnknownAssetId,      ///< An AssetProvider was asked for an id it does not serve.
     UnsupportedEncoding, ///< The data is valid, but in a form this build cannot read: an MP3, an encrypted pak slice.
     CorruptAsset,        ///< The file reads, but its contents are not what its format says they should be.
+    TooLarge,            ///< The contents are larger than the caller, or this build, accepts.
     CorruptArchive,      ///< A pak's header, index or slice does not read as the format says it should.
     WrongType,           ///< The asset was asked for as a type its kind does not load into.
     Count_,

@@ -17,6 +17,7 @@
 - [Blending and smoothing values](math.md)
 - [Splines](splines.md)
 - [Strings](strings.md)
+- [Reading and writing images](images.md)
 - [Input](input.md)
 - [Players](players.md)
 - [Events](events.md)

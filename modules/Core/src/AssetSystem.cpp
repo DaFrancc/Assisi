@@ -60,6 +60,8 @@ std::string_view ToString(AssetErrorCode code) noexcept
         return "the data is stored in a form this build cannot read";
     case AssetErrorCode::CorruptAsset:
         return "the file's contents are corrupt";
+    case AssetErrorCode::TooLarge:
+        return "the contents are larger than is accepted";
     case AssetErrorCode::CorruptArchive:
         return "the package is corrupt";
     case AssetErrorCode::WrongType:

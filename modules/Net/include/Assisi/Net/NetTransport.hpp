@@ -94,6 +94,10 @@ enum class Lane : std::uint8_t
 /// @brief Number of lanes configured on every connection. Keep in sync with Lane.
 inline constexpr std::uint32_t LaneCount = 3;
 
+/// @brief The largest message NetTransport::Send takes, in bytes. Anything
+/// larger has to be split by the sender and put back together by the receiver.
+inline constexpr std::size_t kMaxMessageBytes = std::size_t{512} * 1024;
+
 /// @brief The range of close reasons a caller may give Close(), for its peer to
 /// read off its Disconnected event. GNS's own application range.
 inline constexpr std::int32_t kCloseReasonAppMin = 1000;
@@ -246,7 +250,8 @@ public:
     void Close(ConnectionId connection, bool linger = true, std::int32_t reason = 0);
 
     /// @brief Queue @p data for delivery on @p lane with @p mode.
-    /// @return false if the handle is unknown/closed or GNS rejected the send.
+    /// @return false if the handle is unknown/closed, @p data is over
+    /// kMaxMessageBytes, or GNS rejected the send; LastError() says which.
     /// A true return means "accepted for delivery", not "delivered".
     bool Send(ConnectionId connection, std::span<const std::byte> data, SendMode mode, Lane lane);
 

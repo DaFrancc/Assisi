@@ -33,6 +33,9 @@ namespace Assisi::Net
 namespace
 {
 
+static_assert(kMaxMessageBytes == static_cast<std::size_t>(k_cbMaxSteamNetworkingSocketsMessageSizeSend),
+              "kMaxMessageBytes must be the largest message GNS sends");
+
 /// Lane priorities handed to ConfigureConnectionLanes, indexed by Lane. Lower
 /// value = higher priority, so Snapshot outranks Control outranks Bulk: a late
 /// snapshot is worthless (the next one replaces it), while control traffic is
@@ -615,6 +618,11 @@ bool NetTransport::Send(ConnectionId connection, std::span<const std::byte> data
     if (it == _impl->byId.end())
     {
         _impl->lastError = "unknown connection";
+        return false;
+    }
+    if (data.size() > kMaxMessageBytes)
+    {
+        _impl->lastError = "the message is larger than kMaxMessageBytes";
         return false;
     }
 

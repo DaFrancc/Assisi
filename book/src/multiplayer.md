@@ -624,6 +624,21 @@ it's neither or both.
 host refuses the intent unless the sender controls that entity, usually their
 own character. Other entity fields are just data: a player can name any door.
 
+### How large a message can be
+
+Keep messages small: a few numbers and entities. Two limits stop larger ones:
+
+- **A list in a message holds at most 4096 elements.** The machine that receives
+  a longer one can't read the message.
+- **A whole message is at most 512 KiB**, `Net::kMaxMessageBytes`. A larger one
+  is not sent.
+
+To send something bigger, such as a picture, split its bytes into several
+reliable messages of at most 4096 bytes each, and join them on the other side.
+Reliable messages arrive in the order they were sent. The host drops more than 60
+of the same intent in one second, so a player's machine sending a large picture
+must spread the pieces over time.
+
 ### Sending
 
 Every system reaches the network through `ctx.net`:
