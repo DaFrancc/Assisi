@@ -2,13 +2,13 @@
 
 #include <Assisi/Render/FrameCapture.hpp>
 
+#include <Assisi/Core/Errors.hpp>
 #include <Assisi/Core/Logger.hpp>
-
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include <stb_image_write.h>
+#include <Assisi/Image/Codec.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <vector>
 
@@ -16,7 +16,7 @@ namespace Assisi::Render
 {
 namespace
 {
-/// Bytes per pixel of the 8-bit RGBA formats this reads, and of the PNG it writes.
+/// Bytes per pixel of the 8-bit RGBA formats this reads, and of the image it gives.
 constexpr std::size_t kChannels = 4;
 
 /// Written into every pixel's alpha: a screenshot carrying the scene's alpha reads
@@ -124,13 +124,11 @@ std::optional<CapturedImage> FrameCapture::Read(nvrhi::IDevice *device)
 
 bool FrameCapture::WritePng(const CapturedImage &image, const std::string &path)
 {
-    const int32_t written =
-        stbi_write_png(path.c_str(), static_cast<int32_t>(image.width), static_cast<int32_t>(image.height),
-                       static_cast<int32_t>(kChannels), image.rgba.data(),
-                       static_cast<int32_t>(static_cast<std::size_t>(image.width) * kChannels));
-    if (written == 0)
+    const std::expected<void, Core::AssetError> written = Image::WriteFile(
+        path, Image::ImageFormat::Png, image.rgba, {.width = image.width, .height = image.height});
+    if (!written)
     {
-        Core::Log::Error("FrameCapture: could not write '{}'.", path);
+        Core::Log::Error("FrameCapture: could not write '{}': {}.", path, Core::ToString(written.error()));
         return false;
     }
 

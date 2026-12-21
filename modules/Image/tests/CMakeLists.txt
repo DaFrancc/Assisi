@@ -1,5 +1,6 @@
 add_executable(Assisi-Image-Tests
   main.cpp
+  TestCodec.cpp
   TestImageLayout.cpp
   TestCompress.cpp
   TestCookedTexture.cpp
