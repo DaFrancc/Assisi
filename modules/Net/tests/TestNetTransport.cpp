@@ -173,6 +173,27 @@ TEST_CASE("loopback pair delivers reliable and unreliable messages on both lanes
     CHECK(input->connection == host);
 }
 
+TEST_CASE("the largest message arrives whole, and one byte more is refused by name")
+{
+    std::unique_ptr<NetTransport> owned = MakeTransport();
+    NetTransport &transport = *owned;
+
+    const auto [host, client] = transport.CreateLoopbackPair();
+    REQUIRE(host != InvalidConnection);
+
+    std::vector<std::byte> payload(kMaxMessageBytes, std::byte{0x5a});
+    CHECK(transport.Send(host, payload, SendMode::Reliable, Lane::Bulk));
+
+    std::vector<std::vector<NetEvent>> received;
+    REQUIRE(PumpUntil({&transport}, received,
+                      [](const auto &e) { return CountOfType(e[0], NetEvent::Type::Message) == 1; }));
+    CHECK(received[0].back().payload == payload);
+
+    payload.push_back(std::byte{0x5a});
+    CHECK_FALSE(transport.Send(host, payload, SendMode::Reliable, Lane::Bulk));
+    CHECK(transport.LastError() == "the message is larger than kMaxMessageBytes");
+}
+
 TEST_CASE("loopback pair reports a close to the other end")
 {
     std::unique_ptr<NetTransport> owned = MakeTransport();
