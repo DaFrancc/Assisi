@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstring>
+#include <numbers>
 #include <vector>
 
 namespace Assisi::Audio
@@ -63,6 +65,32 @@ struct Ramp
     }
 };
 
+/// @brief How a sound's clip reaches the two ears.
+struct EarMix
+{
+    float left = 1.0f;
+    float right = 1.0f;
+    /// 1 keeps the clip's two channels apart, 0 gives each ear their average.
+    float width = 1.0f;
+};
+
+/// The defaults play a clip as it is written.
+constexpr EarMix kAsWritten{};
+
+/// The angle of a sound straight ahead; one fully right is at twice it.
+constexpr float kCentreAngle = 0.25f * std::numbers::pi_v<float>;
+
+/// The ears' levels are the cosine and sine of one angle, so their power sums
+/// to the same whichever way the sound lies.
+EarMix MixFor(const SoundPlacement &placement)
+{
+    const float distance = std::max(glm::length(placement.position), kCentringDistance);
+    // -1 fully left, 1 fully right.
+    const float side = placement.position.x / distance;
+    const float angle = (side + 1.0f) * kCentreAngle;
+    return {.left = std::cos(angle), .right = std::sin(angle), .width = 0.0f};
+}
+
 /// @brief A bus: sums everything attached to its input and scales it by its volume.
 ///
 /// miniaudio's own gainer is not used: its vectorised path advances the gain
@@ -75,8 +103,8 @@ struct BusNode
     bool initialised = false;
 };
 
-/// @brief One claimed clip: copies its samples out at its own volume, loops,
-///        pauses and fades out when stopped.
+/// @brief One claimed clip: copies its samples out at its own volume and
+///        placement, loops, pauses and fades out when stopped.
 ///
 /// `clip`, `samples`, `frames` and `bus` are written by the game thread only
 /// while the node is detached; attaching it publishes them to the audio thread,
@@ -94,6 +122,10 @@ struct SoundNode
     Ramp volume;
     /// 1 while playing, 0 while paused.
     Ramp presence;
+    /// An EarMix, ramped.
+    Ramp left;
+    Ramp right;
+    Ramp width;
     float fadeLevel = 1.0f;
     std::uint32_t generation = 0;
     std::uint16_t bus = 0;
@@ -112,6 +144,12 @@ constexpr float kFadeStep = 1.0f / static_cast<float>(kSoundFadeFrames);
 /// @brief A sound's presence while it plays and while it is paused.
 constexpr float kPresent = 1.0f;
 constexpr float kAbsent = 0.0f;
+
+/// @brief What a sound that is not advancing plays.
+constexpr std::array<float, kChannelCount> kSilentFrame{};
+
+// ProcessSound writes a left and a right.
+static_assert(kChannelCount == 2);
 
 void ProcessBus(ma_node *node, const float **framesIn, ma_uint32 * /*frameCountIn*/, float **framesOut,
                 ma_uint32 *frameCountOut)
@@ -142,11 +180,17 @@ void ProcessSound(ma_node *node, const float ** /*framesIn*/, ma_uint32 * /*fram
     const bool stopping = sound->stopping.load(std::memory_order_relaxed);
     sound->volume.Begin(kVolumeRampFrames);
     sound->presence.Begin(kSoundFadeFrames);
+    sound->left.Begin(kVolumeRampFrames);
+    sound->right.Begin(kVolumeRampFrames);
+    sound->width.Begin(kVolumeRampFrames);
 
     for (ma_uint32 frame = 0; frame < frames; ++frame)
     {
         const float volume = sound->volume.Next();
         const float presence = sound->presence.Next();
+        const float left = sound->left.Next();
+        const float right = sound->right.Next();
+        const float width = sound->width.Next();
         if (stopping)
         {
             sound->fadeLevel = std::max(0.0f, sound->fadeLevel - kFadeStep);
@@ -155,11 +199,11 @@ void ProcessSound(ma_node *node, const float ** /*framesIn*/, ma_uint32 * /*fram
 
         // A paused sound that has faded all the way out holds its place.
         const bool advancing = presence > kAbsent && sound->cursor < sound->frames;
-        for (std::uint32_t channel = 0; channel < kChannelCount; ++channel)
-        {
-            const float sample = advancing ? sound->samples[sound->cursor * kChannelCount + channel] : 0.0f;
-            out[frame * kChannelCount + channel] = sample * gain;
-        }
+        const float *in = advancing ? &sound->samples[sound->cursor * kChannelCount] : kSilentFrame.data();
+        // Exactly the clip's own samples at full width.
+        const float middle = 0.5f * (in[0] + in[1]) * (1.0f - width);
+        out[frame * kChannelCount] = (in[0] * width + middle) * left * gain;
+        out[frame * kChannelCount + 1] = (in[1] * width + middle) * right * gain;
         if (advancing)
         {
             ++sound->cursor;
@@ -381,6 +425,9 @@ std::expected<SoundHandle, AudioError> Mixer::Claim(std::shared_ptr<const PcmCli
         sound.bus = bus.index;
         sound.volume.Reset(kMaxVolume);
         sound.presence.Reset(kPresent);
+        sound.left.Reset(kAsWritten.left);
+        sound.right.Reset(kAsWritten.right);
+        sound.width.Reset(kAsWritten.width);
         sound.looping.store(false, std::memory_order_relaxed);
         sound.stopping.store(false, std::memory_order_relaxed);
         sound.finished.store(false, std::memory_order_relaxed);
@@ -434,6 +481,28 @@ void Mixer::SetLooping(SoundHandle sound, bool looping)
     if (_impl->IsLive(sound))
     {
         _impl->sounds[sound.index].looping.store(looping, std::memory_order_relaxed);
+    }
+}
+
+void Mixer::SetPlacement(SoundHandle sound, const std::optional<SoundPlacement> &placement)
+{
+    if (!_impl->IsLive(sound))
+    {
+        return;
+    }
+    SoundNode &node = _impl->sounds[sound.index];
+    const EarMix mix = placement ? MixFor(*placement) : kAsWritten;
+    if (node.attached)
+    {
+        node.left.target.store(mix.left, std::memory_order_relaxed);
+        node.right.target.store(mix.right, std::memory_order_relaxed);
+        node.width.target.store(mix.width, std::memory_order_relaxed);
+    }
+    else
+    {
+        node.left.Reset(mix.left);
+        node.right.Reset(mix.right);
+        node.width.Reset(mix.width);
     }
 }
 

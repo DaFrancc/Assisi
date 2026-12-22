@@ -10,7 +10,9 @@
 /// not here: what is here is the single answer to "which Camera does this scene
 /// nominate", so the two hosts cannot disagree about it.
 
+#include <Assisi/ECS/Entity.hpp>
 #include <Assisi/ECS/SceneFwd.hpp>
+#include <Assisi/ECS/WorldMatrix.hpp>
 #include <Assisi/Math/GLM.hpp>
 #include <Assisi/Runtime/Camera.hpp>
 #include <Assisi/Runtime/Components.hpp>
@@ -58,5 +60,10 @@ struct SceneView
 /// silence, because the symptom otherwise is a view through a camera nobody
 /// meant, which reads as the intended one being broken.
 [[nodiscard]] std::optional<SceneView> ActiveSceneCamera(ECS::Scene &scene);
+
+/// @brief Where a view from @p entity stands and faces: its WorldMatrix, with
+///        its Runtime::CameraDrawPose applied when it has one. Empty without a
+///        WorldMatrix, which every Transform brings.
+[[nodiscard]] std::optional<ECS::WorldMatrix> ViewpointOf(const ECS::Scene &scene, ECS::Entity entity);
 
 } // namespace Assisi::App

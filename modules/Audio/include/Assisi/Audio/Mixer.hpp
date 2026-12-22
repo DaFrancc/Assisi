@@ -25,13 +25,18 @@ namespace Assisi::Audio
 inline constexpr float kMinVolume = 0.0f;
 inline constexpr float kMaxVolume = 1.0f;
 
-/// @brief How long a bus or a sound takes to reach a new volume: long enough not
-/// to click, short enough that a slider feels immediate.
+/// @brief How long a bus or a sound takes to reach a new volume, and a sound to
+/// move between the ears: long enough not to click, short enough that a slider
+/// feels immediate.
 inline constexpr std::uint32_t kVolumeRampFrames = kSampleRate / 50;
 
 /// @brief How long a stopped or paused sound takes to fade to silence rather
 /// than cut off, and a resumed one to fade back in.
 inline constexpr std::uint32_t kSoundFadeFrames = kSampleRate / 100;
+
+/// @brief How near its listener a placed sound starts to centre (m). Without it a
+/// sound passing through the listener would jump from one ear to the other.
+inline constexpr float kCentringDistance = 1.0f;
 
 /// @brief Sounds that can play at once. Every slot is built up front, so
 /// attaching a sound never allocates.
@@ -72,6 +77,11 @@ class Mixer final : public AudioRenderer, public SoundOutput
     void Play(SoundHandle sound) override;
     void SetVolume(SoundHandle sound, float volume) override;
     void SetLooping(SoundHandle sound, bool looping) override;
+
+    /// @brief Pans @p sound between the ears by how far to the listener's side it
+    ///        is. A placed clip's two channels are heard as one, equally loud in
+    ///        all whichever way it lies. Distance and velocity change nothing.
+    void SetPlacement(SoundHandle sound, const std::optional<SoundPlacement> &placement) override;
     void Pause(SoundHandle sound) override;
     void Resume(SoundHandle sound) override;
     void Hold(SoundHandle sound) override;

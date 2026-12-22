@@ -35,6 +35,8 @@ target_link_libraries(Assisi-Audio
   PUBLIC
     # Core: the Logger a device reports a move to another device through.
     Assisi::Core
+    # Math: the vectors a sound is placed with.
+    Assisi::Math
   PRIVATE
     # Hidden behind pimpls: a consumer plays samples and must not inherit the
     # backend's header to do it.

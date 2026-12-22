@@ -1,12 +1,18 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
 #include <Assisi/App/AudioSystems.hpp>
 
+#include <Assisi/App/SceneCamera.hpp>
 #include <Assisi/App/SystemRegistry.hpp>
 #include <Assisi/App/World.hpp>
 #include <Assisi/Audio/AudioError.hpp>
 #include <Assisi/Core/AssetStore.hpp>
 #include <Assisi/Core/Logger.hpp>
+#include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/ECS/Scene.hpp>
+#include <Assisi/ECS/WorldMatrix.hpp>
+#include <Assisi/Math/GLM.hpp>
+#include <Assisi/Runtime/AudioListener.hpp>
+#include <Assisi/Runtime/Camera.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -62,6 +68,7 @@ bool StartSound(Runtime::AudioEmitter &emitter, std::shared_ptr<const Audio::Pcm
     const Audio::SoundHandle sound = *claimed;
     output.SetVolume(sound, emitter.volume);
     output.SetLooping(sound, emitter.looping);
+    output.SetPlacement(sound, emitter.placement);
     if (IsPaused(emitter))
     {
         output.Pause(sound);
@@ -101,6 +108,132 @@ Runtime::AudioEmitter *EmitterOf(World &world, ECS::Entity target, std::string_v
 std::shared_ptr<const Audio::PcmClip> ClipOf(const Runtime::AudioEmitter &emitter, Core::AssetStore *assets)
 {
     return assets != nullptr ? assets->Resolve<Audio::PcmClip>(emitter.clip) : nullptr;
+}
+
+/// The entity a world is heard from, and where it stands and faces.
+struct Listener
+{
+    ECS::WorldMatrix world;
+    ECS::Entity entity;
+};
+
+/// What a world keeps of its listener from one frame to the next.
+struct ListenerMemory
+{
+    /// Where it was last frame. Empty when nothing was placed then.
+    std::optional<glm::dvec3> position;
+    ECS::Entity entity = ECS::NullEntity;
+    bool warnedOfSeveral = false;
+};
+
+/// The first active AudioListener, or the active camera when there is none.
+std::optional<Listener> FindListener(ECS::Scene &scene, ListenerMemory &memory)
+{
+    std::optional<Listener> found;
+    for (auto [entity, listener] : scene.Query<Runtime::AudioListener>())
+    {
+        const std::optional<ECS::WorldMatrix> world = listener.isActive ? ViewpointOf(scene, entity) : std::nullopt;
+        if (!world)
+        {
+            continue;
+        }
+        if (!found)
+        {
+            found = Listener{.world = *world, .entity = entity};
+        }
+        else if (!memory.warnedOfSeveral)
+        {
+            memory.warnedOfSeveral = true;
+            Core::Log::Warn("AudioListener: more than one is active; hearing from the first one found. Clear "
+                            "isActive on the others.");
+        }
+    }
+    if (found)
+    {
+        return found;
+    }
+    if (const std::optional<SceneView> view = ActiveSceneCamera(scene))
+    {
+        return Listener{.world = view->world, .entity = view->entity};
+    }
+    return std::nullopt;
+}
+
+/// How fast something now at @p now moves (m/s), having been at @p last a frame
+/// of @p dt ago. Still when it was nowhere last frame.
+glm::vec3 VelocitySince(const std::optional<glm::dvec3> &last, const glm::dvec3 &now, float dt)
+{
+    return last && dt > 0.f ? glm::vec3(now - *last) / dt : glm::vec3{0.f};
+}
+
+/// Works out where every emitter's sounds are heard from this frame.
+void PlaceEmitters(const SystemContext &ctx)
+{
+    ECS::Scene &scene = ctx.world.scene;
+    ListenerMemory &memory = ctx.world.resources.Get<ListenerMemory>();
+
+    bool anyInWorld = false;
+    for (auto [entity, emitter] : scene.Query<Mut<Runtime::AudioEmitter>>())
+    {
+        emitter.placement.reset();
+        if (emitter.space == Runtime::EmitterSpace::InWorld && scene.Has<ECS::WorldMatrix>(entity))
+        {
+            anyInWorld = true;
+        }
+        else
+        {
+            emitter.lastPosition.reset();
+        }
+    }
+    if (!anyInWorld)
+    {
+        memory.position.reset();
+        return;
+    }
+
+    // What the Ui systems made or moved has not been placed since; an emitter
+    // just made would be heard from the world's origin.
+    ctx.world.propagationTick = ECS::PropagateTransforms(scene, ctx.world.propagationTick);
+
+    const std::optional<Listener> listener = FindListener(scene, memory);
+    glm::dvec3 origin{0.0};
+    glm::vec3 listenerVelocity{0.f};
+    glm::mat3 toListener{1.f};
+    if (listener)
+    {
+        origin = ECS::WorldPositionOf(listener->world);
+        // A change of listener is a cut, not motion.
+        if (listener->entity == memory.entity)
+        {
+            listenerVelocity = VelocitySince(memory.position, origin, ctx.dt);
+        }
+        toListener = glm::mat3(Runtime::ViewMatrix(ECS::MatrixFrom(listener->world, origin)));
+        memory.position = origin;
+        memory.entity = listener->entity;
+    }
+    else
+    {
+        memory.position.reset();
+    }
+
+    for (auto [entity, emitter] : scene.Query<Mut<Runtime::AudioEmitter>>())
+    {
+        const ECS::WorldMatrix *world = scene.Get<ECS::WorldMatrix>(entity);
+        if (emitter.space != Runtime::EmitterSpace::InWorld || world == nullptr)
+        {
+            continue;
+        }
+        const glm::dvec3 position = ECS::WorldPositionOf(*world);
+        const glm::vec3 velocity = VelocitySince(emitter.lastPosition, position, ctx.dt) - listenerVelocity;
+        emitter.lastPosition = position;
+        if (listener)
+        {
+            // Subtracted as doubles: a float holds the difference, not the positions.
+            const glm::vec3 offset{position - origin};
+            emitter.placement =
+                Audio::SoundPlacement{.position = toListener * offset, .velocity = toListener * velocity};
+        }
+    }
 }
 
 } // namespace
@@ -210,6 +343,7 @@ void AdvanceEmitter(Runtime::AudioEmitter &emitter, std::shared_ptr<const Audio:
         output.Hold(sound);
         // A volume changed in the inspector reaches what is already playing.
         output.SetVolume(sound, emitter.volume);
+        output.SetPlacement(sound, emitter.placement);
     }
     while (clip != nullptr && emitter.queued > 0 && emitter.playing.size() < Capacity(emitter))
     {
@@ -230,6 +364,9 @@ void PlayWorldSounds(const SystemContext &ctx)
     }
     Audio::SoundOutput &output = *ctx.mixer;
     ECS::Scene &scene = ctx.world.scene;
+
+    // Before anything starts, so a sound's first buffer is already placed.
+    PlaceEmitters(ctx);
 
     // The world's pause first, so a sound started below starts paused if it should.
     for (auto [entity, emitter] : scene.Query<Mut<Runtime::AudioEmitter>>())

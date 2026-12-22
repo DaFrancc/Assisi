@@ -1602,8 +1602,8 @@ add_subdirectory(modules/Math)
 # pixel format is a property of what the channel is for, so it belongs beside
 # MaterialData rather than in the renderer that happens to upload it.
 add_subdirectory(modules/Image)
-# Audio needs only Core: it plays samples and decodes files, and knows nothing
-# about entities. The layer that turns components into sound sits above ECS.
+# Audio needs only Core and Math: it plays samples and decodes files, and knows
+# nothing about entities. The layer that turns components into sound sits above ECS.
 add_subdirectory(modules/Audio)
 # Steam needs only Core; without the Steamworks SDK it builds a stand-in that
 # reports Steam unavailable.

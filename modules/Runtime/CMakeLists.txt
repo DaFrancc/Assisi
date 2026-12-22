@@ -7,6 +7,7 @@ target_sources(Assisi-Runtime
     "include/Assisi/Runtime/AnimatorStep.hpp"
     "include/Assisi/Runtime/AssetResolve.hpp"
     "include/Assisi/Runtime/AudioEmitter.hpp"
+    "include/Assisi/Runtime/AudioListener.hpp"
     "include/Assisi/Runtime/Blueprint.hpp"
     "include/Assisi/Runtime/CookedScene.hpp"
     "include/Assisi/Runtime/Camera.hpp"
@@ -91,6 +92,7 @@ assisi_reflect(
   TARGET Assisi-Runtime
   HEADERS
     include/Assisi/Runtime/AudioEmitter.hpp
+    include/Assisi/Runtime/AudioListener.hpp
     include/Assisi/Runtime/CameraPath.hpp
     include/Assisi/Runtime/Components.hpp
     include/Assisi/Runtime/EditorOnly.hpp

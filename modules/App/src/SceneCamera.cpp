@@ -10,6 +10,23 @@
 namespace Assisi::App
 {
 
+std::optional<ECS::WorldMatrix> ViewpointOf(const ECS::Scene &scene, ECS::Entity entity)
+{
+    const ECS::WorldMatrix *placed = scene.Get<ECS::WorldMatrix>(entity);
+    if (placed == nullptr)
+    {
+        return std::nullopt;
+    }
+    ECS::WorldMatrix world = *placed;
+    if (const Runtime::CameraDrawPose *drawn = scene.Get<Runtime::CameraDrawPose>(entity))
+    {
+        // Where it stands stays blended, so moving is as smooth as before.
+        world.inCell = glm::translate(glm::mat4(1.f), glm::vec3(world.inCell[3]) + drawn->offset) *
+                       glm::mat4_cast(drawn->rotation);
+    }
+    return world;
+}
+
 std::optional<SceneView> ActiveSceneCamera(ECS::Scene &scene)
 {
     std::optional<SceneView> found;
@@ -37,14 +54,8 @@ std::optional<SceneView> ActiveSceneCamera(ECS::Scene &scene)
             break;
         }
 
-        ECS::WorldMatrix world = *scene.Get<ECS::WorldMatrix>(entity);
-        if (const Runtime::CameraDrawPose *drawn = scene.Get<Runtime::CameraDrawPose>(entity))
-        {
-            // Where it stands stays blended, so moving is as smooth as before.
-            world.inCell = glm::translate(glm::mat4(1.f), glm::vec3(world.inCell[3]) + drawn->offset) *
-                           glm::mat4_cast(drawn->rotation);
-        }
-        found = SceneView{.world = world, .pose = *transform, .camera = sceneCamera, .entity = entity};
+        found = SceneView{
+            .world = *ViewpointOf(scene, entity), .pose = *transform, .camera = sceneCamera, .entity = entity};
     }
 
     if (found)

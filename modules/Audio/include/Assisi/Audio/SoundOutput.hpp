@@ -7,6 +7,7 @@
 #include <Assisi/Audio/AudioError.hpp>
 #include <Assisi/Audio/BusLayout.hpp>
 #include <Assisi/Audio/Clip.hpp>
+#include <Assisi/Math/GLM.hpp>
 
 #include <cstdint>
 #include <expected>
@@ -27,10 +28,21 @@ struct SoundHandle
     [[nodiscard]] bool operator==(const SoundHandle &) const = default;
 };
 
+/// @brief Where a sound in the world is and how it moves, as its listener has it.
+///
+/// Both are along the listener's own axes: +x to its right, +y up, -z ahead.
+/// Relative to the listener rather than in world space, so a float holds them
+/// exactly enough however far from the origin both are.
+struct SoundPlacement
+{
+    glm::vec3 position{0.0f}; ///< From the listener (m).
+    glm::vec3 velocity{0.0f}; ///< Less the listener's own (m/s).
+};
+
 /// @brief Starts, stops and tracks sounds on the mixer's buses.
 ///
-/// A sound is claimed, set up, then played: its volume, looping and paused
-/// state are set between Claim and Play, so the first buffer it renders is
+/// A sound is claimed, set up, then played: its volume, looping, placement and
+/// paused state are set between Claim and Play, so the first buffer it renders is
 /// already right, and set again while it plays, when they ramp rather than jump.
 ///
 /// Every claimed or playing sound must be held once between one Update and the
@@ -62,6 +74,10 @@ class SoundOutput
 
     /// @brief Whether @p sound starts again from the beginning when it reaches the end.
     virtual void SetLooping(SoundHandle sound, bool looping) = 0;
+
+    /// @brief Hear @p sound from @p placement, or exactly as its clip is written
+    ///        when there is none, as at first. Taken at once before Play, ramped after.
+    virtual void SetPlacement(SoundHandle sound, const std::optional<SoundPlacement> &placement) = 0;
 
     /// @brief Fade @p sound to silence where it is; it keeps its place and its slot.
     virtual void Pause(SoundHandle sound) = 0;

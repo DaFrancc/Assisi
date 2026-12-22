@@ -16,8 +16,10 @@
 #include <Assisi/Core/AssetId.hpp>
 #include <Assisi/Core/InternedString.hpp>
 #include <Assisi/Core/Reflect/Annotations.hpp>
+#include <Assisi/Math/GLM.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace Assisi::Runtime
@@ -51,7 +53,9 @@ enum class EmitterSpace : std::uint8_t
     /// Played as it is, with no distance or direction: UI, music, narration.
     InEar,
 
-    /// Placed in the world. Heard the same as InEar until the engine positions sounds.
+    /// Heard from where the entity is, relative to the world's AudioListener or,
+    /// with none, its active camera. The same as InEar when the world has
+    /// neither, or the entity has no Transform.
     InWorld,
 
     Count_
@@ -67,11 +71,19 @@ struct AudioEmitter
     /// Every sound the emitter has playing, the first started at the front.
     std::vector<Assisi::Audio::SoundHandle> playing;
 
+    /// Where an InWorld emitter was last frame, which its velocity is worked out
+    /// from. Empty before its first.
+    std::optional<glm::dvec3> lastPosition;
+
     AFIELD() Assisi::Core::AssetId clip;
 
     /// The bus the emitter plays on, by name: "SFX", "Music", "UI", or one the
     /// game declares.
     AFIELD() Assisi::Core::InternedString bus { "SFX" };
+
+    /// Where its sounds are heard from this frame. Empty when they are played as
+    /// they are.
+    std::optional<Assisi::Audio::SoundPlacement> placement;
 
     /// On top of the bus's volume, from 0 to 1.
     AFIELD(min = 0.0, max = 1.0) float volume = 1.0f;

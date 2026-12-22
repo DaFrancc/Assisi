@@ -555,6 +555,7 @@
             "path": "sounds/tone.ogg"
           },
           "maxConcurrentSounds": 4,
+          "space": "InWorld",
           "whenFull": "ReplaceOldest"
         },
         "Bell": {

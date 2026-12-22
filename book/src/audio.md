@@ -220,7 +220,7 @@ it plays and how; an event says when.
 | `whenFull` | What a request does when that many are already playing. See below. |
 | `maxQueuedRequests` | How many requests wait when `whenFull` is `Queue`. |
 | `ignoresWorldPause` | Whether it plays on while its world is paused. |
-| `space` | `InEar`, played as it is, or `InWorld`, placed in the world. Both sound the same for now. |
+| `space` | `InEar`, played as it is, or `InWorld`, heard from where the entity is. See [Sounds in the world](#sounds-in-the-world). |
 
 ### When an emitter is full
 
@@ -237,6 +237,52 @@ cutting off, so for that moment the old and new sounds overlap. With
 
 A request that arrives before the emitter's clip has finished loading waits like
 a queued one, up to `maxQueuedRequests`.
+
+## Sounds in the world
+
+An emitter's `space` says how the player hears it:
+
+| `space` | For | What the player hears |
+|---|---|---|
+| `InEar` | Music, narration, the UI's sounds. | The clip as it is written, the same wherever the player is. |
+| `InWorld` | Anything that is somewhere: a door, a footstep, an engine. | The clip from the entity's direction. |
+
+An `InWorld` sound to the player's right is louder in the right ear, and moves
+between the ears as the player turns or the entity moves. Within a metre of the
+player it draws in to the middle. The clip's left and right channels are heard
+as one, so a mono file loses nothing.
+
+How far away it is doesn't change it yet: a sound a hundred metres off is as
+loud as one beside you. Fading with distance is planned.
+
+The entity needs a `Transform`. It can be the child of another through a
+`Parent`: a horn on a car is heard from wherever the car takes it.
+
+### Where the player hears from
+
+The player hears from the level's active [camera](rendering-camera.md), so most
+games have nothing to set up.
+
+To hear from somewhere else, give that entity an **`AudioListener`**. A game
+whose camera follows the character from behind can put one on the character, so
+a sound beside the character is heard as beside them. It hears along the
+entity's −Z axis, as a camera looks.
+
+| Field | What it does |
+|---|---|
+| `isActive` | Whether the player hears from this entity. On by default. |
+
+- An active `AudioListener` is used instead of the camera. With none, the
+  camera is used again.
+- If two are active, the log warns once and one of them is used. Which one
+  depends on the order the entities happen to be stored in, so clear `isActive`
+  on every listener but one.
+- In multiplayer, every player's blueprint is in every machine's world. If you
+  put a listener in it, set `isActive` on this machine's own player and clear it
+  on the others, as the first-person template's `PlayerView` system does with
+  their cameras. An `AudioListener` is never sent over the network.
+- With no listener and no active camera, `InWorld` sounds play as `InEar` ones
+  do.
 
 ## Playing sounds
 

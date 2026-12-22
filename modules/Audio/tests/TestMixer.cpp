@@ -33,6 +33,32 @@ std::shared_ptr<const PcmClip> ConstantClip(float level, std::uint64_t frames)
     return clip;
 }
 
+/// @brief A clip that holds one level on the left and another on the right.
+std::shared_ptr<const PcmClip> StereoClip(float left, float right, std::uint64_t frames)
+{
+    std::shared_ptr<PcmClip> clip = std::make_shared<PcmClip>();
+    for (std::uint64_t frame = 0; frame < frames; ++frame)
+    {
+        clip->samples.push_back(left);
+        clip->samples.push_back(right);
+    }
+    return clip;
+}
+
+/// @brief A sound claimed at @p position and played: its first frame's two ears.
+std::vector<float> FirstFrameFrom(const glm::vec3 &position, const std::shared_ptr<const PcmClip> &clip)
+{
+    std::expected<std::unique_ptr<Mixer>, AudioError> mixer = Mixer::Create(BusLayout::Defaults());
+    REQUIRE(mixer.has_value());
+    const std::expected<SoundHandle, AudioError> sound = (*mixer)->Claim(clip, ToBusId(DefaultBus::Sfx));
+    REQUIRE(sound.has_value());
+    (*mixer)->SetPlacement(*sound, SoundPlacement{.position = position});
+    (*mixer)->Play(*sound);
+    std::vector<float> out(kChannelCount);
+    (*mixer)->Render(out);
+    return out;
+}
+
 std::unique_ptr<Mixer> MakeMixer(const BusLayout &layout)
 {
     std::expected<std::unique_ptr<Mixer>, AudioError> mixer = Mixer::Create(layout);
@@ -359,4 +385,88 @@ TEST_CASE("A mixer with nothing attached renders silence")
     {
         CHECK(sample == 0.0f);
     }
+}
+
+TEST_CASE("A placed sound is louder in the ear it is nearer, and as loud in all whichever way it lies")
+{
+    constexpr float kLevel = 0.5f;
+    const std::shared_ptr<const PcmClip> clip = ConstantClip(kLevel, kLongClipFrames);
+
+    const std::vector<float> left = FirstFrameFrom({-5.0f, 0.0f, 0.0f}, clip);
+    CHECK(left[0] == doctest::Approx(kLevel));
+    CHECK(std::fabs(left[1]) <= kLevelTolerance);
+
+    const std::vector<float> right = FirstFrameFrom({5.0f, 0.0f, 0.0f}, clip);
+    CHECK(std::fabs(right[0]) <= kLevelTolerance);
+    CHECK(right[1] == doctest::Approx(kLevel));
+
+    for (const glm::vec3 &centred : {glm::vec3{0.0f, 0.0f, -5.0f}, glm::vec3{0.0f, 0.0f, 5.0f}, glm::vec3{0.0f}})
+    {
+        const std::vector<float> ears = FirstFrameFrom(centred, clip);
+        CHECK(ears[0] == doctest::Approx(ears[1]));
+        CHECK(ears[0] * ears[0] + ears[1] * ears[1] == doctest::Approx(kLevel * kLevel));
+    }
+
+    const std::vector<float> between = FirstFrameFrom({3.0f, 0.0f, -4.0f}, clip);
+    CHECK(between[1] > between[0]);
+    CHECK(between[0] > kLevelTolerance);
+    CHECK(between[0] * between[0] + between[1] * between[1] == doctest::Approx(kLevel * kLevel));
+}
+
+TEST_CASE("A sound passing close to the listener crosses between the ears without jumping")
+{
+    constexpr float kStep = 0.01f;
+    const std::shared_ptr<const PcmClip> clip = ConstantClip(1.0f, kLongClipFrames);
+    const std::vector<float> justLeft = FirstFrameFrom({-kStep, 0.0f, 0.0f}, clip);
+    const std::vector<float> justRight = FirstFrameFrom({kStep, 0.0f, 0.0f}, clip);
+    CHECK(justRight[1] > justLeft[1]);
+    CHECK(justRight[1] - justLeft[1] < 2.0f * kStep);
+}
+
+TEST_CASE("A placed clip's two channels are heard as one, and an unplaced clip's exactly as written")
+{
+    constexpr float kLeft = 0.3f;
+    constexpr float kRight = 0.7f;
+    const std::shared_ptr<const PcmClip> clip = StereoClip(kLeft, kRight, kLongClipFrames);
+    const std::vector<float> placed = FirstFrameFrom({5.0f, 0.0f, 0.0f}, clip);
+    CHECK(placed[1] == doctest::Approx(0.5f * (kLeft + kRight)));
+
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> sound = mixer->Attach(clip, ToBusId(DefaultBus::Sfx));
+    REQUIRE(sound.has_value());
+    const std::vector<float> asWritten = Render(*mixer, 1);
+    CHECK(asWritten[0] == kLeft);
+    CHECK(asWritten[1] == kRight);
+
+    // Placed and taken back out of the world while it plays.
+    mixer->SetPlacement(*sound, SoundPlacement{.position = {5.0f, 0.0f, 0.0f}});
+    Settle(*mixer);
+    CHECK(std::fabs(Render(*mixer, 1)[0]) <= kLevelTolerance);
+    mixer->SetPlacement(*sound, std::nullopt);
+    Settle(*mixer);
+    const std::vector<float> again = Render(*mixer, 1);
+    CHECK(again[0] == kLeft);
+    CHECK(again[1] == kRight);
+}
+
+TEST_CASE("A playing sound that moves ramps between the ears instead of jumping")
+{
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> sound =
+        mixer->Claim(ConstantClip(1.0f, kLongClipFrames), ToBusId(DefaultBus::Sfx));
+    REQUIRE(sound.has_value());
+    mixer->SetPlacement(*sound, SoundPlacement{.position = {-5.0f, 0.0f, 0.0f}});
+    mixer->Play(*sound);
+    Settle(*mixer);
+
+    mixer->SetPlacement(*sound, SoundPlacement{.position = {5.0f, 0.0f, 0.0f}});
+    const std::vector<float> ramp = Render(*mixer, kVolumeRampFrames * 2);
+    const float largestStep = 1.0f / static_cast<float>(kVolumeRampFrames) + kLevelTolerance;
+    CHECK(ramp[0] >= 1.0f - largestStep);
+    for (std::size_t i = kChannelCount; i < ramp.size(); ++i)
+    {
+        CHECK(std::fabs(ramp[i] - ramp[i - kChannelCount]) <= largestStep);
+    }
+    CHECK(std::fabs(ramp[ramp.size() - 2]) <= kLevelTolerance);
+    CHECK(ramp.back() == doctest::Approx(1.0f));
 }
