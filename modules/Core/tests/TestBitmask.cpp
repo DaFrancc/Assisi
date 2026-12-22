@@ -131,9 +131,66 @@ TEST_CASE("Bitmask: With and Without change only the named bit")
     CHECK(small.With(Fruit::Apple) == SmallFruitMask::All());
 }
 
+TEST_CASE("Bitmask: Set, Reset and Flip change only the named bit, in place")
+{
+    SmallFruitMask mask = SmallFruitMask::Of(Fruit::Apple);
+    mask.Set(Fruit::Plum);
+    CHECK(mask.bits == 0b101u);
+    mask.Set(Fruit::Plum, true);
+    CHECK(mask.bits == 0b101u);
+
+    mask.Set(Fruit::Apple, false);
+    CHECK(mask.bits == 0b100u);
+    mask.Reset(Fruit::Apple);
+    CHECK(mask.bits == 0b100u);
+    mask.Reset(Fruit::Plum);
+    CHECK(mask.bits == 0u);
+
+    mask.Flip(Fruit::Pear);
+    CHECK(mask.bits == 0b010u);
+    mask.Flip(Fruit::Apple);
+    CHECK(mask.bits == 0b011u);
+    mask.Flip(Fruit::Pear);
+    CHECK(mask.bits == 0b001u);
+}
+
+TEST_CASE("Bitmask: two sets combine as two integers do")
+{
+    const SmallFruitMask left = SmallFruitMask::Of(Fruit::Apple).With(Fruit::Pear);
+    const SmallFruitMask right = SmallFruitMask::Of(Fruit::Pear).With(Fruit::Plum);
+    CHECK((left | right).bits == 0b111u);
+    CHECK((left & right).bits == 0b010u);
+    CHECK((left ^ right).bits == 0b101u);
+    CHECK((left & ~right).bits == 0b001u);
+
+    SmallFruitMask mask = left;
+    mask |= right;
+    CHECK(mask.bits == 0b111u);
+    mask &= right;
+    CHECK(mask.bits == 0b110u);
+    mask ^= left;
+    CHECK(mask.bits == 0b101u);
+}
+
+TEST_CASE("Bitmask: a complement holds enumerators only")
+{
+    CHECK(~SmallFruitMask{} == SmallFruitMask::All());
+    CHECK((~SmallFruitMask::All()).None());
+    CHECK((~SmallFruitMask::Of(Fruit::Pear)).bits == 0b101u);
+    CHECK((~Bitmask<Byte, std::uint8_t>::Of(Byte::First)).bits == 0xFEu);
+    CHECK((~Bitmask<Widest, std::uint64_t>::Of(Widest::First)).bits == 0xFFFF'FFFF'FFFF'FFFEu);
+
+    // A bit no enumerator has, as a file may hold, is not carried into it.
+    CHECK((~SmallFruitMask{0b1000'0001u}).bits == 0b110u);
+}
+
 TEST_CASE("Bitmask: the default is empty")
 {
     const FruitMask none{};
     CHECK(none.bits == 0u);
     CHECK_FALSE(none.Has(Fruit::Apple));
+    CHECK(none.None());
+    CHECK_FALSE(none.Any());
+    CHECK(FruitMask::Of(Fruit::Plum).Any());
+    CHECK_FALSE(FruitMask::Of(Fruit::Plum).None());
 }

@@ -192,11 +192,11 @@ void PlayerGatherSystem(SystemContext &ctx)
         const PlayerAction action = static_cast<PlayerAction>(bit);
         if (actions.IsActionDown(names[bit], input))
         {
-            held = held.With(action);
+            held.Set(action);
         }
         if (actions.IsActionPressed(names[bit], input))
         {
-            pressed = pressed.With(action);
+            pressed.Set(action);
         }
     }
 
@@ -210,7 +210,7 @@ void PlayerGatherSystem(SystemContext &ctx)
         controls.held = held;
         // Added up rather than set: a frame that runs no step must not lose a
         // press or a turn, and the step clears them once it has used them.
-        controls.pressed = PlayerButtons{static_cast<std::uint32_t>(controls.pressed.bits | pressed.bits)};
+        controls.pressed |= pressed;
         controls.lookYaw -= turn.x;
         controls.lookPitch -= turn.y;
     }

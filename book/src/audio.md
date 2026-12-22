@@ -234,10 +234,10 @@ An emitter's `options` are all off until you turn them on:
 Tick them in the inspector, or set them from code:
 
 ```cpp
-emitter.options = emitter.options.With(Assisi::Runtime::EmitterOption::Looping);
+emitter.options.Set(Assisi::Runtime::EmitterOption::Looping);
 ```
 
-`Without` turns one off, and `Has` says whether one is on.
+`Reset` turns one off, `Flip` switches it, and `Has` says whether it is on.
 
 ### When an emitter is full
 

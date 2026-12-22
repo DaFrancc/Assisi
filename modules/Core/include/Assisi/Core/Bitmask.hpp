@@ -83,6 +83,44 @@ struct Bitmask
         return Bitmask{static_cast<Bits>(bits & ~BitOf(value))};
     }
 
+    /// @brief Puts @p value in this set, or takes it out when @p on is false.
+    constexpr void Set(E value, bool on = true) { *this = on ? With(value) : Without(value); }
+
+    /// @brief Takes @p value out of this set.
+    constexpr void Reset(E value) { *this = Without(value); }
+
+    /// @brief Puts @p value in this set if it is out, and takes it out if it is in.
+    constexpr void Flip(E value) { *this ^= Of(value); }
+
+    [[nodiscard]] constexpr bool Any() const { return bits != Bits{0}; }
+    [[nodiscard]] constexpr bool None() const { return bits == Bits{0}; }
+
+    // Between two sets, as between two integers. Every result is cast back
+    // because a narrow Bits is promoted to int by the operation.
+    constexpr Bitmask &operator|=(Bitmask other)
+    {
+        bits = static_cast<Bits>(bits | other.bits);
+        return *this;
+    }
+    constexpr Bitmask &operator&=(Bitmask other)
+    {
+        bits = static_cast<Bits>(bits & other.bits);
+        return *this;
+    }
+    constexpr Bitmask &operator^=(Bitmask other)
+    {
+        bits = static_cast<Bits>(bits ^ other.bits);
+        return *this;
+    }
+
+    [[nodiscard]] friend constexpr Bitmask operator|(Bitmask lhs, Bitmask rhs) { return lhs |= rhs; }
+    [[nodiscard]] friend constexpr Bitmask operator&(Bitmask lhs, Bitmask rhs) { return lhs &= rhs; }
+    [[nodiscard]] friend constexpr Bitmask operator^(Bitmask lhs, Bitmask rhs) { return lhs ^= rhs; }
+
+    /// @brief Every enumerator not in this set. Bits past the last enumerator stay
+    /// clear, so the complement of an empty set is All().
+    [[nodiscard]] constexpr Bitmask operator~() const { return All() ^ (*this & All()); }
+
     bool operator==(const Bitmask &) const = default;
 
 private:

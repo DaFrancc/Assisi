@@ -51,7 +51,7 @@ void WarnOnce(Runtime::AudioEmitter &emitter, std::string_view why)
 {
     if (!emitter.state.Has(Runtime::EmitterState::Warned))
     {
-        emitter.state = emitter.state.With(Runtime::EmitterState::Warned);
+        emitter.state.Set(Runtime::EmitterState::Warned);
         Core::Log::Warn("AudioEmitter: cannot play a sound on bus '{}' ({}).", emitter.bus.View(), why);
     }
 }
@@ -415,8 +415,7 @@ void PlayWorldSounds(const SystemContext &ctx)
         const bool pausedByWorld = ctx.world.paused && !ignores;
         if (pausedByWorld != emitter.state.Has(Runtime::EmitterState::PausedByWorld))
         {
-            emitter.state = pausedByWorld ? emitter.state.With(Runtime::EmitterState::PausedByWorld)
-                                          : emitter.state.Without(Runtime::EmitterState::PausedByWorld);
+            emitter.state.Set(Runtime::EmitterState::PausedByWorld, pausedByWorld);
             ApplyPause(emitter, output);
         }
     }
@@ -432,7 +431,7 @@ void PlayWorldSounds(const SystemContext &ctx)
     {
         if (Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "PauseEmitter"))
         {
-            emitter->state = emitter->state.With(Runtime::EmitterState::PausedByRequest);
+            emitter->state.Set(Runtime::EmitterState::PausedByRequest);
             ApplyPause(*emitter, output);
         }
     }
@@ -440,7 +439,7 @@ void PlayWorldSounds(const SystemContext &ctx)
     {
         if (Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "ResumeEmitter"))
         {
-            emitter->state = emitter->state.Without(Runtime::EmitterState::PausedByRequest);
+            emitter->state.Reset(Runtime::EmitterState::PausedByRequest);
             ApplyPause(*emitter, output);
         }
     }

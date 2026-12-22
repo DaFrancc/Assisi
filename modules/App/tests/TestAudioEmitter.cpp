@@ -140,11 +140,6 @@ std::shared_ptr<const Audio::PcmClip> AnyClip()
     return clip;
 }
 
-void TurnOn(AudioEmitter &emitter, EmitterOption option)
-{
-    emitter.options = emitter.options.With(option);
-}
-
 /// An emitter that already plays @p count sounds, the first started first.
 AudioEmitter FullEmitter(WhenFull whenFull, std::uint32_t count, RecordingOutput &output)
 {
@@ -277,7 +272,7 @@ struct Stage
         AudioEmitter emitter;
         emitter.clip = clip;
         emitter.space = Runtime::EmitterSpace::InWorld;
-        TurnOn(emitter, EmitterOption::Looping);
+        emitter.options.Set(EmitterOption::Looping);
         (void)world.scene.Add<AudioEmitter>(entity, emitter);
         world.events.Push(App::PlaySound{.target = entity});
     }
@@ -398,8 +393,8 @@ TEST_CASE("A sound starts with the emitter's volume and looping, and paused if t
     RecordingOutput output;
     AudioEmitter emitter;
     emitter.volume = 0.25f;
-    TurnOn(emitter, EmitterOption::Looping);
-    emitter.state = emitter.state.With(EmitterState::PausedByRequest);
+    emitter.options.Set(EmitterOption::Looping);
+    emitter.state.Set(EmitterState::PausedByRequest);
     App::RequestPlay(emitter, AnyClip(), output);
 
     REQUIRE(emitter.playing.size() == 1);
@@ -447,15 +442,16 @@ TEST_CASE("An emitter resumes only once neither its own pause nor its world's ho
     AudioEmitter emitter = FullEmitter(WhenFull::Drop, 1, output);
     const std::uint32_t sound = emitter.playing.front().index;
 
-    emitter.state = emitter.state.With(EmitterState::PausedByRequest).With(EmitterState::PausedByWorld);
+    emitter.state.Set(EmitterState::PausedByRequest);
+    emitter.state.Set(EmitterState::PausedByWorld);
     App::ApplyPause(emitter, output);
     CHECK(output.paused.contains(sound));
 
-    emitter.state = emitter.state.Without(EmitterState::PausedByRequest);
+    emitter.state.Reset(EmitterState::PausedByRequest);
     App::ApplyPause(emitter, output);
     CHECK(output.paused.contains(sound));
 
-    emitter.state = emitter.state.Without(EmitterState::PausedByWorld);
+    emitter.state.Reset(EmitterState::PausedByWorld);
     App::ApplyPause(emitter, output);
     CHECK_FALSE(output.paused.contains(sound));
 }
@@ -538,7 +534,7 @@ TEST_CASE("A paused world pauses its emitters, except the default one and those 
     Stage stage;
     const ECS::Entity plain = stage.Emitter();
     const ECS::Entity ignoring = stage.Emitter();
-    TurnOn(*stage.world.scene.Get<AudioEmitter>(ignoring), EmitterOption::IgnoresWorldPause);
+    stage.world.scene.Get<AudioEmitter>(ignoring)->options.Set(EmitterOption::IgnoresWorldPause);
     const ECS::Entity speaker = stage.Emitter();
     (void)stage.world.scene.Add<Runtime::DefaultEmitter>(speaker);
     for (const ECS::Entity entity : {plain, ignoring, speaker})
@@ -637,7 +633,7 @@ TEST_CASE("An emitter with doppler has a velocity, how far it and the listener m
     const ECS::Entity cart = stage.Stand({5.0, 0.0, 0.0});
     const ECS::Entity horn = stage.Stand({0.0, 1.0, 0.0}, glm::quat{1.f, 0.f, 0.f, 0.f}, cart);
     stage.Sound(horn);
-    TurnOn(*stage.world.scene.Get<AudioEmitter>(horn), EmitterOption::Doppler);
+    stage.world.scene.Get<AudioEmitter>(horn)->options.Set(EmitterOption::Doppler);
 
     // Nowhere before its first frame, so it did not move to get here.
     stage.RunFrame(kFrame);
@@ -680,7 +676,7 @@ TEST_CASE("An emitter without doppler has no velocity, however it moves")
     CHECK(stage.PlacementOf(horn)->velocity == glm::vec3{0.f});
 
     // Turned on as it moves, it has where it was already.
-    TurnOn(*stage.world.scene.Get<AudioEmitter>(horn), EmitterOption::Doppler);
+    stage.world.scene.Get<AudioEmitter>(horn)->options.Set(EmitterOption::Doppler);
     stage.world.scene.GetMut<ECS::Transform>(horn)->position.x += 2.0;
     stage.RunFrame(kFrame);
     CHECK(Near(stage.PlacementOf(horn)->velocity, {4.f, 0.f, 0.f}));
@@ -697,7 +693,7 @@ TEST_CASE("A teleport, of the emitter or of the listener, is not heard as motion
     (void)stage.world.scene.Add<Runtime::AudioListener>(ears);
     const ECS::Entity horn = stage.Stand({5.0, 0.0, 0.0});
     stage.Sound(horn);
-    TurnOn(*stage.world.scene.Get<AudioEmitter>(horn), EmitterOption::Doppler);
+    stage.world.scene.Get<AudioEmitter>(horn)->options.Set(EmitterOption::Doppler);
     stage.RunFrame(kFrame);
 
     for (const ECS::Entity jumper : {horn, ears})

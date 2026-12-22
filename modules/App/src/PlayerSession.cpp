@@ -90,8 +90,7 @@ void ApplyCommand(PlayerInput &controls, const NetSync::InputCommand &command)
     // A press is a button down now that was not down last step. A press shorter
     // than a step still arrives: the client sends a button held or pressed since
     // its last command as down.
-    controls.pressed = PlayerButtons{static_cast<std::uint32_t>(controls.pressed.bits |
-                                                                (buttons.bits & ~controls.held.bits))};
+    controls.pressed |= buttons & ~controls.held;
     controls.held = buttons;
     controls.lookYaw += command.lookYaw;
     controls.lookPitch += command.lookPitch;
@@ -287,7 +286,7 @@ void PlayerSession::CaptureLocalControls(World &world)
     (void)entity;
     (void)local;
     NetSync::InputCommand command;
-    command.actionBits = controls.held.bits | controls.pressed.bits;
+    command.actionBits = (controls.held | controls.pressed).bits;
     command.moveX = controls.move.x;
     command.moveY = controls.move.y;
     command.lookYaw = controls.lookYaw;
