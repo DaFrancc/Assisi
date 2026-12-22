@@ -12,6 +12,7 @@
 #include <Assisi/ECS/Scene.hpp>
 #include <Assisi/ECS/WorldMatrix.hpp>
 #include <Assisi/Math/GLM.hpp>
+#include <Assisi/Math/Matrix.hpp>
 #include <Assisi/Runtime/AudioListener.hpp>
 #include <Assisi/Runtime/Camera.hpp>
 
@@ -241,11 +242,13 @@ void PlaceEmitters(const SystemContext &ctx)
         {
             // Subtracted as doubles: a float holds the difference, not the positions.
             const glm::vec3 offset{position - origin};
+            const glm::vec3 facing = -Math::ColumnOf(world->inCell, Math::MatrixColumn::Back);
+            const float gain = DistanceGain(emitter, glm::length(offset)) * FacingGain(emitter, facing, -offset);
             const bool doppler = emitter.options.Has(Runtime::EmitterOption::Doppler);
             emitter.placement =
                 Audio::SoundPlacement{.position = toListener * offset,
                                       .velocity = doppler ? toListener * velocity : glm::vec3{0.f},
-                                      .gain = DistanceGain(emitter, glm::length(offset))};
+                                      .gain = gain};
         }
     }
 }
@@ -310,6 +313,22 @@ float DistanceGain(const Runtime::AudioEmitter &emitter, float distance)
     // maxDistance is taken off everywhere.
     const float leftover = fullUntil / emitter.maxDistance;
     return (fullUntil / distance - leftover) / (1.f - leftover);
+}
+
+float FacingGain(const Runtime::AudioEmitter &emitter, const glm::vec3 &facing, const glm::vec3 &toListener)
+{
+    const float distance = glm::length(toListener);
+    const float lengths = glm::length(facing) * distance;
+    // A listener inside the emitter is on no side of it, and an entity scaled to
+    // nothing faces nowhere.
+    if (lengths <= 0.f)
+    {
+        return 1.f;
+    }
+    const float ahead = std::clamp(glm::dot(facing, toListener) / lengths, -1.f, 1.f);
+    const float rear = std::clamp(emitter.rearVolume, 0.f, 1.f);
+    const float directed = glm::mix(rear, 1.f, 0.5f * (1.f + ahead));
+    return glm::mix(1.f, directed, std::min(distance / Audio::kCentringDistance, 1.f));
 }
 
 void RequestPlay(Runtime::AudioEmitter &emitter, std::shared_ptr<const Audio::PcmClip> clip, Audio::SoundOutput &output)

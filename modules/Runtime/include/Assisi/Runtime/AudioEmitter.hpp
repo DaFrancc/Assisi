@@ -132,6 +132,12 @@ struct AudioEmitter
     AFIELD(min = 0.1, radioListen = {source = space, value = InWorld, behavior = vanish})
     float maxDistance = 100.0f;
 
+    /// How much of its loudness an InWorld emitter keeps directly behind it, from
+    /// 0 to 1. It is loudest along its entity's -Z axis and changes smoothly in
+    /// between. 1 is as loud all round.
+    AFIELD(min = 0.0, max = 1.0, radioListen = {source = space, value = InWorld, behavior = vanish})
+    float rearVolume = 1.0f;
+
     /// Sounds the emitter plays at once. 0 reads as 1.
     AFIELD() uint32_t maxConcurrentSounds = 1;
 

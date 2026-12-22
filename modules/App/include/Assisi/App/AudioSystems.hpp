@@ -21,6 +21,7 @@
 #include <Assisi/Audio/SoundOutput.hpp>
 #include <Assisi/Core/Reflect/Annotations.hpp>
 #include <Assisi/ECS/Entity.hpp>
+#include <Assisi/Math/GLM.hpp>
 #include <Assisi/Runtime/AudioEmitter.hpp>
 
 #include <memory>
@@ -96,6 +97,15 @@ void PlayWorldSounds(const SystemContext &ctx);
 ///        listener, as its falloff says: 1 up to its minDistance, 0 from its
 ///        maxDistance.
 [[nodiscard]] float DistanceGain(const Runtime::AudioEmitter &emitter, float distance);
+
+/// @brief How much of its loudness @p emitter keeps for a listener @p toListener
+///        metres from it, when it faces along @p facing: 1 ahead of it, its
+///        rearVolume directly behind, and halfway between the two at its sides.
+///
+/// Neither vector need be of unit length. Within Audio::kCentringDistance the
+/// difference fades out, so a sound passing through the listener does not jump.
+[[nodiscard]] float FacingGain(const Runtime::AudioEmitter &emitter, const glm::vec3 &facing,
+                               const glm::vec3 &toListener);
 
 /// @brief Answer one PlaySound.
 void RequestPlay(Runtime::AudioEmitter &emitter, std::shared_ptr<const Audio::PcmClip> clip,

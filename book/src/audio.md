@@ -296,6 +296,25 @@ it louder everywhere: about 1 for a voice, 10 or more for an engine.
 
 These fields show in the inspector only while `space` is `InWorld`.
 
+### Facing the player
+
+Some sounds are aimed: a person talking is loudest from the front, and quieter
+from behind. Set the emitter's `rearVolume` to say how much quieter.
+
+| Field | What it does |
+|---|---|
+| `rearVolume` | How loud it is from directly behind, from 0 (silent) to 1 (as loud as the front). 1 by default, which is the same all round. |
+
+- The front is the entity's −Z axis, the way a camera looks. To aim the sound
+  another way, put the emitter on a child entity and turn that.
+- The volume changes smoothly from front to back, with the sides halfway. At a
+  `rearVolume` of 0.4, which suits a voice, the sides are at 0.7.
+- It applies on top of the fading with distance.
+- Within a metre of the player it wears off, so walking through an emitter
+  doesn't make its volume jump.
+
+Like the fading fields, it shows only while `space` is `InWorld`.
+
 ### Doppler
 
 A siren sounds higher as it drives towards you and lower once it has passed. This

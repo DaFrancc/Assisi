@@ -799,6 +799,103 @@ TEST_CASE("A sound fades with its emitter's distance from the listener, from its
     CHECK(stage.PlacementOf(horn)->gain == 0.f);
 }
 
+TEST_CASE("An emitter is loudest ahead, its rearVolume behind, and only fades from one to the other")
+{
+    constexpr std::int32_t kSteps = 180;
+    // Neither of unit length: a scaled entity, and a listener some way off.
+    const glm::vec3 facing{0.f, 0.f, -3.f};
+    constexpr float kAway = 5.f;
+    AudioEmitter emitter;
+    CHECK(App::FacingGain(emitter, facing, {0.f, 0.f, kAway}) == doctest::Approx(1.f));
+
+    emitter.rearVolume = 0.4f;
+    CHECK(App::FacingGain(emitter, facing, {0.f, 0.f, -kAway}) == doctest::Approx(1.f));
+    CHECK(App::FacingGain(emitter, facing, {0.f, 0.f, kAway}) == doctest::Approx(0.4f));
+    // Every side is alike, above and below included.
+    for (const glm::vec3 &side : {glm::vec3{1.f, 0.f, 0.f}, glm::vec3{-1.f, 0.f, 0.f}, glm::vec3{0.f, 1.f, 0.f},
+                                  glm::vec3{0.f, -1.f, 0.f}})
+    {
+        CHECK(App::FacingGain(emitter, facing, side * kAway) == doctest::Approx(0.7f));
+    }
+
+    float last = 1.f;
+    for (std::int32_t step = 1; step <= kSteps; ++step)
+    {
+        const float angle = glm::radians(180.f * static_cast<float>(step) / kSteps);
+        const float gain =
+            App::FacingGain(emitter, facing, glm::vec3{std::sin(angle), 0.f, -std::cos(angle)} * kAway);
+        CHECK(gain < last);
+        CHECK(last - gain < 0.01f);
+        last = gain;
+    }
+}
+
+TEST_CASE("Passing through an emitter does not jump from its front to its back")
+{
+    constexpr float kStep = 0.01f;
+    const glm::vec3 facing{0.f, 0.f, -1.f};
+    AudioEmitter emitter;
+    emitter.rearVolume = 0.f;
+    CHECK(App::FacingGain(emitter, facing, glm::vec3{0.f}) == 1.f);
+
+    float last = App::FacingGain(emitter, facing, {0.f, 0.f, -2.f});
+    for (float z = -2.f; z <= 2.f; z += kStep)
+    {
+        const float gain = App::FacingGain(emitter, facing, {0.f, 0.f, z});
+        CHECK(std::abs(gain - last) < 0.02f);
+        last = gain;
+        if (z < 0.f)
+        {
+            // Stepping up to its front never makes it quieter.
+            CHECK(gain == doctest::Approx(1.f));
+        }
+    }
+    CHECK(last == doctest::Approx(0.f));
+}
+
+TEST_CASE("A rearVolume or a facing no emitter should have still gives a loudness from 0 to 1")
+{
+    AudioEmitter emitter;
+    for (const float rear : {-1.f, 0.f, 1.f, 5.f})
+    {
+        emitter.rearVolume = rear;
+        for (const glm::vec3 &facing : {glm::vec3{0.f}, glm::vec3{0.f, 0.f, -1.f}, glm::vec3{0.f, 0.f, 1.f}})
+        {
+            INFO("rearVolume " << rear << " facing " << facing.z);
+            const float gain = App::FacingGain(emitter, facing, {0.f, 0.f, 3.f});
+            CHECK(gain >= 0.f);
+            CHECK(gain <= 1.f);
+        }
+    }
+}
+
+TEST_CASE("A sound is quieter when its emitter faces away from the listener, on top of its distance")
+{
+    Stage stage;
+    // Not at the origin, and turned, so that only the emitter's own facing counts.
+    (void)stage.world.scene.Add<Runtime::AudioListener>(stage.Stand({100.0, 0.0, 0.0}, kFacingEast));
+    const ECS::Entity body = stage.Stand({95.0, 0.0, 0.0}, kFacingEast);
+    const ECS::Entity mouth = stage.Stand({0.0, 0.0, 0.0}, glm::quat{1.f, 0.f, 0.f, 0.f}, body);
+    stage.Sound(mouth);
+    AudioEmitter *emitter = stage.world.scene.Get<AudioEmitter>(mouth);
+    emitter->falloff = Runtime::Falloff::Linear;
+    emitter->minDistance = 1.f;
+    emitter->maxDistance = 9.f;
+    emitter->rearVolume = 0.2f;
+
+    // Facing the listener, five metres off.
+    stage.RunFrame();
+    CHECK(stage.output.startedAt.at(stage.output.played.front())->gain == doctest::Approx(0.5f));
+
+    // Turned side on, then away, by the parent it is on.
+    stage.world.scene.GetMut<ECS::Transform>(body)->rotation = glm::quat{1.f, 0.f, 0.f, 0.f};
+    stage.RunFrame();
+    CHECK(stage.PlacementOf(mouth)->gain == doctest::Approx(0.3f));
+    stage.world.scene.GetMut<ECS::Transform>(body)->rotation = glm::inverse(kFacingEast);
+    stage.RunFrame();
+    CHECK(stage.PlacementOf(mouth)->gain == doctest::Approx(0.1f));
+}
+
 TEST_CASE("An emitter 500 km from the origin is placed as exactly as one beside it")
 {
     // A float is good to about 3 cm out here, so subtracting floats loses this offset.
