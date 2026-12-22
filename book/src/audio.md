@@ -215,12 +215,29 @@ it plays and how; an event says when.
 | `clip` | The sound it plays. |
 | `bus` | The bus it plays on, by name: `SFX`, `Music`, `UI`, or one of your own. |
 | `volume` | Its own volume, from 0 to 1, on top of the bus's. A change reaches sounds already playing. |
-| `looping` | Whether its sound starts again from the beginning when it ends. |
 | `maxConcurrentSounds` | How many of its sounds play at once. |
 | `whenFull` | What a request does when that many are already playing. See below. |
 | `maxQueuedRequests` | How many requests wait when `whenFull` is `Queue`. |
-| `ignoresWorldPause` | Whether it plays on while its world is paused. |
+| `options` | Which of `Looping`, `IgnoresWorldPause` and `Doppler` are on. See below. |
 | `space` | `InEar`, played as it is, or `InWorld`, heard from where the entity is. See [Sounds in the world](#sounds-in-the-world). |
+
+### Options
+
+An emitter's `options` are all off until you turn them on:
+
+| Option | What it does |
+|---|---|
+| `Looping` | Its sound starts again from the beginning when it ends. |
+| `IgnoresWorldPause` | It plays on while its world is paused. |
+| `Doppler` | Its pitch changes as it moves past the player. Only for `InWorld` emitters. See [Doppler](#doppler). |
+
+Tick them in the inspector, or set them from code:
+
+```cpp
+emitter.options.Set(Assisi::Runtime::EmitterOption::Looping);
+```
+
+`Reset` turns one off, `Flip` switches it, and `Has` says whether it is on.
 
 ### When an emitter is full
 
@@ -254,11 +271,61 @@ right can be told apart. Within a metre of the player it comes from all around.
 The clip's left and right channels are heard as one, so a mono file loses
 nothing.
 
-How far away it is doesn't change it yet: a sound a hundred metres off is as
-loud as one beside you. Fading with distance is planned.
-
 The entity needs a `Transform`. It can be the child of another through a
 `Parent`: a horn on a car is heard from wherever the car takes it.
+
+### Fading with distance
+
+An `InWorld` sound is quieter the further it is from the player. Three fields of
+the emitter say how:
+
+| Field | What it does |
+|---|---|
+| `minDistance` | How near the player it is at full volume, in metres. Closer than this it gets no louder. 1 by default. |
+| `maxDistance` | How far from the player it is silent, in metres. 100 by default. |
+| `falloff` | How it fades between the two: `Natural` or `Linear`. |
+
+- **`Natural`** fades as sounds do in air: quickly at first, about half as loud
+  each time the distance doubles, then slowly down to silence. The default.
+- **`Linear`** fades by the same amount every metre, so it stays loud for most of
+  the way. Use it when the player should hear something clearly until they leave
+  its area, such as a radio in a room.
+
+With `Natural`, `minDistance` also says how big the sound is. A larger one makes
+it louder everywhere: about 1 for a voice, 10 or more for an engine.
+
+These fields show in the inspector only while `space` is `InWorld`.
+
+### Facing the player
+
+Some sounds are aimed: a person talking is loudest from the front, and quieter
+from behind. Set the emitter's `rearVolume` to say how much quieter.
+
+| Field | What it does |
+|---|---|
+| `rearVolume` | How loud it is from directly behind, from 0 (silent) to 1 (as loud as the front). 1 by default, which is the same all round. |
+
+- The front is the entity's −Z axis, the way a camera looks. To aim the sound
+  another way, put the emitter on a child entity and turn that.
+- The volume changes smoothly from front to back, with the sides halfway. At a
+  `rearVolume` of 0.4, which suits a voice, the sides are at 0.7.
+- It applies on top of the fading with distance.
+- Within a metre of the player it wears off, so walking through an emitter
+  doesn't make its volume jump.
+
+Like the fading fields, it shows only while `space` is `InWorld`.
+
+### Doppler
+
+A siren sounds higher as it drives towards you and lower once it has passed. This
+is the **doppler effect**. Turn on the emitter's `Doppler` option to hear it.
+
+- It works for anything that moves, however it's moved, and when the player moves
+  too.
+- The pitch changes by an octave at most, up or down.
+- Anything faster than sound, 343 metres a second, is taken to have teleported,
+  and plays at its normal pitch. So moving an emitter or the player across the
+  level makes no squeal, and a rifle bullet has no doppler.
 
 ### Where the player hears from
 
@@ -402,7 +469,7 @@ warning and does nothing.
   sound meant to outlive its entity, such as an explosion as something is
   destroyed, plays from another entity.
 - **A paused world pauses its emitters.** They resume when the world does. An
-  emitter with `ignoresWorldPause`, and the default emitter below, play on. An
+  emitter with the `IgnoresWorldPause` option, and the default emitter below, play on. An
   emitter you paused with `PauseEmitter` stays paused until you resume it,
   whatever the world does.
 

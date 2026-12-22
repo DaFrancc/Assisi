@@ -39,6 +39,13 @@ namespace Assisi::App
 /// its own, or it cannot pair with one that did.
 void PublishPlayerActions();
 
+/// @brief Makes a character at the start @p client is given, the starts taken in
+/// turn by client id, and returns its Player.
+///
+/// NullEntity when the world has no start, or its blueprint makes no Player;
+/// nothing is left in the world then.
+ECS::Entity SpawnAtStart(World &world, NetSync::ClientId client);
+
 /// @brief How many fixed steps a remote player's movement and held buttons
 /// carry on when their commands stop arriving, before they let go.
 ///

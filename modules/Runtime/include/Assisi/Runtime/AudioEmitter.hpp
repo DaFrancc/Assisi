@@ -14,6 +14,7 @@
 
 #include <Assisi/Audio/SoundOutput.hpp>
 #include <Assisi/Core/AssetId.hpp>
+#include <Assisi/Core/Bitmask.hpp>
 #include <Assisi/Core/InternedString.hpp>
 #include <Assisi/Core/Reflect/Annotations.hpp>
 #include <Assisi/Math/GLM.hpp>
@@ -61,6 +62,40 @@ enum class EmitterSpace : std::uint8_t
     Count_
 };
 
+/// @brief How an InWorld emitter's sounds fade between its `minDistance` and its
+///        `maxDistance`.
+AENUM()
+enum class Falloff : std::uint8_t
+{
+    /// As sounds fade in air: quickly at first, about half as loud for every
+    /// doubling of the distance, then slowly to silence.
+    Natural,
+
+    /// By the same amount every metre.
+    Linear,
+
+    Count_
+};
+
+/// @brief Something an emitter does only when the game turns it on.
+AENUM()
+enum class EmitterOption : std::uint8_t
+{
+    Looping,           ///< Its sounds start again from the beginning when they end.
+    IgnoresWorldPause, ///< It plays on while its world is paused. A default emitter always does.
+    Doppler,           ///< InWorld only: its sounds are higher as it and the listener near each other, and lower as they part.
+    Count_,
+};
+
+/// @brief What PlayWorldSounds remembers of an emitter from one frame to the next.
+enum class EmitterState : std::uint8_t
+{
+    PausedByRequest, ///< By a PauseEmitter event.
+    PausedByWorld,   ///< By its world being paused.
+    Warned,          ///< It has already said why it could not play.
+    Count_,
+};
+
 /// @brief Plays a sound clip when a PlaySound event names its entity.
 ACOMP()
 struct AudioEmitter
@@ -88,6 +123,21 @@ struct AudioEmitter
     /// On top of the bus's volume, from 0 to 1.
     AFIELD(min = 0.0, max = 1.0) float volume = 1.0f;
 
+    /// How near the listener an InWorld emitter is as loud as it gets (m).
+    /// Falloff::Natural is measured from here, so 0 would leave it silent.
+    AFIELD(min = 0.1, radioListen = {source = space, value = InWorld, behavior = vanish})
+    float minDistance = 1.0f;
+
+    /// How far from the listener it is silent (m).
+    AFIELD(min = 0.1, radioListen = {source = space, value = InWorld, behavior = vanish})
+    float maxDistance = 100.0f;
+
+    /// How much of its loudness an InWorld emitter keeps directly behind it, from
+    /// 0 to 1. It is loudest along its entity's -Z axis and changes smoothly in
+    /// between. 1 is as loud all round.
+    AFIELD(min = 0.0, max = 1.0, radioListen = {source = space, value = InWorld, behavior = vanish})
+    float rearVolume = 1.0f;
+
     /// Sounds the emitter plays at once. 0 reads as 1.
     AFIELD() uint32_t maxConcurrentSounds = 1;
 
@@ -98,19 +148,10 @@ struct AudioEmitter
     std::uint32_t queued = 0;
 
     AFIELD() WhenFull whenFull = WhenFull::Drop;
-    AFIELD() EmitterSpace space = EmitterSpace::InEar;
-    AFIELD() bool looping = false;
-
-    /// Whether the emitter plays on while its world is paused. A default emitter
-    /// always does.
-    AFIELD() bool ignoresWorldPause = false;
-
-    /// Paused by a PauseEmitter event, and by its world being paused.
-    bool pausedByRequest = false;
-    bool pausedByWorld = false;
-
-    /// Whether the emitter has already said why it could not play.
-    bool warned = false;
+    AFIELD(radioBroadcast) EmitterSpace space = EmitterSpace::InEar;
+    AFIELD(radioListen = {source = space, value = InWorld, behavior = vanish}) Falloff falloff = Falloff::Natural;
+    AFIELD() Assisi::Core::Bitmask<EmitterOption, std::uint8_t> options;
+    Assisi::Core::Bitmask<EmitterState, std::uint8_t> state;
 };
 
 /// @brief Marks the scene's general-purpose speaker: the entity that plays sounds

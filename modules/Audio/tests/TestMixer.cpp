@@ -8,6 +8,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -108,6 +109,36 @@ std::vector<float> Render(Mixer &mixer, std::uint64_t frames)
 void Settle(Mixer &mixer)
 {
     (void)Render(mixer, kVolumeRampFrames * 2);
+}
+
+/// @brief A sine of @p cycles whole cycles over a second, so it loops without a seam.
+std::shared_ptr<const PcmClip> ToneClip(std::uint32_t cycles)
+{
+    std::shared_ptr<PcmClip> clip = std::make_shared<PcmClip>();
+    for (std::uint32_t frame = 0; frame < kSampleRate; ++frame)
+    {
+        const double turns = static_cast<double>(cycles) * frame / kSampleRate;
+        const float level = static_cast<float>(std::sin(2.0 * std::numbers::pi * turns));
+        clip->samples.insert(clip->samples.end(), {level, level});
+    }
+    return clip;
+}
+
+/// @brief How many cycles @p ear hears in @p out: the times its level rises through zero.
+std::uint32_t CyclesIn(const std::vector<float> &out, std::size_t ear)
+{
+    std::uint32_t cycles = 0;
+    for (std::size_t i = ear + kChannelCount; i < out.size(); i += kChannelCount)
+    {
+        cycles += out[i - kChannelCount] < 0.0f && out[i] >= 0.0f ? 1u : 0u;
+    }
+    return cycles;
+}
+
+/// @brief Straight ahead, moving away at @p speed metres a second.
+SoundPlacement LeavingAt(float speed)
+{
+    return {.position = {0.0f, 0.0f, -10.0f}, .velocity = {0.0f, 0.0f, -speed}};
 }
 
 } // namespace
@@ -658,4 +689,175 @@ TEST_CASE("A long buffer plays a clip straight through, in every layout")
         }
         CHECK(wrong == 0);
     }
+}
+
+TEST_CASE("A placed sound's gain scales it in every layout, and ramps while it plays")
+{
+    constexpr float kGain = 0.25f;
+    const std::shared_ptr<const PcmClip> clip = ConstantClip(1.0f, kLongClipFrames);
+    for (const SpeakerLayout layout : {SpeakerLayout::Mono, SpeakerLayout::Stereo, SpeakerLayout::Surround51,
+                                       SpeakerLayout::Surround71})
+    {
+        INFO(ToString(layout));
+        std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+        std::vector<float> frame(ChannelsOf(layout));
+        mixer->Render(frame, layout);
+        const std::expected<SoundHandle, AudioError> sound = mixer->Claim(clip, ToBusId(DefaultBus::Sfx));
+        REQUIRE(sound.has_value());
+        mixer->SetPlacement(*sound, SoundPlacement{.position = Around(40.0f), .gain = kGain});
+        mixer->Play(*sound);
+        mixer->Render(frame, layout);
+
+        const float full = PowerOf(FirstFrameFrom(Around(40.0f), clip, layout));
+        CHECK(PowerOf(frame) == doctest::Approx(full * kGain * kGain));
+    }
+
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> sound = mixer->Claim(clip, ToBusId(DefaultBus::Sfx));
+    REQUIRE(sound.has_value());
+    mixer->SetPlacement(*sound, SoundPlacement{.position = {5.0f, 0.0f, 0.0f}});
+    mixer->Play(*sound);
+    Settle(*mixer);
+    mixer->SetPlacement(*sound, SoundPlacement{.position = {5.0f, 0.0f, 0.0f}, .gain = 0.0f});
+    const std::vector<float> fade = Render(*mixer, kVolumeRampFrames * 2);
+    CHECK(fade[1] >= 1.0f - 1.0f / static_cast<float>(kVolumeRampFrames) - kLevelTolerance);
+    CHECK(std::fabs(fade.back()) <= kLevelTolerance);
+}
+
+TEST_CASE("Doppler raises a sound that nears the listener, lowers one that leaves, and is held to an octave")
+{
+    constexpr float kTenth = kSpeedOfSound / 10.0f;
+    CHECK(DopplerPitch(LeavingAt(0.0f)) == doctest::Approx(1.0f));
+    CHECK(DopplerPitch(LeavingAt(kTenth)) == doctest::Approx(1.0f / 1.1f));
+    CHECK(DopplerPitch(LeavingAt(-kTenth)) == doctest::Approx(1.0f / 0.9f));
+
+    // Moving across it brings it no nearer.
+    CHECK(DopplerPitch({.position = {0.0f, 0.0f, -10.0f}, .velocity = {kTenth, 0.0f, 0.0f}}) == doctest::Approx(1.0f));
+
+    // At the speed of sound, where the true pitch has no limit, and past it.
+    for (const float speed : {kSpeedOfSound, 3.0f * kSpeedOfSound})
+    {
+        CHECK(DopplerPitch(LeavingAt(-speed)) == doctest::Approx(kMaxDopplerPitch));
+        CHECK(DopplerPitch(LeavingAt(speed)) == doctest::Approx(kMinDopplerPitch));
+    }
+}
+
+TEST_CASE("A sound passing through the listener changes pitch without jumping")
+{
+    constexpr float kStep = 0.01f;
+    const glm::vec3 velocity{kSpeedOfSound / 10.0f, 0.0f, 0.0f};
+    const float nearing = DopplerPitch({.position = {-kStep, 0.0f, 0.0f}, .velocity = velocity});
+    const float leaving = DopplerPitch({.position = {kStep, 0.0f, 0.0f}, .velocity = velocity});
+    CHECK(nearing > leaving);
+    CHECK(nearing - leaving < kStep);
+}
+
+TEST_CASE("A moving sound is heard at its doppler pitch, smoothly, and at its own once it stops")
+{
+    constexpr std::uint32_t kTone = 440;
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> sound = mixer->Claim(ToneClip(kTone), ToBusId(DefaultBus::Sfx));
+    REQUIRE(sound.has_value());
+    mixer->SetLooping(*sound, true);
+    mixer->SetPlacement(*sound, LeavingAt(0.0f));
+    mixer->Play(*sound);
+
+    // The steepest a sine at the highest pitch gets, in the ear's share of it.
+    const float steepest = 2.0f * std::numbers::pi_v<float> * static_cast<float>(kTone) * kMaxDopplerPitch /
+                           static_cast<float>(kSampleRate);
+    float last = Render(*mixer, 1).front();
+    for (const float speed : {0.0f, -kSpeedOfSound / 10.0f, kSpeedOfSound / 10.0f, -kSpeedOfSound, 0.0f})
+    {
+        INFO("leaving at " << speed);
+        const SoundPlacement placement = LeavingAt(speed);
+        mixer->SetPlacement(*sound, placement);
+        // A second and a bit of each, so every one goes round the loop.
+        const std::vector<float> change = Render(*mixer, kVolumeRampFrames * 2);
+        const std::vector<float> settled = Render(*mixer, kSampleRate);
+
+        const float expected = static_cast<float>(kTone) * DopplerPitch(placement);
+        CHECK(std::fabs(static_cast<float>(CyclesIn(settled, 0)) - expected) <= 1.0f);
+
+        float largestStep = 0.0f;
+        for (const std::vector<float> *heard : {&change, &settled})
+        {
+            for (std::size_t i = 0; i < heard->size(); i += kChannelCount)
+            {
+                largestStep = std::max(largestStep, std::fabs((*heard)[i] - last));
+                last = (*heard)[i];
+            }
+        }
+        CHECK(largestStep <= steepest);
+    }
+}
+
+TEST_CASE("At half its pitch a clip is heard halfway between its frames too, and round the seam of a loop")
+{
+    const std::vector<float> levels{0.0f, 0.4f, 0.8f, 0.2f};
+    std::shared_ptr<PcmClip> clip = std::make_shared<PcmClip>();
+    for (const float level : levels)
+    {
+        clip->samples.insert(clip->samples.end(), {level, level});
+    }
+    for (const bool looping : {false, true})
+    {
+        INFO("looping " << looping);
+        std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+        const std::expected<SoundHandle, AudioError> sound = mixer->Claim(clip, ToBusId(DefaultBus::Sfx));
+        REQUIRE(sound.has_value());
+        mixer->SetLooping(*sound, looping);
+        // Off to the right, so the right ear has all of it.
+        mixer->SetPlacement(
+            *sound, SoundPlacement{.position = {5.0f, 0.0f, 0.0f}, .velocity = {kSpeedOfSound, 0.0f, 0.0f}});
+        mixer->Play(*sound);
+
+        // The first frame follows the last in a loop; played once, the last is held.
+        const float seam = looping ? 0.1f : 0.2f;
+        const std::vector<float> expected{0.0f, 0.2f, 0.4f, 0.6f, 0.8f, 0.5f, 0.2f, seam, 0.0f, looping ? 0.2f : 0.0f};
+        const std::vector<float> out = Render(*mixer, expected.size());
+        for (std::size_t frame = 0; frame < expected.size(); ++frame)
+        {
+            INFO("frame " << frame);
+            CHECK(std::fabs(out[frame * kChannelCount + 1] - expected[frame]) <= kLevelTolerance);
+        }
+    }
+}
+
+TEST_CASE("A clip played at twice its pitch once ends in half the time")
+{
+    constexpr std::uint64_t kClipFrames = 1001;
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> sound =
+        mixer->Claim(ConstantClip(1.0f, kClipFrames), ToBusId(DefaultBus::Sfx));
+    REQUIRE(sound.has_value());
+    mixer->SetPlacement(*sound, LeavingAt(-kSpeedOfSound));
+    mixer->Play(*sound);
+
+    const std::vector<float> out = Render(*mixer, kClipFrames);
+    // Its last frame is held for the half step past it rather than faded.
+    constexpr std::size_t kLastHeard = (kClipFrames / 2) * kChannelCount;
+    CHECK(out[kLastHeard] == doctest::Approx(out[0]));
+    CHECK(out[0] > 0.5f);
+    CHECK(out[kLastHeard + kChannelCount] == 0.0f);
+    CHECK(mixer->IsFinished(*sound));
+}
+
+TEST_CASE("A reused slot plays the next sound from its start at its own pitch")
+{
+    constexpr std::uint64_t kClipFrames = 64;
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> first =
+        mixer->Claim(ConstantClip(1.0f, kClipFrames), ToBusId(DefaultBus::Sfx));
+    REQUIRE(first.has_value());
+    mixer->SetPlacement(*first, LeavingAt(kSpeedOfSound / 10.0f));
+    mixer->Play(*first);
+    (void)Render(*mixer, kClipFrames * 2);
+    mixer->Update();
+
+    const std::shared_ptr<const PcmClip> tone = ToneClip(100);
+    const std::expected<SoundHandle, AudioError> second = mixer->Attach(tone, ToBusId(DefaultBus::Sfx));
+    REQUIRE(second.has_value());
+    REQUIRE(second->index == first->index);
+    const std::vector<float> out = Render(*mixer, kClipFrames);
+    CHECK(std::equal(out.begin(), out.end(), tone->samples.begin()));
 }

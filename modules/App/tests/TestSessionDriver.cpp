@@ -12,21 +12,33 @@
 
 #include <doctest/doctest.h>
 
+#include <Assisi/App/BlueprintVerbs.hpp>
 #include <Assisi/App/PlayerComponents.hpp>
 #include <Assisi/App/SessionDriver.hpp>
+#include <Assisi/App/SystemRegistry.hpp>
+#include <Assisi/App/World.hpp>
+#include <Assisi/Core/AssetPath.hpp>
 #include <Assisi/Core/EventQueue.hpp>
+#include <Assisi/ECS/BlueprintMember.hpp>
+#include <Assisi/ECS/Transform.hpp>
 #include <Assisi/Net/NetTransport.hpp>
 #include <Assisi/Net/UdpSocket.hpp>
+#include <Assisi/NetSync/NetComponents.hpp>
 #include <Assisi/NetSync/NetSession.hpp>
 #include <Assisi/NetSync/NetworkConfig.hpp>
 #include <Assisi/NetSync/SessionSecret.hpp>
 #include <Assisi/Physics/CollisionSource.hpp>
+#include <Assisi/Runtime/Blueprint.hpp>
+#include <Assisi/Runtime/Components.hpp>
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -503,6 +515,179 @@ TEST_CASE("a client whose host left plays alone from its next step, before anyth
     REQUIRE_FALSE(client.Session().IsActive());
     StepPlays({&client}, ++tick);
     CHECK_FALSE(clientWorld.resources.Get<LocalClient>().networked);
+}
+
+namespace
+{
+
+/// Where the starts of these cases are put (m): off the origin, where a
+/// character made without one would be.
+constexpr glm::dvec3 kStartPosition{7.0, 0.0, -3.0};
+
+/// How far a character may be from its start after one step (m): it falls a
+/// little.
+constexpr double kStartTolerance = 0.1;
+
+/// Steps enough for a player made once a step to show.
+constexpr std::int32_t kFewSteps = 5;
+
+/// Puts a start in @p world, and the system a level with one names.
+void AddStart(World &world, std::string_view blueprint)
+{
+    REQUIRE(WorldManager::ApplySystems(world, std::vector<std::string>{"SpawnPlayer"}, "start"));
+    const ECS::Entity start = world.scene.Create();
+    (void)world.scene.Add<ECS::Transform>(start, ECS::Transform{.position = kStartPosition});
+    PlayerStart startAt;
+    startAt.blueprint = Core::AssetPath{blueprint};
+    (void)world.scene.Add<PlayerStart>(start, startAt);
+}
+
+/// @p steps fixed steps of @p peer's world, as every program takes them.
+void StepAlone(Peer &peer, std::int32_t steps, bool isActiveWorld = true)
+{
+    for (std::int32_t i = 0; i < steps; ++i)
+    {
+        const std::uint64_t tick = peer.driver.BeginStep(++peer.tick, /*stepping=*/ true);
+        peer.driver.StepWorld(SystemContext{peer.world, Testing::kStep, tick, nullptr, nullptr, peer.universal,
+                                            isActiveWorld, nullptr});
+        peer.driver.EndStep();
+        peer.world.scene.FlushDestroyed();
+    }
+}
+
+std::int32_t Players(Peer &peer) { return Testing::Count<Player>(peer.world.scene); }
+
+/// The one player in @p peer's world.
+ECS::Entity OnlyPlayer(Peer &peer)
+{
+    REQUIRE(Players(peer) == 1);
+    ECS::Entity found = ECS::NullEntity;
+    for (auto [entity, player] : peer.world.scene.Query<Player>())
+    {
+        (void)player;
+        found = entity;
+    }
+    return found;
+}
+
+/// Begins @p world, as each run of it does.
+void Begin(Peer &peer)
+{
+    peer.world.start = StartProgress::NotBegun;
+    BeginWorld(SystemContext{peer.world, 0.f, 0, nullptr, nullptr, peer.universal, true, nullptr},
+               SimulateFrom::Begin);
+}
+
+} // namespace
+
+TEST_CASE("a game played alone makes its player at a start, whole and once")
+{
+    Fixture fixture;
+    Testing::WritePlayerBlueprint(Testing::FreshRoot("assisi-session-driver"));
+    Peer peer(fixture.discovery);
+    AddStart(peer.world, "player.abp");
+
+    StepAlone(peer, 1);
+    const ECS::Entity player = OnlyPlayer(peer);
+    CHECK(glm::distance(peer.world.scene.Get<ECS::Transform>(player)->position, kStartPosition) < kStartTolerance);
+    CHECK(Testing::Count<Runtime::Camera>(peer.world.scene) == 1);
+
+    StepAlone(peer, kFewSteps);
+    CHECK(OnlyPlayer(peer) == player);
+}
+
+TEST_CASE("a level's own player is the one played alone, and a level with no start makes none")
+{
+    Fixture fixture;
+    Testing::WritePlayerBlueprint(Testing::FreshRoot("assisi-session-driver"));
+
+    Peer placed(fixture.discovery);
+    REQUIRE(SpawnBlueprint(placed.world, "player.abp", ECS::Transform{}).has_value());
+    const ECS::Entity own = OnlyPlayer(placed);
+    AddStart(placed.world, "player.abp");
+    StepAlone(placed, kFewSteps);
+    CHECK(OnlyPlayer(placed) == own);
+
+    Peer menu(fixture.discovery);
+    StepAlone(menu, kFewSteps);
+    CHECK(Players(menu) == 0);
+}
+
+TEST_CASE("only the active world is given a player, and a destroyed one is replaced")
+{
+    Fixture fixture;
+    Testing::WritePlayerBlueprint(Testing::FreshRoot("assisi-session-driver"));
+    Peer peer(fixture.discovery);
+    AddStart(peer.world, "player.abp");
+
+    StepAlone(peer, kFewSteps, /*isActiveWorld=*/ false);
+    CHECK(Players(peer) == 0);
+
+    StepAlone(peer, 1);
+    const ECS::Entity first = OnlyPlayer(peer);
+    REQUIRE(DestroyInstance(peer.world, peer.world.scene.Get<ECS::BlueprintMember>(first)->instanceId));
+    peer.world.scene.FlushDestroyed();
+    REQUIRE(Players(peer) == 0);
+    StepAlone(peer, 1);
+    CHECK(OnlyPlayer(peer) != first);
+}
+
+TEST_CASE("a start that makes no player leaves nothing behind, and is tried again when the world next begins")
+{
+    Fixture fixture;
+    const std::filesystem::path root = Testing::FreshRoot("assisi-session-driver");
+    std::ofstream(root / "player.abp") << R"({"version": 2, "entities": [{"name": "Rock", "components": {}}]})";
+    Peer peer(fixture.discovery);
+    AddStart(peer.world, "player.abp");
+    Begin(peer);
+    StepAlone(peer, kFewSteps);
+    CHECK(Players(peer) == 0);
+    CHECK(peer.world.instances.Size() == 0);
+
+    // The blueprint is mended while the world runs: this run has given up on it.
+    Testing::WritePlayerBlueprint(root);
+    Runtime::ClearBlueprintCache();
+    StepAlone(peer, kFewSteps);
+    CHECK(Players(peer) == 0);
+
+    Begin(peer);
+    StepAlone(peer, 1);
+    CHECK(Players(peer) == 1);
+}
+
+TEST_CASE("a client makes no player of its own at a start")
+{
+    Fixture fixture;
+    Testing::WritePlayerBlueprint(Testing::FreshRoot("assisi-session-driver"));
+    Peer host(fixture.discovery);
+    Peer client(fixture.discovery);
+    HostThrough(host, HostOptions{.name = "Lodge"});
+    AddStart(client.world, "player.abp");
+
+    client.driver.Join(client.world, "127.0.0.1", host.world.net.Session()->port, {});
+    REQUIRE(client.driver.InSession());
+    StepAlone(client, kFewSteps);
+    CHECK(Players(client) == 0);
+}
+
+TEST_CASE("the player of a game played alone is the host's when it starts hosting, and is kept when it stops")
+{
+    Fixture fixture;
+    Testing::WritePlayerBlueprint(Testing::FreshRoot("assisi-session-driver"));
+    Peer peer(fixture.discovery);
+    AddStart(peer.world, "player.abp");
+    StepAlone(peer, 1);
+    const ECS::Entity player = OnlyPlayer(peer);
+
+    HostThrough(peer, HostOptions{.name = "Lodge"});
+    StepAlone(peer, kFewSteps);
+    CHECK(OnlyPlayer(peer) == player);
+    REQUIRE(peer.world.scene.Get<NetSync::ControlledBy>(player) != nullptr);
+    CHECK(peer.world.scene.Get<NetSync::ControlledBy>(player)->client == NetSync::HostClientId.value);
+
+    peer.driver.Leave();
+    StepAlone(peer, kFewSteps);
+    CHECK(OnlyPlayer(peer) == player);
 }
 
 TEST_CASE("with direct connections off, nothing hosts, joins or searches")

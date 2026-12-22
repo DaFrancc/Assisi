@@ -63,8 +63,18 @@ Every file opens with a comment saying what it is for and what to change.
    [ERROR sign](rendering-models.md#the-error-sign) and everything else works.
    This is a manual step for now: the model is a stand-in, and once we replace
    it with one of our own, the template will carry everything it needs.
-5. Place `blueprints/Player.abp` in a level, or for a networked game, give a
-   `PlayerStart` that blueprint (see [Players](multiplayer.md#players)).
+5. Put the player in a level, in one of two ways:
+   - Place `blueprints/Player.abp` where the player should start.
+   - Or place an entity with a `Transform` and a **`PlayerStart`**, and set the
+     `PlayerStart`'s `blueprint` to `blueprints/Player.abp`. Then add the
+     **`SpawnPlayer`** system to the level, the way
+     [Your first system](first-system.md) adds `Spin`. It makes the player there
+     when the game starts, and makes a new one if it is destroyed. A networked
+     game needs a `PlayerStart` for the players who join (see
+     [Players](multiplayer.md#players)).
+
+   In a level with both, a game played alone uses the placed player and makes
+   no other until that one is destroyed.
 
 Press Play: the mouse is captured as soon as the level has loaded, W, A, S and
 D walk, Left Alt held walks slowly, the mouse looks around, Space jumps, Left
@@ -107,8 +117,8 @@ template changes.
 - **`Replicated`** sends the entities to the other machines in a
   [networked game](multiplayer.md). It does nothing in a game played alone.
 
-The blueprint lists the systems that drive it, so any level it is placed in runs
-them:
+The blueprint lists the systems that drive it, so any level it is placed in, or
+made in by `SpawnPlayer`, runs them:
 
 | System | Whose | What it does |
 |---|---|---|

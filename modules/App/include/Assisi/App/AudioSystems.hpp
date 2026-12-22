@@ -21,6 +21,7 @@
 #include <Assisi/Audio/SoundOutput.hpp>
 #include <Assisi/Core/Reflect/Annotations.hpp>
 #include <Assisi/ECS/Entity.hpp>
+#include <Assisi/Math/GLM.hpp>
 #include <Assisi/Runtime/AudioEmitter.hpp>
 
 #include <memory>
@@ -68,9 +69,9 @@ struct ResumeEmitter
 ///        places the sounds of InWorld emitters.
 ///
 /// An InWorld emitter is placed from the world's AudioListener, or its active
-/// camera when it has none, as both are drawn this frame. Its velocity is how
-/// far it moved since the last frame, so anything that moves has one, not only
-/// physics bodies.
+/// camera when it has none, as both are drawn this frame. One with the Doppler
+/// option is given a velocity, which is how far it moved since the last frame, so anything
+/// that moves has one, not only physics bodies.
 ///
 /// Asks for every emitter's clip each frame, so a clip is loading from the
 /// moment its emitter is placed. A request that arrives before the clip has
@@ -91,6 +92,20 @@ void PlayWorldSounds(const SystemContext &ctx);
 // The steps the system takes for one emitter, on their own so each can be
 // driven directly. @p clip is null while the emitter's clip is loading or when
 // it failed to load.
+
+/// @brief How much of its loudness @p emitter keeps @p distance metres from the
+///        listener, as its falloff says: 1 up to its minDistance, 0 from its
+///        maxDistance.
+[[nodiscard]] float DistanceGain(const Runtime::AudioEmitter &emitter, float distance);
+
+/// @brief How much of its loudness @p emitter keeps for a listener @p toListener
+///        metres from it, when it faces along @p facing: 1 ahead of it, its
+///        rearVolume directly behind, and halfway between the two at its sides.
+///
+/// Neither vector need be of unit length. Within Audio::kCentringDistance the
+/// difference fades out, so a sound passing through the listener does not jump.
+[[nodiscard]] float FacingGain(const Runtime::AudioEmitter &emitter, const glm::vec3 &facing,
+                               const glm::vec3 &toListener);
 
 /// @brief Answer one PlaySound.
 void RequestPlay(Runtime::AudioEmitter &emitter, std::shared_ptr<const Audio::PcmClip> clip,

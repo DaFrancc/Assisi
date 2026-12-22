@@ -199,12 +199,14 @@ struct LocalPlayerLost
     ECS::Entity entity = ECS::NullEntity;
 };
 
-/// @brief Where a player's character is made when one joins a networked game,
-/// and from which blueprint.
+/// @brief Where a player's character is made, and from which blueprint.
 ///
-/// The host gives each player that joins, and itself, a character: the first
-/// unclaimed Player the level already holds, or a new one of `blueprint` here.
-/// With several starts, players are spread over them in the order they joined.
+/// Played alone, the SpawnPlayer system makes the player here when the level
+/// holds no Player, so a level with a start names that system. In a networked
+/// game the host gives each player that joins, and itself, a character: the
+/// first unclaimed Player the level already holds, or a new one of `blueprint`
+/// here. With several starts, players are spread over them in the order they
+/// joined, and a player alone gets the one a host would.
 ACOMP()
 struct PlayerStart
 {
@@ -227,6 +229,14 @@ struct LocalClient
     /// Whether the world is played in a network session at all. Off, every
     /// Player is this machine's.
     bool networked = false;
+};
+
+/// @brief Whether SpawnPlayer has failed to make a player since the world began,
+/// so it tries and complains once rather than every step. A resource of the
+/// world; BeginWorld clears it.
+struct SpawnPlayerState
+{
+    bool failed = false;
 };
 
 } // namespace Assisi::App

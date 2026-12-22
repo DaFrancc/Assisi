@@ -135,9 +135,10 @@ void GameApp::OnStart()
     _sessions = std::make_unique<SessionDriver>(GetUniversalEvents(), MakeSessionHooks());
 
     // What a travel needs to turn a level file into a running world. Captured by
-    // pointer; every one of these outlives the manager. The renderer is null in a
-    // headless run, and WorldManager takes the render-free path when it is.
-    _worlds.SetServices({.cache = &_assetCache,
+    // pointer; every one of these outlives the manager. The cache and the renderer
+    // are null in a headless run, which never initializes the cache: a blueprint
+    // spawned there would load its meshes through it and crash.
+    _worlds.SetServices({.cache = HasPresentation() ? &_assetCache : nullptr,
                          .renderer = HasPresentation() ? _sceneRenderer.get() : nullptr,
                          .jobs = &Jobs(),
                          .universalEvents = &GetUniversalEvents(),

@@ -88,7 +88,7 @@ JPH::EMotionType JoltMotionOf(BodyMotion motion)
 
 bool SameFilter(CollisionFilter a, CollisionFilter b)
 {
-    return a.channel == b.channel && a.collidesWith.bits == b.collidesWith.bits;
+    return a.channel == b.channel && a.collidesWith == b.collidesWith;
 }
 
 } // namespace

@@ -30,13 +30,18 @@ struct SoundHandle
 
 /// @brief Where a sound in the world is and how it moves, as its listener has it.
 ///
-/// Both are along the listener's own axes: +x to its right, +y up, -z ahead.
-/// Relative to the listener rather than in world space, so a float holds them
-/// exactly enough however far from the origin both are.
+/// Position and velocity are along the listener's own axes: +x to its right, +y
+/// up, -z ahead. Relative to the listener rather than in world space, so a float
+/// holds them exactly enough however far from the origin both are.
 struct SoundPlacement
 {
     glm::vec3 position{0.0f}; ///< From the listener (m).
-    glm::vec3 velocity{0.0f}; ///< Less the listener's own (m/s).
+
+    /// Less the listener's own (m/s). It changes the sound's pitch, so it is zero
+    /// for a sound with no doppler.
+    glm::vec3 velocity{0.0f};
+
+    float gain = 1.0f; ///< How much of its loudness its distance leaves, from 0 to 1.
 };
 
 /// @brief Starts, stops and tracks sounds on the mixer's buses.

@@ -27,8 +27,8 @@ inline constexpr float kMinVolume = 0.0f;
 inline constexpr float kMaxVolume = 1.0f;
 
 /// @brief How long a bus or a sound takes to reach a new volume, and a sound to
-/// move between speakers: long enough not to click, short enough that a slider
-/// feels immediate.
+/// move between speakers or to a new pitch: long enough not to click, short
+/// enough that a slider feels immediate.
 inline constexpr std::uint32_t kVolumeRampFrames = kSampleRate / 50;
 
 /// @brief How long a stopped or paused sound takes to fade to silence rather
@@ -40,9 +40,23 @@ inline constexpr std::uint32_t kSoundFadeFrames = kSampleRate / 100;
 /// side to the other.
 inline constexpr float kCentringDistance = 1.0f;
 
+/// @brief In air at 20 degrees (m/s).
+inline constexpr float kSpeedOfSound = 343.0f;
+
+/// @brief The furthest doppler takes a sound from the pitch it was made at, as
+/// how many times as fast it plays: an octave either way. The true pitch has no
+/// limit as a sound nears the speed of its own waves.
+inline constexpr float kMinDopplerPitch = 0.5f;
+inline constexpr float kMaxDopplerPitch = 2.0f;
+
 /// @brief Sounds that can play at once. Every slot is built up front, so
 /// attaching a sound never allocates.
 inline constexpr std::size_t kMaxSounds = 256;
+
+/// @brief How many times as fast a sound at @p placement plays for its motion:
+/// above 1 while it nears the listener, below 1 while it leaves, and 1 when it
+/// does neither. Held to kMinDopplerPitch..kMaxDopplerPitch.
+[[nodiscard]] float DopplerPitch(const SoundPlacement &placement);
 
 /// @brief Mixes clips through buses into what an AudioDevice plays.
 ///
@@ -84,7 +98,7 @@ class Mixer final : public AudioRenderer, public SoundOutput
     ///        the direction it lies in: in stereo by how far to the side it is, in
     ///        surround between the two speakers either side of it. A placed clip's
     ///        two channels are heard as one, equally loud in all whichever way it
-    ///        lies. Distance and velocity change nothing.
+    ///        lies. Its gain scales it, and it plays at its DopplerPitch.
     void SetPlacement(SoundHandle sound, const std::optional<SoundPlacement> &placement) override;
     void Pause(SoundHandle sound) override;
     void Resume(SoundHandle sound) override;

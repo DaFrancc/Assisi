@@ -57,7 +57,8 @@ Every file opens with a comment saying what it is for and what to change.
    stand-in, and once it is replaced with a model of our own, the template
    will carry everything it needs.
 5. Place `blueprints/Player.abp` in a level, or give a `PlayerStart` that
-   blueprint for a networked game.
+   blueprint and add the `SpawnPlayer` system to the level. A networked game
+   needs a `PlayerStart` for the players who join.
 
 ## In Assisi itself
 
