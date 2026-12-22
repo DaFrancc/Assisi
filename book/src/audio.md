@@ -353,7 +353,7 @@ Four things to know:
 
 - **Raise `maxDistance` and `minDistance`.** A sound is silent past its
   `maxDistance`, which is 100 metres unless you change it. A gunshot heard across
-  a valley needs a few thousand, and a `minDistance` of 50 or more to still be
+  a valley needs a few thousand, and a `minDistance` of 100 or more to still be
   loud enough there.
 - **A stop is late too.** `StopEmitter` takes as long to be heard as the sound
   does, so a burst of fire far away is heard whole. `PauseEmitter` works at once,
@@ -366,14 +366,16 @@ Four things to know:
   it as far as the sound carries.
 
 To hear the difference, play `levels/SoundCheck.alvl` and press a number key. All
-four play the same bang:
+six play the same bang:
 
 | Key | The emitter |
 |---|---|
 | **1** | `InEar` |
 | **2** | `InWorld`, 50 metres away |
 | **3** | `Simulated`, 50 metres away |
-| **4** | `Simulated`, 800 metres away |
+| **4** | `Simulated`, 200 metres away |
+| **5** | `Simulated`, 400 metres away |
+| **6** | `Simulated`, 800 metres away |
 
 ### Where the player hears from
 

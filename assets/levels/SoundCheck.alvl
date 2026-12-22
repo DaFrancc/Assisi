@@ -94,8 +94,8 @@
             "path": "sounds/bang.ogg"
           },
           "maxConcurrentSounds": 8,
-          "maxDistance": 4000.0,
-          "minDistance": 80.0,
+          "maxDistance": 10000.0,
+          "minDistance": 200.0,
           "whenFull": "ReplaceOldest"
         },
         "SoundKey": {
@@ -112,8 +112,8 @@
             "path": "sounds/bang.ogg"
           },
           "maxConcurrentSounds": 8,
-          "maxDistance": 4000.0,
-          "minDistance": 80.0,
+          "maxDistance": 10000.0,
+          "minDistance": 200.0,
           "space": "InWorld",
           "whenFull": "ReplaceOldest"
         },
@@ -161,8 +161,8 @@
             "path": "sounds/bang.ogg"
           },
           "maxConcurrentSounds": 8,
-          "maxDistance": 4000.0,
-          "minDistance": 80.0,
+          "maxDistance": 10000.0,
+          "minDistance": 200.0,
           "space": "Simulated",
           "whenFull": "ReplaceOldest"
         },
@@ -210,13 +210,87 @@
             "path": "sounds/bang.ogg"
           },
           "maxConcurrentSounds": 8,
-          "maxDistance": 4000.0,
-          "minDistance": 80.0,
+          "maxDistance": 10000.0,
+          "minDistance": 200.0,
           "space": "Simulated",
           "whenFull": "ReplaceOldest"
         },
         "SoundKey": {
           "number": 4
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.5,
+            -200.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "name": "4 Simulated 200 m"
+    },
+    {
+      "components": {
+        "AudioEmitter": {
+          "clip": {
+            "guid": "a3e7bd66-3a17-4064-ae1b-e0292e542301",
+            "path": "sounds/bang.ogg"
+          },
+          "maxConcurrentSounds": 8,
+          "maxDistance": 10000.0,
+          "minDistance": 200.0,
+          "space": "Simulated",
+          "whenFull": "ReplaceOldest"
+        },
+        "SoundKey": {
+          "number": 5
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.5,
+            -400.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "name": "5 Simulated 400 m"
+    },
+    {
+      "components": {
+        "AudioEmitter": {
+          "clip": {
+            "guid": "a3e7bd66-3a17-4064-ae1b-e0292e542301",
+            "path": "sounds/bang.ogg"
+          },
+          "maxConcurrentSounds": 8,
+          "maxDistance": 10000.0,
+          "minDistance": 200.0,
+          "space": "Simulated",
+          "whenFull": "ReplaceOldest"
+        },
+        "SoundKey": {
+          "number": 6
         },
         "Transform": {
           "position": [
@@ -237,7 +311,7 @@
           ]
         }
       },
-      "name": "4 Simulated 800 m"
+      "name": "6 Simulated 800 m"
     }
   ],
   "systems": [
