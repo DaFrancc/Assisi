@@ -5,6 +5,7 @@
 #include <Assisi/App/SystemRegistry.hpp>
 #include <Assisi/App/World.hpp>
 #include <Assisi/Audio/AudioError.hpp>
+#include <Assisi/Audio/Mixer.hpp>
 #include <Assisi/Core/AssetStore.hpp>
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
@@ -30,6 +31,10 @@ namespace
 /// emitter that could play none would only ever drop or queue.
 constexpr std::uint32_t kMinConcurrentSounds = 1;
 
+/// The fastest anything counts as moving (m/s). What covers more ground in a frame
+/// was put somewhere else, and heard as motion would squeal for that frame.
+constexpr float kFastestMotion = Audio::kSpeedOfSound;
+
 std::uint32_t Capacity(const Runtime::AudioEmitter &emitter)
 {
     return std::max(emitter.maxConcurrentSounds, kMinConcurrentSounds);
@@ -37,15 +42,16 @@ std::uint32_t Capacity(const Runtime::AudioEmitter &emitter)
 
 bool IsPaused(const Runtime::AudioEmitter &emitter)
 {
-    return emitter.pausedByRequest || emitter.pausedByWorld;
+    return emitter.state.Has(Runtime::EmitterState::PausedByRequest) ||
+           emitter.state.Has(Runtime::EmitterState::PausedByWorld);
 }
 
 /// Logs why @p emitter cannot play, the first time only.
 void WarnOnce(Runtime::AudioEmitter &emitter, std::string_view why)
 {
-    if (!emitter.warned)
+    if (!emitter.state.Has(Runtime::EmitterState::Warned))
     {
-        emitter.warned = true;
+        emitter.state = emitter.state.With(Runtime::EmitterState::Warned);
         Core::Log::Warn("AudioEmitter: cannot play a sound on bus '{}' ({}).", emitter.bus.View(), why);
     }
 }
@@ -67,7 +73,7 @@ bool StartSound(Runtime::AudioEmitter &emitter, std::shared_ptr<const Audio::Pcm
     }
     const Audio::SoundHandle sound = *claimed;
     output.SetVolume(sound, emitter.volume);
-    output.SetLooping(sound, emitter.looping);
+    output.SetLooping(sound, emitter.options.Has(Runtime::EmitterOption::Looping));
     output.SetPlacement(sound, emitter.placement);
     if (IsPaused(emitter))
     {
@@ -160,10 +166,15 @@ std::optional<Listener> FindListener(ECS::Scene &scene, ListenerMemory &memory)
 }
 
 /// How fast something now at @p now moves (m/s), having been at @p last a frame
-/// of @p dt ago. Still when it was nowhere last frame.
+/// of @p dt ago. Still when it was nowhere last frame, or jumped here from there.
 glm::vec3 VelocitySince(const std::optional<glm::dvec3> &last, const glm::dvec3 &now, float dt)
 {
-    return last && dt > 0.f ? glm::vec3(now - *last) / dt : glm::vec3{0.f};
+    if (!last || dt <= 0.f)
+    {
+        return glm::vec3{0.f};
+    }
+    const glm::vec3 velocity = glm::vec3(now - *last) / dt;
+    return glm::length(velocity) <= kFastestMotion ? velocity : glm::vec3{0.f};
 }
 
 /// Works out where every emitter's sounds are heard from this frame.
@@ -230,8 +241,11 @@ void PlaceEmitters(const SystemContext &ctx)
         {
             // Subtracted as doubles: a float holds the difference, not the positions.
             const glm::vec3 offset{position - origin};
+            const bool doppler = emitter.options.Has(Runtime::EmitterOption::Doppler);
             emitter.placement =
-                Audio::SoundPlacement{.position = toListener * offset, .velocity = toListener * velocity};
+                Audio::SoundPlacement{.position = toListener * offset,
+                                      .velocity = doppler ? toListener * velocity : glm::vec3{0.f},
+                                      .gain = DistanceGain(emitter, glm::length(offset))};
         }
     }
 }
@@ -271,6 +285,31 @@ std::optional<ECS::Entity> FindDefaultEmitter(World &world)
         return std::nullopt;
     }
     return found;
+}
+
+float DistanceGain(const Runtime::AudioEmitter &emitter, float distance)
+{
+    const float fullUntil = std::max(emitter.minDistance, 0.f);
+    if (distance <= fullUntil)
+    {
+        return 1.f;
+    }
+    if (distance >= emitter.maxDistance)
+    {
+        return 0.f;
+    }
+    switch (emitter.falloff)
+    {
+    case Runtime::Falloff::Linear:
+        return (emitter.maxDistance - distance) / (emitter.maxDistance - fullUntil);
+    case Runtime::Falloff::Natural:
+    case Runtime::Falloff::Count_:
+        break;
+    }
+    // Loudness over distance never reaches silence, so what is left of it at
+    // maxDistance is taken off everywhere.
+    const float leftover = fullUntil / emitter.maxDistance;
+    return (fullUntil / distance - leftover) / (1.f - leftover);
 }
 
 void RequestPlay(Runtime::AudioEmitter &emitter, std::shared_ptr<const Audio::PcmClip> clip, Audio::SoundOutput &output)
@@ -371,11 +410,13 @@ void PlayWorldSounds(const SystemContext &ctx)
     // The world's pause first, so a sound started below starts paused if it should.
     for (auto [entity, emitter] : scene.Query<Mut<Runtime::AudioEmitter>>())
     {
-        const bool ignores = emitter.ignoresWorldPause || scene.Has<Runtime::DefaultEmitter>(entity);
+        const bool ignores = emitter.options.Has(Runtime::EmitterOption::IgnoresWorldPause) ||
+                             scene.Has<Runtime::DefaultEmitter>(entity);
         const bool pausedByWorld = ctx.world.paused && !ignores;
-        if (pausedByWorld != emitter.pausedByWorld)
+        if (pausedByWorld != emitter.state.Has(Runtime::EmitterState::PausedByWorld))
         {
-            emitter.pausedByWorld = pausedByWorld;
+            emitter.state = pausedByWorld ? emitter.state.With(Runtime::EmitterState::PausedByWorld)
+                                          : emitter.state.Without(Runtime::EmitterState::PausedByWorld);
             ApplyPause(emitter, output);
         }
     }
@@ -391,7 +432,7 @@ void PlayWorldSounds(const SystemContext &ctx)
     {
         if (Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "PauseEmitter"))
         {
-            emitter->pausedByRequest = true;
+            emitter->state = emitter->state.With(Runtime::EmitterState::PausedByRequest);
             ApplyPause(*emitter, output);
         }
     }
@@ -399,7 +440,7 @@ void PlayWorldSounds(const SystemContext &ctx)
     {
         if (Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "ResumeEmitter"))
         {
-            emitter->pausedByRequest = false;
+            emitter->state = emitter->state.Without(Runtime::EmitterState::PausedByRequest);
             ApplyPause(*emitter, output);
         }
     }

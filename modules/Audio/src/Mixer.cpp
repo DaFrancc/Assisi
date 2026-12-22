@@ -1,6 +1,8 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
 #include <Assisi/Audio/Mixer.hpp>
 
+#include <Assisi/Math/Float.hpp>
+
 #include <miniaudio.h>
 
 #include <algorithm>
@@ -64,6 +66,9 @@ struct Ramp
         }
         return level;
     }
+
+    /// After Begin: whether every frame of this buffer is at @p value.
+    [[nodiscard]] bool StaysAt(float value) const { return framesLeft == 0 && Math::Identical(level, value); }
 };
 
 /// @brief How a sound's clip reaches the speakers.
@@ -160,7 +165,8 @@ SpeakerMix RingMix(const glm::vec3 &position, std::span<const RingSpeaker> ring)
     return mix;
 }
 
-SpeakerMix MixFor(const SoundPlacement &placement, SpeakerLayout layout)
+/// How each speaker of @p layout shares a sound at @p placement, before its gain.
+SpeakerMix ShareFor(const SoundPlacement &placement, SpeakerLayout layout)
 {
     switch (layout)
     {
@@ -177,6 +183,17 @@ SpeakerMix MixFor(const SoundPlacement &placement, SpeakerLayout layout)
         break;
     }
     return FrontPairMix(placement.position.x / std::max(glm::length(placement.position), kCentringDistance));
+}
+
+SpeakerMix MixFor(const SoundPlacement &placement, SpeakerLayout layout)
+{
+    SpeakerMix mix = ShareFor(placement, layout);
+    const float gain = std::clamp(placement.gain, kMinVolume, kMaxVolume);
+    for (float &level : mix.placed)
+    {
+        level *= gain;
+    }
+    return mix;
 }
 
 /// @brief A bus: sums everything attached to its input and scales it by its volume.
@@ -197,7 +214,7 @@ struct BusNode
 /// `clip`, `samples`, `frames` and `bus` are written by the game thread only
 /// while the node is detached; attaching it publishes them to the audio thread,
 /// and detaching waits until the audio thread has let go. The audio thread owns
-/// `cursor`, `fadeLevel` and the ramps' levels while attached. `claimed`,
+/// `cursor`, `between`, `fadeLevel` and the ramps' levels while attached. `claimed`,
 /// `attached` and `held` are the game thread's alone.
 struct SoundNode
 {
@@ -213,8 +230,12 @@ struct SoundNode
     /// A SpeakerMix, ramped.
     std::array<Ramp, kMaxSpeakers> placed;
     Ramp asWritten;
+    /// How many of the clip's frames go by in each frame played.
+    Ramp pitch;
     /// The mixer's, read by the audio thread for which speakers there are.
     const std::atomic<SpeakerLayout> *layout = nullptr;
+    /// How far past `cursor` it plays, towards the next frame: 0 to 1.
+    float between = 0.0f;
     float fadeLevel = 1.0f;
     std::uint32_t generation = 0;
     std::uint16_t bus = 0;
@@ -244,6 +265,9 @@ constexpr float kFadeStep = 1.0f / static_cast<float>(kSoundFadeFrames);
 constexpr float kPresent = 1.0f;
 constexpr float kAbsent = 0.0f;
 
+/// @brief The pitch of a clip played as it was made.
+constexpr float kOwnPitch = 1.0f;
+
 /// @brief What a sound that is not advancing plays.
 constexpr std::array<float, kChannelCount> kSilentFrame{};
 
@@ -272,6 +296,18 @@ void ProcessBus(ma_node *node, const float **framesIn, ma_uint32 * /*frameCountI
     }
 }
 
+/// The frame after the one @p sound is at: the first again at the end of a loop,
+/// and the last held at the end of a clip played once.
+const float *FrameAfter(const SoundNode &sound, bool looping)
+{
+    std::uint64_t next = sound.cursor + 1;
+    if (next >= sound.frames)
+    {
+        next = looping ? 0 : sound.cursor;
+    }
+    return &sound.samples[next * kChannelCount];
+}
+
 void ProcessSound(ma_node *node, const float ** /*framesIn*/, ma_uint32 * /*frameCountIn*/, float **framesOut,
                   ma_uint32 *frameCountOut)
 {
@@ -283,6 +319,9 @@ void ProcessSound(ma_node *node, const float ** /*framesIn*/, ma_uint32 * /*fram
     sound->volume.Begin(kVolumeRampFrames);
     sound->presence.Begin(kSoundFadeFrames);
     sound->asWritten.Begin(kVolumeRampFrames);
+    sound->pitch.Begin(kVolumeRampFrames);
+    // What nearly every sound does, so it does not pay for what doppler needs.
+    const bool frameByFrame = sound->between <= 0.0f && sound->pitch.StaysAt(kOwnPitch);
     // The rest are left alone: a stereo player does not pay for eight speakers.
     const std::uint32_t speakers = ChannelsOf(sound->layout->load(std::memory_order_relaxed));
     for (std::uint32_t speaker = 0; speaker < speakers; ++speaker)
@@ -305,20 +344,39 @@ void ProcessSound(ma_node *node, const float ** /*framesIn*/, ma_uint32 * /*fram
         // A paused sound that has faded all the way out holds its place.
         const bool advancing = presence > kAbsent && sound->cursor < sound->frames;
         const float *in = advancing ? &sound->samples[sound->cursor * kChannelCount] : kSilentFrame.data();
-        const float middle = 0.5f * (in[0] + in[1]);
+        float left = in[0];
+        float right = in[1];
+        if (advancing && !frameByFrame)
+        {
+            const float *next = FrameAfter(*sound, looping);
+            left += (next[0] - in[0]) * sound->between;
+            right += (next[1] - in[1]) * sound->between;
+        }
+        const float middle = 0.5f * (left + right);
         float *const speaking = &out[frame * kMaxSpeakers];
         for (std::uint32_t speaker = 0; speaker < speakers; ++speaker)
         {
             speaking[speaker] = middle * sound->placed[speaker].Next() * gain;
         }
-        speaking[0] += in[0] * asWritten * gain;
-        speaking[1] += in[1] * asWritten * gain;
+        speaking[0] += left * asWritten * gain;
+        speaking[1] += right * asWritten * gain;
+        const float pitch = frameByFrame ? kOwnPitch : sound->pitch.Next();
         if (advancing)
         {
-            ++sound->cursor;
+            if (frameByFrame)
+            {
+                ++sound->cursor;
+            }
+            else
+            {
+                sound->between += pitch;
+                const std::uint32_t passed = static_cast<std::uint32_t>(sound->between);
+                sound->between -= static_cast<float>(passed);
+                sound->cursor += passed;
+            }
             if (looping && sound->cursor >= sound->frames)
             {
-                sound->cursor = 0;
+                sound->cursor %= sound->frames;
             }
         }
     }
@@ -352,6 +410,16 @@ const ma_node_vtable kSoundVtable{
 constexpr std::array<ma_uint32, 1> kEverySpeaker{kMaxSpeakers};
 
 } // namespace
+
+float DopplerPitch(const SoundPlacement &placement)
+{
+    // Eased near the listener, or a sound passing through it would drop from its
+    // highest pitch to its lowest at once.
+    const float distance = std::max(glm::length(placement.position), kCentringDistance);
+    const float leaving = glm::dot(placement.position, placement.velocity) / distance;
+    return kSpeedOfSound /
+           std::clamp(kSpeedOfSound + leaving, kSpeedOfSound / kMaxDopplerPitch, kSpeedOfSound / kMinDopplerPitch);
+}
 
 struct Mixer::Impl
 {
@@ -537,11 +605,13 @@ std::expected<SoundHandle, AudioError> Mixer::Claim(std::shared_ptr<const PcmCli
         sound.frames = clip->Frames();
         sound.clip = std::move(clip);
         sound.cursor = 0;
+        sound.between = 0.0f;
         sound.fadeLevel = 1.0f;
         sound.bus = bus.index;
         sound.volume.Reset(kMaxVolume);
         sound.presence.Reset(kPresent);
         sound.Place(kAsWritten);
+        sound.pitch.Reset(kOwnPitch);
         sound.looping.store(false, std::memory_order_relaxed);
         sound.stopping.store(false, std::memory_order_relaxed);
         sound.finished.store(false, std::memory_order_relaxed);
@@ -607,11 +677,14 @@ void Mixer::SetPlacement(SoundHandle sound, const std::optional<SoundPlacement> 
     SoundNode &node = _impl->sounds[sound.index];
     const SpeakerMix mix =
         placement ? MixFor(*placement, _impl->speakers.load(std::memory_order_relaxed)) : kAsWritten;
+    const float pitch = placement ? DopplerPitch(*placement) : kOwnPitch;
     if (!node.attached)
     {
         node.Place(mix);
+        node.pitch.Reset(pitch);
         return;
     }
+    node.pitch.target.store(pitch, std::memory_order_relaxed);
     node.asWritten.target.store(mix.asWritten, std::memory_order_relaxed);
     for (std::size_t speaker = 0; speaker < mix.placed.size(); ++speaker)
     {

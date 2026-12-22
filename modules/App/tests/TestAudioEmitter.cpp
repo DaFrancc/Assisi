@@ -54,6 +54,8 @@
 
 using namespace Assisi;
 using Runtime::AudioEmitter;
+using Runtime::EmitterOption;
+using Runtime::EmitterState;
 using Runtime::WhenFull;
 
 namespace
@@ -136,6 +138,11 @@ std::shared_ptr<const Audio::PcmClip> AnyClip()
     std::shared_ptr<Audio::PcmClip> clip = std::make_shared<Audio::PcmClip>();
     clip->samples.assign(kClipSamples, 0.0f);
     return clip;
+}
+
+void TurnOn(AudioEmitter &emitter, EmitterOption option)
+{
+    emitter.options = emitter.options.With(option);
 }
 
 /// An emitter that already plays @p count sounds, the first started first.
@@ -270,7 +277,7 @@ struct Stage
         AudioEmitter emitter;
         emitter.clip = clip;
         emitter.space = Runtime::EmitterSpace::InWorld;
-        emitter.looping = true;
+        TurnOn(emitter, EmitterOption::Looping);
         (void)world.scene.Add<AudioEmitter>(entity, emitter);
         world.events.Push(App::PlaySound{.target = entity});
     }
@@ -391,8 +398,8 @@ TEST_CASE("A sound starts with the emitter's volume and looping, and paused if t
     RecordingOutput output;
     AudioEmitter emitter;
     emitter.volume = 0.25f;
-    emitter.looping = true;
-    emitter.pausedByRequest = true;
+    TurnOn(emitter, EmitterOption::Looping);
+    emitter.state = emitter.state.With(EmitterState::PausedByRequest);
     App::RequestPlay(emitter, AnyClip(), output);
 
     REQUIRE(emitter.playing.size() == 1);
@@ -440,16 +447,15 @@ TEST_CASE("An emitter resumes only once neither its own pause nor its world's ho
     AudioEmitter emitter = FullEmitter(WhenFull::Drop, 1, output);
     const std::uint32_t sound = emitter.playing.front().index;
 
-    emitter.pausedByRequest = true;
-    emitter.pausedByWorld = true;
+    emitter.state = emitter.state.With(EmitterState::PausedByRequest).With(EmitterState::PausedByWorld);
     App::ApplyPause(emitter, output);
     CHECK(output.paused.contains(sound));
 
-    emitter.pausedByRequest = false;
+    emitter.state = emitter.state.Without(EmitterState::PausedByRequest);
     App::ApplyPause(emitter, output);
     CHECK(output.paused.contains(sound));
 
-    emitter.pausedByWorld = false;
+    emitter.state = emitter.state.Without(EmitterState::PausedByWorld);
     App::ApplyPause(emitter, output);
     CHECK_FALSE(output.paused.contains(sound));
 }
@@ -473,7 +479,7 @@ TEST_CASE("An emitter on a bus the mixer does not have plays nothing")
     emitter.bus = Core::InternedString{"Nowhere"};
     App::RequestPlay(emitter, AnyClip(), output);
     CHECK(output.played.empty());
-    CHECK(emitter.warned);
+    CHECK(emitter.state.Has(EmitterState::Warned));
 }
 
 TEST_CASE("PlaySound plays its target's emitter, and one naming no entity plays nothing")
@@ -532,7 +538,7 @@ TEST_CASE("A paused world pauses its emitters, except the default one and those 
     Stage stage;
     const ECS::Entity plain = stage.Emitter();
     const ECS::Entity ignoring = stage.Emitter();
-    stage.world.scene.Get<AudioEmitter>(ignoring)->ignoresWorldPause = true;
+    TurnOn(*stage.world.scene.Get<AudioEmitter>(ignoring), EmitterOption::IgnoresWorldPause);
     const ECS::Entity speaker = stage.Emitter();
     (void)stage.world.scene.Add<Runtime::DefaultEmitter>(speaker);
     for (const ECS::Entity entity : {plain, ignoring, speaker})
@@ -622,7 +628,7 @@ TEST_CASE("A parented emitter is heard from where it stands in the world, along 
     CHECK(Near(stage.PlacementOf(horn)->position, {3.f, 2.f, -5.f}));
 }
 
-TEST_CASE("An emitter's velocity is how far it and the listener moved since the last frame")
+TEST_CASE("An emitter with doppler has a velocity, how far it and the listener moved since the last frame")
 {
     constexpr float kFrame = 0.5f;
     Stage stage;
@@ -631,6 +637,7 @@ TEST_CASE("An emitter's velocity is how far it and the listener moved since the 
     const ECS::Entity cart = stage.Stand({5.0, 0.0, 0.0});
     const ECS::Entity horn = stage.Stand({0.0, 1.0, 0.0}, glm::quat{1.f, 0.f, 0.f, 0.f}, cart);
     stage.Sound(horn);
+    TurnOn(*stage.world.scene.Get<AudioEmitter>(horn), EmitterOption::Doppler);
 
     // Nowhere before its first frame, so it did not move to get here.
     stage.RunFrame(kFrame);
@@ -657,6 +664,143 @@ TEST_CASE("An emitter's velocity is how far it and the listener moved since the 
     (void)stage.world.scene.Add<Runtime::AudioListener>(stage.Stand({900.0, 0.0, 0.0}));
     stage.RunFrame(kFrame);
     CHECK(Near(stage.PlacementOf(horn)->velocity, glm::vec3{0.f}));
+}
+
+TEST_CASE("An emitter without doppler has no velocity, however it moves")
+{
+    constexpr float kFrame = 0.5f;
+    Stage stage;
+    (void)stage.world.scene.Add<Runtime::AudioListener>(stage.Stand({0.0, 0.0, 0.0}));
+    const ECS::Entity horn = stage.Stand({5.0, 0.0, 0.0});
+    stage.Sound(horn);
+    stage.RunFrame(kFrame);
+
+    stage.world.scene.GetMut<ECS::Transform>(horn)->position.x += 2.0;
+    stage.RunFrame(kFrame);
+    CHECK(stage.PlacementOf(horn)->velocity == glm::vec3{0.f});
+
+    // Turned on as it moves, it has where it was already.
+    TurnOn(*stage.world.scene.Get<AudioEmitter>(horn), EmitterOption::Doppler);
+    stage.world.scene.GetMut<ECS::Transform>(horn)->position.x += 2.0;
+    stage.RunFrame(kFrame);
+    CHECK(Near(stage.PlacementOf(horn)->velocity, {4.f, 0.f, 0.f}));
+}
+
+TEST_CASE("A teleport, of the emitter or of the listener, is not heard as motion")
+{
+    constexpr float kFrame = 1.f / 60.f;
+    // A sixtieth of a second at 60 metres a second.
+    constexpr double kStride = 1.0;
+    constexpr double kTeleport = 20.0;
+    Stage stage;
+    const ECS::Entity ears = stage.Stand({0.0, 0.0, 0.0});
+    (void)stage.world.scene.Add<Runtime::AudioListener>(ears);
+    const ECS::Entity horn = stage.Stand({5.0, 0.0, 0.0});
+    stage.Sound(horn);
+    TurnOn(*stage.world.scene.Get<AudioEmitter>(horn), EmitterOption::Doppler);
+    stage.RunFrame(kFrame);
+
+    for (const ECS::Entity jumper : {horn, ears})
+    {
+        stage.world.scene.GetMut<ECS::Transform>(jumper)->position.x += kTeleport;
+        stage.RunFrame(kFrame);
+        CHECK(stage.PlacementOf(horn)->velocity == glm::vec3{0.f});
+
+        // It moves on from where it landed.
+        stage.world.scene.GetMut<ECS::Transform>(horn)->position.x += kStride;
+        stage.RunFrame(kFrame);
+        CHECK(stage.PlacementOf(horn)->velocity.x == doctest::Approx(60.f));
+    }
+}
+
+TEST_CASE("A sound is full up to its emitter's minDistance, silent from its maxDistance, and only fades between")
+{
+    constexpr std::int32_t kSteps = 200;
+    AudioEmitter emitter;
+    emitter.minDistance = 2.f;
+    emitter.maxDistance = 10.f;
+    for (const Runtime::Falloff falloff : {Runtime::Falloff::Natural, Runtime::Falloff::Linear})
+    {
+        INFO("falloff " << static_cast<std::int32_t>(falloff));
+        emitter.falloff = falloff;
+        CHECK(App::DistanceGain(emitter, 0.f) == 1.f);
+        CHECK(App::DistanceGain(emitter, 2.f) == 1.f);
+        CHECK(App::DistanceGain(emitter, 10.f) == 0.f);
+        CHECK(App::DistanceGain(emitter, 1e6f) == 0.f);
+
+        float last = 1.f;
+        for (std::int32_t step = 1; step <= kSteps; ++step)
+        {
+            const float gain = App::DistanceGain(emitter, 2.f + 8.f * static_cast<float>(step) / kSteps);
+            CHECK(gain < last);
+            // Neither end is a jump.
+            CHECK(last - gain < 0.05f);
+            last = gain;
+        }
+    }
+}
+
+TEST_CASE("Natural falloff halves as the distance doubles, and Linear falls evenly")
+{
+    AudioEmitter emitter;
+    emitter.minDistance = 1.f;
+    // So far off that reaching silence there takes next to nothing from the rest.
+    emitter.maxDistance = 1e6f;
+    emitter.falloff = Runtime::Falloff::Natural;
+    CHECK(App::DistanceGain(emitter, 2.f) == doctest::Approx(0.5f));
+    CHECK(App::DistanceGain(emitter, 4.f) == doctest::Approx(0.25f));
+
+    emitter.maxDistance = 9.f;
+    emitter.falloff = Runtime::Falloff::Linear;
+    CHECK(App::DistanceGain(emitter, 5.f) == doctest::Approx(0.5f));
+    CHECK(App::DistanceGain(emitter, 7.f) == doctest::Approx(0.25f));
+}
+
+TEST_CASE("Distances no emitter should have still give a loudness from 0 to 1")
+{
+    AudioEmitter emitter;
+    for (const Runtime::Falloff falloff : {Runtime::Falloff::Natural, Runtime::Falloff::Linear})
+    {
+        emitter.falloff = falloff;
+        for (const glm::vec2 &range : {glm::vec2{0.f, 10.f}, glm::vec2{-5.f, 10.f}, glm::vec2{10.f, 10.f},
+                                       glm::vec2{20.f, 10.f}, glm::vec2{0.f, 0.f}, glm::vec2{-5.f, -1.f}})
+        {
+            emitter.minDistance = range.x;
+            emitter.maxDistance = range.y;
+            for (const float distance : {0.f, 0.5f, 5.f, 10.f, 15.f, 25.f})
+            {
+                INFO("from " << range.x << " to " << range.y << " at " << distance);
+                const float gain = App::DistanceGain(emitter, distance);
+                CHECK(gain >= 0.f);
+                CHECK(gain <= 1.f);
+            }
+        }
+    }
+}
+
+TEST_CASE("A sound fades with its emitter's distance from the listener, from its first frame")
+{
+    Stage stage;
+    // Not at the origin, so the distance is to the listener and not from there.
+    (void)stage.world.scene.Add<Runtime::AudioListener>(stage.Stand({100.0, 0.0, 0.0}));
+    const ECS::Entity horn = stage.Stand({100.0, 3.0, 4.0});
+    stage.Sound(horn);
+    AudioEmitter *emitter = stage.world.scene.Get<AudioEmitter>(horn);
+    emitter->falloff = Runtime::Falloff::Linear;
+    emitter->minDistance = 1.f;
+    emitter->maxDistance = 9.f;
+
+    stage.RunFrame();
+    CHECK(stage.output.startedAt.at(stage.output.played.front())->gain == doctest::Approx(0.5f));
+
+    stage.world.scene.GetMut<ECS::Transform>(horn)->position = {107.0, 0.0, 0.0};
+    stage.RunFrame();
+    CHECK(stage.PlacementOf(horn)->gain == doctest::Approx(0.25f));
+
+    // Changed in the inspector while it plays.
+    stage.world.scene.Get<AudioEmitter>(horn)->maxDistance = 5.f;
+    stage.RunFrame();
+    CHECK(stage.PlacementOf(horn)->gain == 0.f);
 }
 
 TEST_CASE("An emitter 500 km from the origin is placed as exactly as one beside it")
