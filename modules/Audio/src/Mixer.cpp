@@ -208,13 +208,17 @@ struct BusNode
     bool initialised = false;
 };
 
+/// @brief How many times over a dulled sound is filtered. Two follow what air
+/// takes from a sound's highs; one leaves far more of them.
+constexpr std::size_t kLowPassStages = 2;
+
 /// @brief One claimed clip: copies its samples out at its own volume and
 ///        placement, loops, pauses and fades out when stopped.
 ///
 /// `clip`, `samples`, `frames` and `bus` are written by the game thread only
 /// while the node is detached; attaching it publishes them to the audio thread,
 /// and detaching waits until the audio thread has let go. The audio thread owns
-/// `cursor`, `between`, `fadeLevel` and the ramps' levels while attached. `claimed`,
+/// `cursor`, `between`, `fadeLevel`, `dulled` and the ramps' levels while attached. `claimed`,
 /// `attached` and `held` are the game thread's alone.
 struct SoundNode
 {
@@ -232,11 +236,16 @@ struct SoundNode
     Ramp asWritten;
     /// How many of the clip's frames go by in each frame played.
     Ramp pitch;
+    /// How far each low-pass stage moves towards what it is given every frame:
+    /// all the way when the sound keeps its highs.
+    Ramp openness;
     /// The mixer's, read by the audio thread for which speakers there are.
     const std::atomic<SpeakerLayout> *layout = nullptr;
     /// How far past `cursor` it plays, towards the next frame: 0 to 1.
     float between = 0.0f;
     float fadeLevel = 1.0f;
+    /// What each low-pass stage last put out.
+    std::array<float, kLowPassStages> dulled{};
     std::uint32_t generation = 0;
     std::uint16_t bus = 0;
     std::atomic<bool> looping{false};
@@ -267,6 +276,28 @@ constexpr float kAbsent = 0.0f;
 
 /// @brief The pitch of a clip played as it was made.
 constexpr float kOwnPitch = 1.0f;
+
+/// @brief The openness of a sound that keeps its highs.
+constexpr float kOpen = 1.0f;
+
+/// The openness that halves a sound at @p cutoff Hz, over every stage.
+float OpennessFor(float cutoff)
+{
+    const float turns = std::max(cutoff, 0.0f) / static_cast<float>(kSampleRate);
+    return kOpen - std::exp(-2.0f * std::numbers::pi_v<float> * turns);
+}
+
+/// @p sample with its highs taken off, by as much as @p openness is short of kOpen.
+/// Openness ramps down from kOpen, so what the stages held before then is gone at once.
+float LowPass(SoundNode &sound, float sample, float openness)
+{
+    for (float &stage : sound.dulled)
+    {
+        stage += (sample - stage) * openness;
+        sample = stage;
+    }
+    return sample;
+}
 
 /// @brief What a sound that is not advancing plays.
 constexpr std::array<float, kChannelCount> kSilentFrame{};
@@ -320,6 +351,8 @@ void ProcessSound(ma_node *node, const float ** /*framesIn*/, ma_uint32 * /*fram
     sound->presence.Begin(kSoundFadeFrames);
     sound->asWritten.Begin(kVolumeRampFrames);
     sound->pitch.Begin(kVolumeRampFrames);
+    sound->openness.Begin(kVolumeRampFrames);
+    const bool dulls = !sound->openness.StaysAt(kOpen);
     // What nearly every sound does, so it does not pay for what doppler needs.
     const bool frameByFrame = sound->between <= 0.0f && sound->pitch.StaysAt(kOwnPitch);
     // The rest are left alone: a stereo player does not pay for eight speakers.
@@ -329,7 +362,6 @@ void ProcessSound(ma_node *node, const float ** /*framesIn*/, ma_uint32 * /*fram
         sound->placed[speaker].Begin(kVolumeRampFrames);
     }
     std::fill_n(out, static_cast<std::size_t>(frames) * kMaxSpeakers, 0.0f);
-
     for (ma_uint32 frame = 0; frame < frames; ++frame)
     {
         const float volume = sound->volume.Next();
@@ -352,7 +384,11 @@ void ProcessSound(ma_node *node, const float ** /*framesIn*/, ma_uint32 * /*fram
             left += (next[0] - in[0]) * sound->between;
             right += (next[1] - in[1]) * sound->between;
         }
-        const float middle = 0.5f * (left + right);
+        float middle = 0.5f * (left + right);
+        if (dulls)
+        {
+            middle = LowPass(*sound, middle, sound->openness.Next());
+        }
         float *const speaking = &out[frame * kMaxSpeakers];
         for (std::uint32_t speaker = 0; speaker < speakers; ++speaker)
         {
@@ -607,11 +643,13 @@ std::expected<SoundHandle, AudioError> Mixer::Claim(std::shared_ptr<const PcmCli
         sound.cursor = 0;
         sound.between = 0.0f;
         sound.fadeLevel = 1.0f;
+        sound.dulled.fill(0.0f);
         sound.bus = bus.index;
         sound.volume.Reset(kMaxVolume);
         sound.presence.Reset(kPresent);
         sound.Place(kAsWritten);
         sound.pitch.Reset(kOwnPitch);
+        sound.openness.Reset(kOpen);
         sound.looping.store(false, std::memory_order_relaxed);
         sound.stopping.store(false, std::memory_order_relaxed);
         sound.finished.store(false, std::memory_order_relaxed);
@@ -678,13 +716,16 @@ void Mixer::SetPlacement(SoundHandle sound, const std::optional<SoundPlacement> 
     const SpeakerMix mix =
         placement ? MixFor(*placement, _impl->speakers.load(std::memory_order_relaxed)) : kAsWritten;
     const float pitch = placement ? DopplerPitch(*placement) : kOwnPitch;
+    const float openness = placement ? OpennessFor(placement->cutoff) : kOpen;
     if (!node.attached)
     {
         node.Place(mix);
         node.pitch.Reset(pitch);
+        node.openness.Reset(openness);
         return;
     }
     node.pitch.target.store(pitch, std::memory_order_relaxed);
+    node.openness.target.store(openness, std::memory_order_relaxed);
     node.asWritten.target.store(mix.asWritten, std::memory_order_relaxed);
     for (std::size_t speaker = 0; speaker < mix.placed.size(); ++speaker)
     {

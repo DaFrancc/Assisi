@@ -42,6 +42,7 @@ struct PlaySound
 };
 
 /// @brief Fade out everything the target's emitter plays, and forget what it has queued.
+///        A Simulated emitter's stop is heard as late as its sounds are.
 AEVENT()
 struct StopEmitter
 {
@@ -66,12 +67,15 @@ struct ResumeEmitter
 
 /// @brief Answers the events above, keeps every emitter's sounds alive, starts
 ///        queued requests as slots free up, pauses emitters with their world, and
-///        places the sounds of InWorld emitters.
+///        places the sounds of emitters in the world.
 ///
-/// An InWorld emitter is placed from the world's AudioListener, or its active
-/// camera when it has none, as both are drawn this frame. One with the Doppler
-/// option is given a velocity, which is how far it moved since the last frame, so anything
+/// An InWorld or Simulated emitter is placed from the world's AudioListener, or its active
+/// camera when it has none, as both are drawn this frame. One with doppler is
+/// given a velocity, which is how far it moved since the last frame, so anything
 /// that moves has one, not only physics bodies.
+///
+/// What a Simulated emitter is asked to play or stop is answered when the sound
+/// would reach the listener (SimulatedSounds.hpp).
 ///
 /// Asks for every emitter's clip each frame, so a clip is loading from the
 /// moment its emitter is placed. A request that arrives before the clip has
@@ -81,8 +85,12 @@ struct ResumeEmitter
 /// runs, after its Ui phase (App::PresentWorld), so nothing has to name it.
 void PlayWorldSounds(const SystemContext &ctx);
 
-/// @brief Whether @p emitter has any sound playing, paused ones included.
+/// @brief Whether @p emitter has any sound playing, paused ones included. One still
+///        on its way to the listener does not count.
 [[nodiscard]] bool IsPlaying(const Runtime::AudioEmitter &emitter);
+
+/// @brief Whether @p emitter is paused, by request or by its world.
+[[nodiscard]] bool IsPaused(const Runtime::AudioEmitter &emitter);
 
 /// @brief The entity carrying Runtime::DefaultEmitter in @p world. Empty, with a
 ///        warning, when none does, when one has no AudioEmitter, or when more

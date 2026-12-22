@@ -27,8 +27,8 @@ inline constexpr float kMinVolume = 0.0f;
 inline constexpr float kMaxVolume = 1.0f;
 
 /// @brief How long a bus or a sound takes to reach a new volume, and a sound to
-/// move between speakers or to a new pitch: long enough not to click, short
-/// enough that a slider feels immediate.
+/// move between speakers, to a new pitch or to a new cutoff: long enough not to
+/// click, short enough that a slider feels immediate.
 inline constexpr std::uint32_t kVolumeRampFrames = kSampleRate / 50;
 
 /// @brief How long a stopped or paused sound takes to fade to silence rather

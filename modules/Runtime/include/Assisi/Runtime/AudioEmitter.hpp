@@ -59,11 +59,16 @@ enum class EmitterSpace : std::uint8_t
     /// neither, or the entity has no Transform.
     InWorld,
 
+    /// As InWorld, and as sound carries through air: it arrives late, by how long
+    /// it takes to cover the distance, and duller the further it came. Its falloff
+    /// is always Natural and its doppler always on.
+    Simulated,
+
     Count_
 };
 
 /// @brief How an InWorld emitter's sounds fade between its `minDistance` and its
-///        `maxDistance`.
+///        `maxDistance`. A Simulated one's are always Natural.
 AENUM()
 enum class Falloff : std::uint8_t
 {
@@ -83,7 +88,7 @@ enum class EmitterOption : std::uint8_t
 {
     Looping,           ///< Its sounds start again from the beginning when they end.
     IgnoresWorldPause, ///< It plays on while its world is paused. A default emitter always does.
-    Doppler,           ///< InWorld only: its sounds are higher as it and the listener near each other, and lower as they part.
+    Doppler,           ///< Higher as it and the listener near, lower as they part. Simulated always has it, InEar never.
     Count_,
 };
 
@@ -106,8 +111,8 @@ struct AudioEmitter
     /// Every sound the emitter has playing, the first started at the front.
     std::vector<Assisi::Audio::SoundHandle> playing;
 
-    /// Where an InWorld emitter was last frame, which its velocity is worked out
-    /// from. Empty before its first.
+    /// Where an emitter in the world was last frame, which its velocity is worked
+    /// out from. Empty before its first, and for one that is InEar.
     std::optional<glm::dvec3> lastPosition;
 
     AFIELD() Assisi::Core::AssetId clip;
@@ -123,19 +128,19 @@ struct AudioEmitter
     /// On top of the bus's volume, from 0 to 1.
     AFIELD(min = 0.0, max = 1.0) float volume = 1.0f;
 
-    /// How near the listener an InWorld emitter is as loud as it gets (m).
+    /// How near the listener an emitter in the world is as loud as it gets (m).
     /// Falloff::Natural is measured from here, so 0 would leave it silent.
-    AFIELD(min = 0.1, radioListen = {source = space, value = InWorld, behavior = vanish})
+    AFIELD(min = 0.1, radioListen = {source = space, value = {InWorld, Simulated}, behavior = vanish})
     float minDistance = 1.0f;
 
     /// How far from the listener it is silent (m).
-    AFIELD(min = 0.1, radioListen = {source = space, value = InWorld, behavior = vanish})
+    AFIELD(min = 0.1, radioListen = {source = space, value = {InWorld, Simulated}, behavior = vanish})
     float maxDistance = 100.0f;
 
-    /// How much of its loudness an InWorld emitter keeps directly behind it, from
-    /// 0 to 1. It is loudest along its entity's -Z axis and changes smoothly in
+    /// How much of its loudness an emitter in the world keeps directly behind it,
+    /// from 0 to 1. It is loudest along its entity's -Z axis and changes smoothly in
     /// between. 1 is as loud all round.
-    AFIELD(min = 0.0, max = 1.0, radioListen = {source = space, value = InWorld, behavior = vanish})
+    AFIELD(min = 0.0, max = 1.0, radioListen = {source = space, value = {InWorld, Simulated}, behavior = vanish})
     float rearVolume = 1.0f;
 
     /// Sounds the emitter plays at once. 0 reads as 1.

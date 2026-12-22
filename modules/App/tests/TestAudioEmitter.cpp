@@ -3,14 +3,15 @@
 /// @file TestAudioEmitter.cpp
 /// @brief What an emitter does with requests when it is full, how it pauses and
 /// stops, what playing a world's sounds does with events, a paused world, a
-/// destroyed emitter and the default emitter, and where an in-world emitter is
-/// heard from.
+/// destroyed emitter and the default emitter, where an emitter in the world is
+/// heard from, and how a simulated one's sounds get to the listener.
 ///
 /// The mixer is a recording stand-in, so each test reads what the emitter asked
 /// of it rather than listening for it, but for the one that renders the move of
 /// a sound from ear to ear.
 
 #include <Assisi/App/AudioSystems.hpp>
+#include <Assisi/App/SimulatedSounds.hpp>
 #include <Assisi/App/SystemRegistry.hpp>
 #include <Assisi/App/World.hpp>
 #include <Assisi/App/WorldFrame.hpp>
@@ -1019,4 +1020,245 @@ TEST_CASE("An emitter carried past the listener is heard to move from one ear to
     (void)EarLevels(**mixer, Audio::kVolumeRampFrames);
     const glm::vec2 after = EarLevels(**mixer, kListenFrames);
     CHECK(after.y > after.x * 10.f);
+}
+
+namespace
+{
+
+/// A frame a sound covers 34.3 metres in.
+constexpr float kTenth = 0.1f;
+
+/// A stage with a listener at the origin and a Simulated emitter so many metres
+/// to its right, which nothing has asked to play yet.
+struct SimulatedStage : Stage
+{
+    explicit SimulatedStage(double metres) : ears(Stand({0.0, 0.0, 0.0})), horn(Stand({metres, 0.0, 0.0}))
+    {
+        (void)world.scene.Add<Runtime::AudioListener>(ears);
+        AudioEmitter emitter;
+        emitter.clip = clip;
+        emitter.space = Runtime::EmitterSpace::Simulated;
+        emitter.maxDistance = 5000.f;
+        (void)world.scene.Add<AudioEmitter>(horn, emitter);
+    }
+
+    AudioEmitter &Horn() { return *world.scene.Get<AudioEmitter>(horn); }
+
+    void Play() { world.events.Push(App::PlaySound{.target = horn}); }
+    void Stop() { world.events.Push(App::StopEmitter{.target = horn}); }
+
+    /// Runs @p count frames of a tenth of a second.
+    void RunTenths(std::int32_t count)
+    {
+        for (std::int32_t i = 0; i < count; ++i)
+        {
+            RunFrame(kTenth);
+        }
+    }
+
+    ECS::Entity ears;
+    ECS::Entity horn;
+};
+
+} // namespace
+
+TEST_CASE("A simulated sound arrives once it has covered the distance, and an InWorld one at once")
+{
+    // Ten frames' travel, and a little.
+    SimulatedStage stage{350.0};
+    const ECS::Entity near = stage.Stand({350.0, 0.0, 0.0});
+    stage.Sound(near);
+    stage.Play();
+    stage.RunFrame(kTenth);
+    CHECK(stage.output.played.size() == 1);
+    CHECK_FALSE(App::IsPlaying(stage.Horn()));
+
+    stage.RunTenths(9);
+    CHECK_FALSE(App::IsPlaying(stage.Horn()));
+    stage.RunFrame(kTenth);
+    CHECK(App::IsPlaying(stage.Horn()));
+
+    // Once only.
+    stage.output.finished.insert(stage.Horn().playing.front().index);
+    stage.RunTenths(20);
+    CHECK(stage.output.played.size() == 2);
+}
+
+TEST_CASE("A simulated sound a few metres away plays the frame it is asked for")
+{
+    SimulatedStage stage{5.0};
+    stage.Play();
+    stage.RunFrame(1.f / 60.f);
+    CHECK(App::IsPlaying(stage.Horn()));
+}
+
+TEST_CASE("A simulated sound reaches a listener that comes to meet it sooner, from where it set out")
+{
+    SimulatedStage stage{350.0};
+    stage.Play();
+    stage.RunTenths(4);
+    // The emitter leaving takes nothing with it.
+    stage.world.scene.GetMut<ECS::Transform>(stage.horn)->position.x = 3000.0;
+    stage.RunFrame(kTenth);
+    CHECK_FALSE(App::IsPlaying(stage.Horn()));
+    stage.world.scene.GetMut<ECS::Transform>(stage.ears)->position.x = 200.0;
+    stage.RunFrame(kTenth);
+    CHECK(App::IsPlaying(stage.Horn()));
+}
+
+TEST_CASE("Simulated sounds on their way count towards no limit, and each is answered as it arrives")
+{
+    for (const WhenFull whenFull : {WhenFull::ReplaceOldest, WhenFull::Drop})
+    {
+        INFO("whenFull " << static_cast<std::int32_t>(whenFull));
+        SimulatedStage stage{350.0};
+        stage.Horn().whenFull = whenFull;
+        for (std::int32_t shot = 0; shot < 5; ++shot)
+        {
+            stage.Play();
+            stage.RunFrame(kTenth);
+        }
+        CHECK(stage.output.calls.empty());
+        CHECK(stage.output.stopped.empty());
+
+        stage.RunTenths(20);
+        // One plays at a time, as it would close by: the rest replace it, or are dropped.
+        const bool replaces = whenFull == WhenFull::ReplaceOldest;
+        CHECK(stage.output.played.size() == (replaces ? 5u : 1u));
+        CHECK(stage.output.stopped.size() == (replaces ? 4u : 0u));
+    }
+}
+
+TEST_CASE("A stop follows a simulated sound to the listener, so a short burst is heard whole")
+{
+    SimulatedStage stage{350.0};
+    stage.Play();
+    stage.RunTenths(3);
+    stage.Stop();
+    stage.RunTenths(8);
+    CHECK(App::IsPlaying(stage.Horn()));
+    CHECK(stage.output.stopped.empty());
+    // As long after it as it was asked for.
+    stage.RunTenths(2);
+    CHECK(App::IsPlaying(stage.Horn()));
+    stage.RunFrame(kTenth);
+    CHECK_FALSE(App::IsPlaying(stage.Horn()));
+    CHECK(stage.output.stopped.size() == 1);
+}
+
+TEST_CASE("A stop asked for nearer than its play does not overtake it")
+{
+    SimulatedStage stage{350.0};
+    stage.Play();
+    stage.RunFrame(kTenth);
+    stage.world.scene.GetMut<ECS::Transform>(stage.horn)->position.x = 1.0;
+    stage.Stop();
+    stage.RunTenths(20);
+    CHECK(stage.output.played.size() == 1);
+    CHECK_FALSE(App::IsPlaying(stage.Horn()));
+}
+
+TEST_CASE("A paused simulated emitter's sounds wait where they are")
+{
+    SimulatedStage stage{350.0};
+    stage.Play();
+    stage.RunTenths(5);
+    stage.world.paused = true;
+    stage.RunTenths(30);
+    CHECK(stage.output.played.empty());
+    stage.world.paused = false;
+    stage.RunTenths(5);
+    CHECK(stage.output.played.empty());
+    stage.RunFrame(kTenth);
+    CHECK(stage.output.played.size() == 1);
+}
+
+TEST_CASE("Simulated sounds are not held back when nobody is there to hear them, or their emitter is nowhere")
+{
+    SimulatedStage unheard{350.0};
+    unheard.world.scene.Get<Runtime::AudioListener>(unheard.ears)->isActive = false;
+    unheard.Play();
+    unheard.RunFrame(kTenth);
+    CHECK(App::IsPlaying(unheard.Horn()));
+
+    SimulatedStage nowhere{350.0};
+    const ECS::Entity bare = nowhere.Emitter();
+    nowhere.world.scene.Get<AudioEmitter>(bare)->space = Runtime::EmitterSpace::Simulated;
+    nowhere.world.events.Push(App::PlaySound{.target = bare});
+    nowhere.RunFrame(kTenth);
+    CHECK(App::IsPlaying(*nowhere.world.scene.Get<AudioEmitter>(bare)));
+}
+
+TEST_CASE("An emitter that is no longer Simulated is answered at once, and keeps nothing of it")
+{
+    SimulatedStage stage{350.0};
+    stage.Play();
+    stage.RunFrame(kTenth);
+    REQUIRE(stage.world.scene.Has<App::TravellingSounds>(stage.horn));
+
+    stage.Horn().space = Runtime::EmitterSpace::InWorld;
+    stage.RunFrame(kTenth);
+    CHECK(App::IsPlaying(stage.Horn()));
+    CHECK_FALSE(stage.world.scene.Has<App::TravellingSounds>(stage.horn));
+    CHECK(stage.PlacementOf(stage.horn)->cutoff == Audio::kNoCutoff);
+}
+
+TEST_CASE("A destroyed emitter's sound is never heard, though it was on its way")
+{
+    SimulatedStage stage{350.0};
+    stage.Play();
+    stage.RunFrame(kTenth);
+    stage.world.scene.Destroy(stage.horn);
+    stage.world.scene.FlushDestroyed();
+    stage.RunTenths(20);
+    CHECK(stage.output.played.empty());
+}
+
+TEST_CASE("Only a simulated sound is dulled, from its first buffer and by how far away it is")
+{
+    SimulatedStage stage{50.0};
+    const ECS::Entity plain = stage.Stand({50.0, 0.0, 0.0});
+    stage.Sound(plain);
+    const ECS::Entity inEar = stage.Emitter();
+    stage.world.events.Push(App::PlaySound{.target = inEar});
+    stage.Play();
+    stage.RunTenths(2);
+
+    CHECK(stage.PlacementOf(plain)->cutoff == Audio::kNoCutoff);
+    CHECK_FALSE(stage.PlacementOf(inEar).has_value());
+    const std::uint32_t sound = stage.Horn().playing.front().index;
+    CHECK(stage.output.startedAt.at(sound)->cutoff == doctest::Approx(App::AirCutoff(50.f)));
+
+    stage.world.scene.GetMut<ECS::Transform>(stage.horn)->position.x = 800.0;
+    stage.RunFrame(kTenth);
+    CHECK(stage.PlacementOf(stage.horn)->cutoff == doctest::Approx(App::AirCutoff(800.f)));
+}
+
+TEST_CASE("Air dulls a sound from lower down the further it comes, and one at the listener not at all")
+{
+    // The highest pitch anybody hears (Hz).
+    constexpr float kHighest = 20'000.f;
+    CHECK(App::AirCutoff(0.f) > kHighest);
+    CHECK(App::AirCutoff(5.f) > kHighest);
+    CHECK(App::AirCutoff(50.f) == doctest::Approx(10'559.f).epsilon(0.01));
+    CHECK(App::AirCutoff(800.f) == doctest::Approx(1'516.f).epsilon(0.01));
+    CHECK(App::AirCutoff(1e6f) > 0.f);
+}
+
+TEST_CASE("A simulated emitter always has doppler and Natural falloff, whatever it says")
+{
+    SimulatedStage stage{50.0};
+    stage.Horn().falloff = Runtime::Falloff::Linear;
+    stage.Horn().minDistance = 5.f;
+    stage.Play();
+    stage.RunTenths(2);
+    stage.world.scene.GetMut<ECS::Transform>(stage.horn)->position.x += 2.0;
+    stage.RunFrame(kTenth);
+    const std::optional<Audio::SoundPlacement> placement = stage.PlacementOf(stage.horn);
+    CHECK(placement->velocity.x == doctest::Approx(20.f));
+
+    AudioEmitter natural;
+    natural.minDistance = 5.f;
+    natural.maxDistance = stage.Horn().maxDistance;
+    CHECK(placement->gain == doctest::Approx(App::DistanceGain(natural, 52.f)));
 }

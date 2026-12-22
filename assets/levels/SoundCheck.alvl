@@ -1,0 +1,248 @@
+{
+  "entities": [
+    {
+      "components": {
+        "DirectionalLight": {
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "direction": [
+            -0.4,
+            -1.0,
+            -0.5
+          ],
+          "intensity": 0.6
+        }
+      },
+      "name": "Sun"
+    },
+    {
+      "components": {
+        "Collider": {
+          "halfExtents": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        "MeshRenderer": {
+          "materialOverrides": [
+            {
+              "guid": "8c08e9c0-e9fb-4f84-a9ba-7a90223526fd",
+              "path": "materials/checker.amat"
+            }
+          ],
+          "mesh": {
+            "guid": "00000000-0000-0000-0000-000000000001",
+            "path": "prim://cube"
+          }
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            -0.25,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            200.0,
+            0.5,
+            200.0
+          ]
+        }
+      },
+      "name": "Floor"
+    },
+    {
+      "components": {
+        "PlayerStart": {
+          "blueprint": "blueprints/TestPlayer.abp"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "name": "PlayerStart"
+    },
+    {
+      "components": {
+        "AudioEmitter": {
+          "clip": {
+            "guid": "a3e7bd66-3a17-4064-ae1b-e0292e542301",
+            "path": "sounds/bang.ogg"
+          },
+          "maxConcurrentSounds": 8,
+          "maxDistance": 4000.0,
+          "minDistance": 80.0,
+          "whenFull": "ReplaceOldest"
+        },
+        "SoundKey": {
+          "number": 1
+        }
+      },
+      "name": "1 InEar"
+    },
+    {
+      "components": {
+        "AudioEmitter": {
+          "clip": {
+            "guid": "a3e7bd66-3a17-4064-ae1b-e0292e542301",
+            "path": "sounds/bang.ogg"
+          },
+          "maxConcurrentSounds": 8,
+          "maxDistance": 4000.0,
+          "minDistance": 80.0,
+          "space": "InWorld",
+          "whenFull": "ReplaceOldest"
+        },
+        "MeshRenderer": {
+          "materialOverrides": [
+            {
+              "guid": "8c08e9c0-e9fb-4f84-a9ba-7a90223526fd",
+              "path": "materials/checker.amat"
+            }
+          ],
+          "mesh": {
+            "guid": "00000000-0000-0000-0000-000000000001",
+            "path": "prim://cube"
+          }
+        },
+        "SoundKey": {
+          "number": 2
+        },
+        "Transform": {
+          "position": [
+            -10.0,
+            1.5,
+            -49.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            3.0,
+            1.0
+          ]
+        }
+      },
+      "name": "2 InWorld 50 m"
+    },
+    {
+      "components": {
+        "AudioEmitter": {
+          "clip": {
+            "guid": "a3e7bd66-3a17-4064-ae1b-e0292e542301",
+            "path": "sounds/bang.ogg"
+          },
+          "maxConcurrentSounds": 8,
+          "maxDistance": 4000.0,
+          "minDistance": 80.0,
+          "space": "Simulated",
+          "whenFull": "ReplaceOldest"
+        },
+        "MeshRenderer": {
+          "materialOverrides": [
+            {
+              "guid": "8c08e9c0-e9fb-4f84-a9ba-7a90223526fd",
+              "path": "materials/checker.amat"
+            }
+          ],
+          "mesh": {
+            "guid": "00000000-0000-0000-0000-000000000001",
+            "path": "prim://cube"
+          }
+        },
+        "SoundKey": {
+          "number": 3
+        },
+        "Transform": {
+          "position": [
+            10.0,
+            1.5,
+            -49.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            3.0,
+            1.0
+          ]
+        }
+      },
+      "name": "3 Simulated 50 m"
+    },
+    {
+      "components": {
+        "AudioEmitter": {
+          "clip": {
+            "guid": "a3e7bd66-3a17-4064-ae1b-e0292e542301",
+            "path": "sounds/bang.ogg"
+          },
+          "maxConcurrentSounds": 8,
+          "maxDistance": 4000.0,
+          "minDistance": 80.0,
+          "space": "Simulated",
+          "whenFull": "ReplaceOldest"
+        },
+        "SoundKey": {
+          "number": 4
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.5,
+            -800.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "name": "4 Simulated 800 m"
+    }
+  ],
+  "systems": [
+    "SpawnPlayer",
+    "PlaySoundKeys"
+  ],
+  "version": 2
+}

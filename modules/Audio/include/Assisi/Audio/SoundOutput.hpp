@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -28,6 +29,9 @@ struct SoundHandle
     [[nodiscard]] bool operator==(const SoundHandle &) const = default;
 };
 
+/// @brief The cutoff of a sound that keeps all its highs.
+inline constexpr float kNoCutoff = std::numeric_limits<float>::infinity();
+
 /// @brief Where a sound in the world is and how it moves, as its listener has it.
 ///
 /// Position and velocity are along the listener's own axes: +x to its right, +y
@@ -42,6 +46,10 @@ struct SoundPlacement
     glm::vec3 velocity{0.0f};
 
     float gain = 1.0f; ///< How much of its loudness its distance leaves, from 0 to 1.
+
+    /// The pitch from which it is dulled (Hz): half as loud there, and less the
+    /// higher above it. Well below, it is as it was.
+    float cutoff = kNoCutoff;
 };
 
 /// @brief Starts, stops and tracks sounds on the mixer's buses.
