@@ -118,6 +118,9 @@ TEST_CASE("A client's systems step at the host's tick, so a system of the tick a
     const std::uint64_t clientTick = client.stepTicks.back();
     CHECK(clientTick > host.stepTicks.back());
     CHECK(client.tick < host.tick);
+    // It took the host's tick from the first snapshot, however far the host was
+    // by then, rather than jump there from a tick it made up.
+    CHECK(client.play.Session().Stats().clockCorrections == 0);
 
     session.Run(kCatchUpFrames);
     REQUIRE(hostHeights.contains(clientTick));

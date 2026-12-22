@@ -306,10 +306,15 @@ std::uint64_t NetSession::BeginStep(std::uint64_t localTick)
 
     _clock->Tick();
 
-    Net::ConnectionStats transportStats;
-    const std::int32_t pingMs =
-        _transport->GetConnectionStats(_connection, transportStats) ? transportStats.pingMs : 0;
-    _clock->OnSnapshot(_client->Feedback(), pingMs);
+    // Until a snapshot arrives the feedback is empty, and a clock started from it
+    // would be at the host's first tick rather than the one the host is on.
+    if (_client->SnapshotsApplied() > 0)
+    {
+        Net::ConnectionStats transportStats;
+        const std::int32_t pingMs =
+            _transport->GetConnectionStats(_connection, transportStats) ? transportStats.pingMs : 0;
+        _clock->OnSnapshot(_client->Feedback(), pingMs);
+    }
 
     // The clock's tick, not the local one: the whole job of the clock is to run
     // far enough ahead that this step's command lands just before the server
