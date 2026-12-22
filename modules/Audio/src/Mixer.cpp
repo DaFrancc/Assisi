@@ -6,7 +6,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstring>
+#include <numbers>
+#include <span>
 #include <vector>
 
 namespace Assisi::Audio
@@ -63,6 +66,119 @@ struct Ramp
     }
 };
 
+/// @brief How a sound's clip reaches the speakers.
+struct SpeakerMix
+{
+    /// How much of the clip's two channels, averaged, each speaker plays.
+    std::array<float, kMaxSpeakers> placed{};
+    /// How much of the clip's own left and right the front pair plays.
+    float asWritten = 0.0f;
+};
+
+constexpr SpeakerMix kAsWritten{.asWritten = 1.0f};
+
+/// @brief A speaker and the direction it stands in, clockwise from straight ahead.
+struct RingSpeaker
+{
+    float degrees = 0.0f;
+    Speaker speaker = Speaker::Centre;
+};
+
+/// The speakers that stand round the listener, in order, from the one straight
+/// ahead, at the angles a player is told to set each layout up with. The
+/// subwoofer has no direction, so no placed sound plays from it.
+constexpr std::array<RingSpeaker, 5> kRing51{{{0.0f, Speaker::Centre},
+                                              {30.0f, Speaker::FrontRight},
+                                              {110.0f, Speaker::BackRight},
+                                              {250.0f, Speaker::BackLeft},
+                                              {330.0f, Speaker::FrontLeft}}};
+constexpr std::array<RingSpeaker, 7> kRing71{{{0.0f, Speaker::Centre},
+                                              {30.0f, Speaker::FrontRight},
+                                              {90.0f, Speaker::SideRight},
+                                              {150.0f, Speaker::BackRight},
+                                              {210.0f, Speaker::BackLeft},
+                                              {270.0f, Speaker::SideLeft},
+                                              {330.0f, Speaker::FrontLeft}}};
+constexpr float kFullTurnDegrees = 360.0f;
+
+/// The angle that shares a sound equally between two speakers; at twice it the
+/// second has it all.
+constexpr float kCentreAngle = 0.25f * std::numbers::pi_v<float>;
+
+std::size_t ChannelOf(Speaker speaker)
+{
+    return static_cast<std::size_t>(speaker);
+}
+
+/// @p side is from -1, fully left, to 1, fully right. The two levels are the
+/// cosine and sine of one angle, so their power sums to the same at any side.
+SpeakerMix FrontPairMix(float side)
+{
+    const float angle = (side + 1.0f) * kCentreAngle;
+    SpeakerMix mix;
+    mix.placed[ChannelOf(Speaker::FrontLeft)] = std::cos(angle);
+    mix.placed[ChannelOf(Speaker::FrontRight)] = std::sin(angle);
+    return mix;
+}
+
+/// Shares a sound between the two speakers of @p ring either side of it, and,
+/// as far as it is above, below or at the listener rather than around them,
+/// between all of them. The power sums to the same everywhere.
+SpeakerMix RingMix(const glm::vec3 &position, std::span<const RingSpeaker> ring)
+{
+    const float distance = std::max(glm::length(position), kCentringDistance);
+    // 1 for a sound level with the listener, 0 for one overhead.
+    const float around = std::hypot(position.x, position.z) / distance;
+    float degrees = glm::degrees(std::atan2(position.x, -position.z));
+    if (degrees < 0.0f)
+    {
+        degrees += kFullTurnDegrees;
+    }
+
+    // The ring starts at 0, so there is always one at or before the sound.
+    std::size_t before = ring.size() - 1;
+    while (ring[before].degrees > degrees)
+    {
+        --before;
+    }
+    const std::size_t after = (before + 1) % ring.size();
+    const float end = after == 0 ? kFullTurnDegrees : ring[after].degrees;
+    const float share = (degrees - ring[before].degrees) / (end - ring[before].degrees);
+    const float angle = share * 2.0f * kCentreAngle;
+
+    std::array<float, kMaxSpeakers> power{};
+    power[ChannelOf(ring[before].speaker)] = std::cos(angle) * std::cos(angle);
+    power[ChannelOf(ring[after].speaker)] = std::sin(angle) * std::sin(angle);
+
+    SpeakerMix mix;
+    const float everywhere = (1.0f - around) / static_cast<float>(ring.size());
+    for (const RingSpeaker &standing : ring)
+    {
+        const std::size_t channel = ChannelOf(standing.speaker);
+        mix.placed[channel] = std::sqrt(std::max(0.0f, power[channel] * around + everywhere));
+    }
+    return mix;
+}
+
+SpeakerMix MixFor(const SoundPlacement &placement, SpeakerLayout layout)
+{
+    switch (layout)
+    {
+    case SpeakerLayout::Surround51:
+        return RingMix(placement.position, kRing51);
+    case SpeakerLayout::Surround71:
+        return RingMix(placement.position, kRing71);
+    case SpeakerLayout::Mono:
+        // Straight ahead, or a sound would change loudness as it moved to a side
+        // once the two are averaged.
+        return FrontPairMix(0.0f);
+    case SpeakerLayout::Stereo:
+    case SpeakerLayout::Count_:
+        break;
+    }
+    return FrontPairMix(placement.position.x / std::max(glm::length(placement.position), kCentringDistance));
+}
+
 /// @brief A bus: sums everything attached to its input and scales it by its volume.
 ///
 /// miniaudio's own gainer is not used: its vectorised path advances the gain
@@ -75,8 +191,8 @@ struct BusNode
     bool initialised = false;
 };
 
-/// @brief One claimed clip: copies its samples out at its own volume, loops,
-///        pauses and fades out when stopped.
+/// @brief One claimed clip: copies its samples out at its own volume and
+///        placement, loops, pauses and fades out when stopped.
 ///
 /// `clip`, `samples`, `frames` and `bus` are written by the game thread only
 /// while the node is detached; attaching it publishes them to the audio thread,
@@ -94,6 +210,11 @@ struct SoundNode
     Ramp volume;
     /// 1 while playing, 0 while paused.
     Ramp presence;
+    /// A SpeakerMix, ramped.
+    std::array<Ramp, kMaxSpeakers> placed;
+    Ramp asWritten;
+    /// The mixer's, read by the audio thread for which speakers there are.
+    const std::atomic<SpeakerLayout> *layout = nullptr;
     float fadeLevel = 1.0f;
     std::uint32_t generation = 0;
     std::uint16_t bus = 0;
@@ -104,6 +225,16 @@ struct SoundNode
     bool attached = false;
     bool held = false;
     bool initialised = false;
+
+    /// Play from @p mix at once. Only while nothing is rendering the node.
+    void Place(const SpeakerMix &mix)
+    {
+        asWritten.Reset(mix.asWritten);
+        for (std::size_t speaker = 0; speaker < placed.size(); ++speaker)
+        {
+            placed[speaker].Reset(mix.placed[speaker]);
+        }
+    }
 };
 
 /// @brief How far a stopped sound's level falls each frame.
@@ -112,6 +243,15 @@ constexpr float kFadeStep = 1.0f / static_cast<float>(kSoundFadeFrames);
 /// @brief A sound's presence while it plays and while it is paused.
 constexpr float kPresent = 1.0f;
 constexpr float kAbsent = 0.0f;
+
+/// @brief What a sound that is not advancing plays.
+constexpr std::array<float, kChannelCount> kSilentFrame{};
+
+// A clip's channels are the front pair's, which ProcessSound relies on.
+static_assert(kChannelCount == 2 && static_cast<std::uint32_t>(Speaker::FrontRight) == 1);
+
+/// @brief Frames mixed at once on their way to the device's own layout.
+constexpr std::uint32_t kRenderChunkFrames = 256;
 
 void ProcessBus(ma_node *node, const float **framesIn, ma_uint32 * /*frameCountIn*/, float **framesOut,
                 ma_uint32 *frameCountOut)
@@ -125,9 +265,9 @@ void ProcessBus(ma_node *node, const float **framesIn, ma_uint32 * /*frameCountI
     for (ma_uint32 frame = 0; frame < frames; ++frame)
     {
         const float gain = bus->gain.Next();
-        for (std::uint32_t channel = 0; channel < kChannelCount; ++channel)
+        for (std::uint32_t channel = 0; channel < kMaxSpeakers; ++channel)
         {
-            out[frame * kChannelCount + channel] = in[frame * kChannelCount + channel] * gain;
+            out[frame * kMaxSpeakers + channel] = in[frame * kMaxSpeakers + channel] * gain;
         }
     }
 }
@@ -142,11 +282,20 @@ void ProcessSound(ma_node *node, const float ** /*framesIn*/, ma_uint32 * /*fram
     const bool stopping = sound->stopping.load(std::memory_order_relaxed);
     sound->volume.Begin(kVolumeRampFrames);
     sound->presence.Begin(kSoundFadeFrames);
+    sound->asWritten.Begin(kVolumeRampFrames);
+    // The rest are left alone: a stereo player does not pay for eight speakers.
+    const std::uint32_t speakers = ChannelsOf(sound->layout->load(std::memory_order_relaxed));
+    for (std::uint32_t speaker = 0; speaker < speakers; ++speaker)
+    {
+        sound->placed[speaker].Begin(kVolumeRampFrames);
+    }
+    std::fill_n(out, static_cast<std::size_t>(frames) * kMaxSpeakers, 0.0f);
 
     for (ma_uint32 frame = 0; frame < frames; ++frame)
     {
         const float volume = sound->volume.Next();
         const float presence = sound->presence.Next();
+        const float asWritten = sound->asWritten.Next();
         if (stopping)
         {
             sound->fadeLevel = std::max(0.0f, sound->fadeLevel - kFadeStep);
@@ -155,11 +304,15 @@ void ProcessSound(ma_node *node, const float ** /*framesIn*/, ma_uint32 * /*fram
 
         // A paused sound that has faded all the way out holds its place.
         const bool advancing = presence > kAbsent && sound->cursor < sound->frames;
-        for (std::uint32_t channel = 0; channel < kChannelCount; ++channel)
+        const float *in = advancing ? &sound->samples[sound->cursor * kChannelCount] : kSilentFrame.data();
+        const float middle = 0.5f * (in[0] + in[1]);
+        float *const speaking = &out[frame * kMaxSpeakers];
+        for (std::uint32_t speaker = 0; speaker < speakers; ++speaker)
         {
-            const float sample = advancing ? sound->samples[sound->cursor * kChannelCount + channel] : 0.0f;
-            out[frame * kChannelCount + channel] = sample * gain;
+            speaking[speaker] = middle * sound->placed[speaker].Next() * gain;
         }
+        speaking[0] += in[0] * asWritten * gain;
+        speaking[1] += in[1] * asWritten * gain;
         if (advancing)
         {
             ++sound->cursor;
@@ -194,7 +347,9 @@ const ma_node_vtable kSoundVtable{
     .flags = 0,
 };
 
-constexpr std::array<ma_uint32, 1> kStereo{kChannelCount};
+/// Every node carries all the speakers there can be, so the graph stays as it is
+/// when the device changes to one with others.
+constexpr std::array<ma_uint32, 1> kEverySpeaker{kMaxSpeakers};
 
 } // namespace
 
@@ -207,6 +362,10 @@ struct Mixer::Impl
     /// backend holds every node's address.
     std::vector<BusNode> buses;
     std::array<SoundNode, kMaxSounds> sounds{};
+    /// The audio thread's: a chunk on its way to the device's own layout.
+    std::array<float, kRenderChunkFrames * kMaxSpeakers> mixed{};
+    /// What was last rendered for. Written by the audio thread.
+    std::atomic<SpeakerLayout> speakers{SpeakerLayout::Stereo};
     bool graphInitialised = false;
 
     explicit Impl(BusLayout busLayout) : layout(std::move(busLayout)), buses(layout.Count()) {}
@@ -261,7 +420,7 @@ struct Mixer::Impl
 
 bool Mixer::Impl::Build()
 {
-    const ma_node_graph_config graphConfig = ma_node_graph_config_init(kChannelCount);
+    const ma_node_graph_config graphConfig = ma_node_graph_config_init(kMaxSpeakers);
     if (ma_node_graph_init(&graphConfig, nullptr, &graph) != MA_SUCCESS)
     {
         return false;
@@ -270,8 +429,8 @@ bool Mixer::Impl::Build()
 
     ma_node_config busConfig = ma_node_config_init();
     busConfig.vtable = &kBusVtable;
-    busConfig.pInputChannels = kStereo.data();
-    busConfig.pOutputChannels = kStereo.data();
+    busConfig.pInputChannels = kEverySpeaker.data();
+    busConfig.pOutputChannels = kEverySpeaker.data();
 
     // A layout lists parents before children, so each bus's parent is built first.
     for (std::size_t i = 0; i < buses.size(); ++i)
@@ -299,7 +458,7 @@ bool Mixer::Impl::Build()
 
     ma_node_config soundConfig = ma_node_config_init();
     soundConfig.vtable = &kSoundVtable;
-    soundConfig.pOutputChannels = kStereo.data();
+    soundConfig.pOutputChannels = kEverySpeaker.data();
     for (SoundNode &sound : sounds)
     {
         if (ma_node_init(&graph, &soundConfig, nullptr, &sound) != MA_SUCCESS)
@@ -307,6 +466,7 @@ bool Mixer::Impl::Build()
             return false;
         }
         sound.initialised = true;
+        sound.layout = &speakers;
     }
     return true;
 }
@@ -381,6 +541,7 @@ std::expected<SoundHandle, AudioError> Mixer::Claim(std::shared_ptr<const PcmCli
         sound.bus = bus.index;
         sound.volume.Reset(kMaxVolume);
         sound.presence.Reset(kPresent);
+        sound.Place(kAsWritten);
         sound.looping.store(false, std::memory_order_relaxed);
         sound.stopping.store(false, std::memory_order_relaxed);
         sound.finished.store(false, std::memory_order_relaxed);
@@ -434,6 +595,27 @@ void Mixer::SetLooping(SoundHandle sound, bool looping)
     if (_impl->IsLive(sound))
     {
         _impl->sounds[sound.index].looping.store(looping, std::memory_order_relaxed);
+    }
+}
+
+void Mixer::SetPlacement(SoundHandle sound, const std::optional<SoundPlacement> &placement)
+{
+    if (!_impl->IsLive(sound))
+    {
+        return;
+    }
+    SoundNode &node = _impl->sounds[sound.index];
+    const SpeakerMix mix =
+        placement ? MixFor(*placement, _impl->speakers.load(std::memory_order_relaxed)) : kAsWritten;
+    if (!node.attached)
+    {
+        node.Place(mix);
+        return;
+    }
+    node.asWritten.target.store(mix.asWritten, std::memory_order_relaxed);
+    for (std::size_t speaker = 0; speaker < mix.placed.size(); ++speaker)
+    {
+        node.placed[speaker].target.store(mix.placed[speaker], std::memory_order_relaxed);
     }
 }
 
@@ -537,12 +719,32 @@ void Mixer::Update()
     }
 }
 
-void Mixer::Render(std::span<float> interleaved) noexcept
+void Mixer::Render(std::span<float> interleaved, SpeakerLayout layout) noexcept
 {
-    const ma_uint64 frames = FrameCount(interleaved.size());
-    ma_uint64 read = 0;
-    ma_node_graph_read_pcm_frames(&_impl->graph, interleaved.data(), frames, &read);
-    std::fill(interleaved.begin() + static_cast<std::ptrdiff_t>(read * kChannelCount), interleaved.end(), 0.0f);
+    _impl->speakers.store(layout, std::memory_order_relaxed);
+    const std::size_t channels = ChannelsOf(layout);
+    const std::size_t frames = interleaved.size() / channels;
+    for (std::size_t done = 0; done < frames; done += kRenderChunkFrames)
+    {
+        const std::size_t wanted = std::min<std::size_t>(kRenderChunkFrames, frames - done);
+        ma_uint64 read = 0;
+        ma_node_graph_read_pcm_frames(&_impl->graph, _impl->mixed.data(), wanted, &read);
+        std::fill(_impl->mixed.begin() + static_cast<std::ptrdiff_t>(read * kMaxSpeakers), _impl->mixed.end(), 0.0f);
+
+        for (std::size_t frame = 0; frame < wanted; ++frame)
+        {
+            const float *in = &_impl->mixed[frame * kMaxSpeakers];
+            float *out = &interleaved[(done + frame) * channels];
+            if (layout == SpeakerLayout::Mono)
+            {
+                std::fill_n(out, channels, 0.5f * (in[0] + in[1]));
+            }
+            else
+            {
+                std::copy_n(in, channels, out);
+            }
+        }
+    }
 }
 
 } // namespace Assisi::Audio

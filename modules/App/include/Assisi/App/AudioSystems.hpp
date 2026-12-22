@@ -64,7 +64,13 @@ struct ResumeEmitter
 };
 
 /// @brief Answers the events above, keeps every emitter's sounds alive, starts
-///        queued requests as slots free up, and pauses emitters with their world.
+///        queued requests as slots free up, pauses emitters with their world, and
+///        places the sounds of InWorld emitters.
+///
+/// An InWorld emitter is placed from the world's AudioListener, or its active
+/// camera when it has none, as both are drawn this frame. Its velocity is how
+/// far it moved since the last frame, so anything that moves has one, not only
+/// physics bodies.
 ///
 /// Asks for every emitter's clip each frame, so a clip is loading from the
 /// moment its emitter is placed. A request that arrives before the clip has
@@ -96,8 +102,8 @@ void StopAll(Runtime::AudioEmitter &emitter, Audio::SoundOutput &output);
 /// @brief Bring every playing sound in line with the emitter's pause flags.
 void ApplyPause(const Runtime::AudioEmitter &emitter, Audio::SoundOutput &output);
 
-/// @brief Once a frame: forget finished sounds, hold and set the volume of the
-///        rest, and start queued requests while there is room.
+/// @brief Once a frame: forget finished sounds, hold the rest and set their
+///        volume and placement, and start queued requests while there is room.
 void AdvanceEmitter(Runtime::AudioEmitter &emitter, std::shared_ptr<const Audio::PcmClip> clip,
                     Audio::SoundOutput &output);
 

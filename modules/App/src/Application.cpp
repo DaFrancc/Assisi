@@ -185,7 +185,8 @@ bool Application::Initialize()
 
     // After the mixer exists, so the saved volumes reach it; a headless process
     // still gets settings, with no mixer behind them.
-    _playerSettings.emplace(_options, _mixer.get());
+    _playerSettings.emplace(_options, _mixer.get(), _audioContext ? &*_audioContext : nullptr,
+                            _audioDevice ? &*_audioDevice : nullptr);
     _playerSettings->ApplyAudio();
 
     _initialized = true;
@@ -1460,7 +1461,8 @@ void Application::InitializeAudio()
             Core::Log::Warn("Audio: no backend ({}).", Audio::ToString(context.error()));
             continue;
         }
-        std::expected<Audio::AudioDevice, Audio::AudioError> device = Audio::AudioDevice::Open(*context, std::nullopt);
+        std::expected<Audio::AudioDevice, Audio::AudioError> device =
+            Audio::AudioDevice::Open(*context, std::nullopt, _options.speakers);
         if (!device)
         {
             Core::Log::Warn("Audio: {} would not open a device ({}).", context->BackendName(),
@@ -1473,7 +1475,8 @@ void Application::InitializeAudio()
                             Audio::ToString(started.error()));
             continue;
         }
-        Core::Log::Info("Audio: playing on {} through {}.", device->CurrentDeviceName(), context->BackendName());
+        Core::Log::Info("Audio: playing on {} through {}, in {}.", device->CurrentDeviceName(), context->BackendName(),
+                        Audio::ToString(device->Layout()));
         _audioContext = std::move(*context);
         _audioDevice  = std::move(*device);
         break;

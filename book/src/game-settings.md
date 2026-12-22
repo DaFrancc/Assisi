@@ -87,6 +87,7 @@ The player's settings are saved in `options.json`, next to the executable:
   [Water](rendering-settings.md#water).
 - Rebound keys.
 - Audio bus volumes. See [Volumes the player sets](audio.md#volumes-the-player-sets).
+- Mono, stereo or surround sound. See [Speakers](audio.md#speakers).
 
 Every graphics setting is written out, so the file lists each one there is to
 change. The window size, rebound keys and bus volumes are stored only once the

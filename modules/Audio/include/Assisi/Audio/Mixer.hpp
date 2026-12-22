@@ -10,6 +10,7 @@
 #include <Assisi/Audio/BusLayout.hpp>
 #include <Assisi/Audio/Clip.hpp>
 #include <Assisi/Audio/SoundOutput.hpp>
+#include <Assisi/Audio/Speakers.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -25,13 +26,19 @@ namespace Assisi::Audio
 inline constexpr float kMinVolume = 0.0f;
 inline constexpr float kMaxVolume = 1.0f;
 
-/// @brief How long a bus or a sound takes to reach a new volume: long enough not
-/// to click, short enough that a slider feels immediate.
+/// @brief How long a bus or a sound takes to reach a new volume, and a sound to
+/// move between speakers: long enough not to click, short enough that a slider
+/// feels immediate.
 inline constexpr std::uint32_t kVolumeRampFrames = kSampleRate / 50;
 
 /// @brief How long a stopped or paused sound takes to fade to silence rather
 /// than cut off, and a resumed one to fade back in.
 inline constexpr std::uint32_t kSoundFadeFrames = kSampleRate / 100;
+
+/// @brief How near its listener a placed sound starts to come from every speaker
+/// alike (m). Without it a sound passing through the listener would jump from one
+/// side to the other.
+inline constexpr float kCentringDistance = 1.0f;
 
 /// @brief Sounds that can play at once. Every slot is built up front, so
 /// attaching a sound never allocates.
@@ -72,6 +79,13 @@ class Mixer final : public AudioRenderer, public SoundOutput
     void Play(SoundHandle sound) override;
     void SetVolume(SoundHandle sound, float volume) override;
     void SetLooping(SoundHandle sound, bool looping) override;
+
+    /// @brief Shares @p sound between the speakers of the layout last rendered by
+    ///        the direction it lies in: in stereo by how far to the side it is, in
+    ///        surround between the two speakers either side of it. A placed clip's
+    ///        two channels are heard as one, equally loud in all whichever way it
+    ///        lies. Distance and velocity change nothing.
+    void SetPlacement(SoundHandle sound, const std::optional<SoundPlacement> &placement) override;
     void Pause(SoundHandle sound) override;
     void Resume(SoundHandle sound) override;
     void Hold(SoundHandle sound) override;
@@ -85,7 +99,7 @@ class Mixer final : public AudioRenderer, public SoundOutput
     ///        every finished sound's slot and clip. Call once per frame.
     void Update();
 
-    void Render(std::span<float> interleaved) noexcept override;
+    void Render(std::span<float> interleaved, SpeakerLayout layout) noexcept override;
 
   private:
     explicit Mixer(std::unique_ptr<Impl> impl) noexcept;

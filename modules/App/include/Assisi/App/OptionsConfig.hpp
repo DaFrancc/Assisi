@@ -5,6 +5,7 @@
 /// @brief User-facing runtime options persisted to options.json.
 
 #include <Assisi/App/AppConfig.hpp>
+#include <Assisi/Audio/Speakers.hpp>
 #include <Assisi/Render/CloudQuality.hpp>
 #include <Assisi/Render/EnvironmentSettings.hpp>
 #include <Assisi/Render/PostProcess.hpp>
@@ -60,6 +61,10 @@ struct OptionsConfig
     /// absent here plays at the volume the game gives it. Keyed by name because
     /// the game declares its own buses, so the set is not known here.
     std::map<std::string, float, std::less<>> busVolumes;
+
+    /// @brief What the player hears through. Never chosen for them: a game that
+    /// wants to can ask PlayerSettings::DetectSpeakers and set it.
+    Audio::SpeakerMode speakers = Audio::SpeakerMode::Stereo;
 
     Render::AaMode aaMode = Render::AaMode::None;
     int32_t msaaSamples = 4; ///< MSAA sample count; valid values: 2, 4, 8.

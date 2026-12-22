@@ -10,6 +10,7 @@
 #include <Assisi/Audio/AudioDeviceInfo.hpp>
 #include <Assisi/Audio/AudioError.hpp>
 #include <Assisi/Audio/AudioRenderer.hpp>
+#include <Assisi/Audio/Speakers.hpp>
 
 #include <cstdint>
 #include <expected>
@@ -28,7 +29,8 @@ enum class DeviceState : std::uint8_t
     Count_,
 };
 
-/// @brief An open output device playing the engine format (AudioFormat.hpp).
+/// @brief An open output device playing the engine format (AudioFormat.hpp)
+///        through the speakers its SpeakerMode allows.
 ///
 /// Threading: every method is called from the game thread. Once started, the
 /// backend calls the renderer from its own audio thread until Stop or
@@ -46,7 +48,8 @@ public:
     /// device when @p chosen is empty or no longer listed. The device is silent
     /// until Start.
     [[nodiscard]] static std::expected<AudioDevice, AudioError> Open(const AudioContext &context,
-                                                                     std::optional<DeviceId> chosen);
+                                                                     std::optional<DeviceId> chosen,
+                                                                     SpeakerMode mode);
 
     AudioDevice(AudioDevice &&) noexcept;
     AudioDevice &operator=(AudioDevice &&) noexcept;
@@ -67,10 +70,25 @@ public:
     /// frame; costs a few atomic loads and a clock read while the device is healthy.
     void Update();
 
+    /// @brief Play through what @p mode allows from now on. Reopens the device, a
+    /// moment of silence, unless it is already in that mode.
+    void SetSpeakerMode(SpeakerMode mode);
+    [[nodiscard]] SpeakerMode Mode() const noexcept;
+
+    /// @brief The speakers playing now. Follows the device: a surround one that is
+    /// unplugged may be replaced by a stereo one.
+    [[nodiscard]] SpeakerLayout Layout() const noexcept;
+
+    /// @brief Play on @p chosen from now on, or on whichever device is the system
+    /// default when it is empty. A moment of silence, then the same renderer plays
+    /// on. One that is not listed is refused and changes nothing; one that will not
+    /// open leaves this Lost, so the next Update tries the default device.
+    [[nodiscard]] std::expected<void, AudioError> PlayOn(const std::optional<DeviceId> &chosen);
+
     [[nodiscard]] DeviceState State() const noexcept;
 
-    /// @brief The device asked for at Open, until a loss moves playback to the
-    /// default device.
+    /// @brief The device last asked for, by Open or PlayOn. Empty while following
+    /// the system default, as after a loss.
     [[nodiscard]] std::optional<DeviceId> ChosenDevice() const noexcept;
 
     /// @brief The name of the device playing now, for a log line or a settings menu.

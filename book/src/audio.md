@@ -128,7 +128,7 @@ returns at once. Otherwise it takes three steps:
    volumes, and holds only the buses the player has set. Nothing sounds
    different yet.
 2. `ctx.settings->ApplyAudio();` hands every volume in `busVolumes` to the mixer,
-   which fades each bus to it. A name the game has no bus for is skipped and
+   which fades each bus to it, and applies the player's [speakers](#speakers). A name the game has no bus for is skipped and
    logged. In a dedicated server, which has no audio, this does nothing.
 3. `ctx.settings->Save();` writes the options to `options.json`, so the volume
    survives a restart. When the game starts, it reads the file and applies the
@@ -220,7 +220,7 @@ it plays and how; an event says when.
 | `whenFull` | What a request does when that many are already playing. See below. |
 | `maxQueuedRequests` | How many requests wait when `whenFull` is `Queue`. |
 | `ignoresWorldPause` | Whether it plays on while its world is paused. |
-| `space` | `InEar`, played as it is, or `InWorld`, placed in the world. Both sound the same for now. |
+| `space` | `InEar`, played as it is, or `InWorld`, heard from where the entity is. See [Sounds in the world](#sounds-in-the-world). |
 
 ### When an emitter is full
 
@@ -237,6 +237,143 @@ cutting off, so for that moment the old and new sounds overlap. With
 
 A request that arrives before the emitter's clip has finished loading waits like
 a queued one, up to `maxQueuedRequests`.
+
+## Sounds in the world
+
+An emitter's `space` says how the player hears it:
+
+| `space` | For | What the player hears |
+|---|---|---|
+| `InEar` | Music, narration, the UI's sounds. | The clip as it is written, the same wherever the player is. |
+| `InWorld` | Anything that is somewhere: a door, a footstep, an engine. | The clip from the entity's direction. |
+
+An `InWorld` sound to the player's right is louder on the right, and moves
+from speaker to speaker as the player turns or the entity moves. With surround
+speakers, one behind the player is heard from behind; with two, only left and
+right can be told apart. Within a metre of the player it comes from all around.
+The clip's left and right channels are heard as one, so a mono file loses
+nothing.
+
+How far away it is doesn't change it yet: a sound a hundred metres off is as
+loud as one beside you. Fading with distance is planned.
+
+The entity needs a `Transform`. It can be the child of another through a
+`Parent`: a horn on a car is heard from wherever the car takes it.
+
+### Where the player hears from
+
+The player hears from the level's active [camera](rendering-camera.md), so most
+games have nothing to set up.
+
+To hear from somewhere else, give that entity an **`AudioListener`**. A game
+whose camera follows the character from behind can put one on the character, so
+a sound beside the character is heard as beside them. It hears along the
+entity's −Z axis, as a camera looks.
+
+| Field | What it does |
+|---|---|
+| `isActive` | Whether the player hears from this entity. On by default. |
+
+- An active `AudioListener` is used instead of the camera. With none, the
+  camera is used again.
+- If two are active, the log warns once and one of them is used. Which one
+  depends on the order the entities happen to be stored in, so clear `isActive`
+  on every listener but one.
+- In multiplayer, every player's blueprint is in every machine's world. If you
+  put a listener in it, set `isActive` on this machine's own player and clear it
+  on the others, as the first-person template's `PlayerView` system does with
+  their cameras. An `AudioListener` is never sent over the network.
+- With no listener and no active camera, `InWorld` sounds play as `InEar` ones
+  do.
+
+## Speakers
+
+The player listens in `Stereo` unless the setting is changed:
+
+| Mode | What they hear |
+|---|---|
+| `Stereo` | Left and right only, whatever the device has. The default. |
+| `Surround` | Every speaker of a 5.1 or 7.1 set, and stereo on any other device. |
+| `Mono` | Everything the same in both ears, for a player who hears with one ear or wears one earbud. |
+
+The numbers count the speakers. **5.1** is five around the player (front left,
+centre, front right and two behind) and one **subwoofer**, which plays only deep
+sound. **7.1** adds one on each side.
+
+- `InEar` sounds play from the front left and front right speakers, as their
+  files are written.
+- Nothing plays from the subwoofer yet.
+
+Change the mode while the game runs, as you change a volume:
+
+```cpp
+ctx.settings->Options().speakers = Assisi::Audio::SpeakerMode::Mono;
+ctx.settings->ApplyAudio();
+ctx.settings->Save();
+```
+
+The sound cuts out for a moment as the mode changes. It is saved in
+`options.json` as `"mono"`, `"stereo"` or `"surround"`:
+
+```json
+{
+    "audio": {
+        "speakers": "mono"
+    }
+}
+```
+
+### Detecting what a device can play
+
+The engine never picks the mode itself. `DetectSpeakers` tells you the fullest
+mode a device looks able to play, and changes nothing. A game can use it to fill
+in the setting, or to suggest one:
+
+```cpp
+const std::optional<Assisi::Audio::SpeakerMode> detected = ctx.settings->DetectSpeakers(std::nullopt);
+if (detected.has_value())
+{
+    ctx.settings->Options().speakers = *detected;
+    ctx.settings->ApplyAudio();
+}
+```
+
+`std::nullopt` asks about the system's default device; pass a device's `id` to
+ask about that one. The answer is empty when the system doesn't say.
+
+It is a guess. The system reports how the device is set up, not what is plugged
+in, so a 5.1 receiver set up as stereo in the system's sound settings is
+`Stereo`.
+
+## Output devices
+
+The game plays on the system's default device, and follows it when the player
+changes it there. To play on another one, list them and choose:
+
+```cpp
+for (const Assisi::Audio::DeviceInfo &device : ctx.settings->OutputDevices())
+{
+    // Show device.name. device.isDefault marks the system's default.
+}
+```
+
+```cpp
+if (!ctx.settings->SetOutputDevice(device.id).has_value())
+{
+    // It could not be used: the device was unplugged, or would not open.
+}
+```
+
+- The sound moves at once, after a moment of silence. Everything playing carries
+  on.
+- `SetOutputDevice(std::nullopt)` goes back to following the system's default.
+- `OutputDevice()` gives the chosen device's id, and is empty while the game
+  follows the default.
+- If the chosen device is unplugged, the game goes back to the default.
+- The choice isn't saved: the game starts on the default device each time.
+
+`OutputDevices` and `DetectSpeakers` ask the system, which takes a moment. Call
+them when a screen opens, not every frame.
 
 ## Playing sounds
 

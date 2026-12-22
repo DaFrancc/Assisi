@@ -2,11 +2,13 @@
 
 /// @file TestAudioEmitter.cpp
 /// @brief What an emitter does with requests when it is full, how it pauses and
-/// stops, and what playing a world's sounds does with events, a paused world, a
-/// destroyed emitter and the default emitter.
+/// stops, what playing a world's sounds does with events, a paused world, a
+/// destroyed emitter and the default emitter, and where an in-world emitter is
+/// heard from.
 ///
 /// The mixer is a recording stand-in, so each test reads what the emitter asked
-/// of it rather than listening for it.
+/// of it rather than listening for it, but for the one that renders the move of
+/// a sound from ear to ear.
 
 #include <Assisi/App/AudioSystems.hpp>
 #include <Assisi/App/SystemRegistry.hpp>
@@ -14,6 +16,7 @@
 #include <Assisi/App/WorldFrame.hpp>
 #include <Assisi/Audio/BusLayout.hpp>
 #include <Assisi/Audio/Clip.hpp>
+#include <Assisi/Audio/Mixer.hpp>
 #include <Assisi/Audio/SoundAsset.hpp>
 #include <Assisi/Audio/SoundOutput.hpp>
 #include <Assisi/Core/AssetId.hpp>
@@ -22,11 +25,19 @@
 #include <Assisi/Core/AssetStore.hpp>
 #include <Assisi/Core/EventQueue.hpp>
 #include <Assisi/Core/JobSystem.hpp>
+#include <Assisi/ECS/Hierarchy.hpp>
+#include <Assisi/ECS/Transform.hpp>
+#include <Assisi/Math/GLM.hpp>
 #include <Assisi/Runtime/AudioEmitter.hpp>
+#include <Assisi/Runtime/AudioListener.hpp>
+#include <Assisi/Runtime/Components.hpp>
 
 #include <doctest/doctest.h>
 
+#include "LogCapture.hpp"
+
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -78,10 +89,16 @@ class RecordingOutput final : public Audio::SoundOutput
     {
         played.push_back(sound.index);
         calls.push_back("play " + std::to_string(sound.index));
+        startedAt[sound.index] = placements[sound.index];
     }
 
     void SetVolume(Audio::SoundHandle sound, float volume) override { volumes[sound.index] = volume; }
     void SetLooping(Audio::SoundHandle sound, bool looping) override { loops[sound.index] = looping; }
+
+    void SetPlacement(Audio::SoundHandle sound, const std::optional<Audio::SoundPlacement> &placement) override
+    {
+        placements[sound.index] = placement;
+    }
 
     void Pause(Audio::SoundHandle sound) override
     {
@@ -106,6 +123,9 @@ class RecordingOutput final : public Audio::SoundOutput
     std::set<std::uint32_t> finished;
     std::unordered_map<std::uint32_t, float> volumes;
     std::unordered_map<std::uint32_t, bool> loops;
+    std::unordered_map<std::uint32_t, std::optional<Audio::SoundPlacement>> placements;
+    /// Each sound's placement as it began to play.
+    std::unordered_map<std::uint32_t, std::optional<Audio::SoundPlacement>> startedAt;
 
   private:
     std::uint32_t _next = 0;
@@ -228,15 +248,76 @@ struct Stage
                 .assets = &store};
     }
 
-    /// One frame: the mixer's update first, as the application runs it, then the sounds.
-    void RunFrame()
+    /// An entity standing at @p position, turned by @p rotation, under @p parent if given.
+    ECS::Entity Stand(const glm::dvec3 &position, const glm::quat &rotation = glm::quat{1.f, 0.f, 0.f, 0.f},
+                      ECS::Entity parent = ECS::NullEntity)
+    {
+        const ECS::Entity entity = world.scene.Create();
+        ECS::Transform *transform = world.scene.Add<ECS::Transform>(entity);
+        REQUIRE(transform != nullptr);
+        transform->position = position;
+        transform->rotation = rotation;
+        if (parent)
+        {
+            (void)world.scene.Add<ECS::Parent>(entity, ECS::Parent{parent});
+        }
+        return entity;
+    }
+
+    /// Gives @p entity an InWorld emitter that is asked to play.
+    void Sound(ECS::Entity entity)
+    {
+        AudioEmitter emitter;
+        emitter.clip = clip;
+        emitter.space = Runtime::EmitterSpace::InWorld;
+        emitter.looping = true;
+        (void)world.scene.Add<AudioEmitter>(entity, emitter);
+        world.events.Push(App::PlaySound{.target = entity});
+    }
+
+    /// Where the mixer was last told @p entity's one sound is.
+    std::optional<Audio::SoundPlacement> PlacementOf(ECS::Entity entity)
+    {
+        const AudioEmitter *emitter = world.scene.Get<AudioEmitter>(entity);
+        REQUIRE(emitter->playing.size() == 1);
+        return output.placements.at(emitter->playing.front().index);
+    }
+
+    /// One frame, @p dt long: the mixer's update first, as the application runs it, then the sounds.
+    void RunFrame(float dt = 0.f)
     {
         output.held.clear();
         App::SystemContext ctx = Context(world);
+        ctx.dt = dt;
         App::PlayWorldSounds(ctx);
         world.events.Flush();
     }
 };
+
+/// Positions a few metres from the listener, through a few turns of a matrix.
+constexpr float kPlacementTolerance = 1e-4f;
+
+bool Near(const glm::vec3 &a, const glm::vec3 &b)
+{
+    return glm::length(a - b) <= kPlacementTolerance;
+}
+
+/// Turned right from facing -Z to face +X, so its right is +Z.
+const glm::quat kFacingEast = glm::angleAxis(glm::radians(-90.f), glm::vec3{0.f, 1.f, 0.f});
+
+/// The left and right levels of the next @p frames of @p mixer: the root mean square of each.
+glm::vec2 EarLevels(Audio::Mixer &mixer, std::size_t frames)
+{
+    std::vector<float> out(frames * Audio::kChannelCount);
+    mixer.Render(out, Audio::SpeakerLayout::Stereo);
+    glm::vec2 sum{0.f};
+    for (std::size_t frame = 0; frame < frames; ++frame)
+    {
+        const glm::vec2 sample{out[frame * Audio::kChannelCount], out[frame * Audio::kChannelCount + 1]};
+        sum += sample * sample;
+    }
+    return glm::sqrt(sum / static_cast<float>(frames));
+}
 
 } // namespace
 
@@ -511,4 +592,194 @@ TEST_CASE("The default emitter is found only when exactly one entity carries it 
     const ECS::Entity second = stage.Emitter();
     (void)stage.world.scene.Add<Runtime::DefaultEmitter>(second);
     CHECK_FALSE(App::FindDefaultEmitter(stage.world).has_value());
+}
+
+TEST_CASE("A parented emitter is heard from where it stands in the world, along the listener's own axes")
+{
+    Stage stage;
+    const ECS::Entity ears = stage.Stand({10.0, 0.0, 0.0}, kFacingEast);
+    (void)stage.world.scene.Add<Runtime::AudioListener>(ears);
+    // Turned left, so its child's +X is the world's -Z.
+    const ECS::Entity cart =
+        stage.Stand({13.0, 0.0, 4.0}, glm::angleAxis(glm::radians(90.f), glm::vec3{0.f, 1.f, 0.f}));
+    const ECS::Entity horn = stage.Stand({1.0, 2.0, 0.0}, glm::quat{1.f, 0.f, 0.f, 0.f}, cart);
+    stage.Sound(horn);
+
+    stage.RunFrame();
+    // The horn is at (13, 2, 3): three ahead of the listener, three to its right, two up.
+    const std::optional<Audio::SoundPlacement> placement = stage.PlacementOf(horn);
+    REQUIRE(placement.has_value());
+    CHECK(Near(placement->position, {3.f, 2.f, -3.f}));
+
+    // The first buffer is heard from there too, not from inside the listener's head.
+    const std::optional<Audio::SoundPlacement> &started = stage.output.startedAt.at(stage.output.played.front());
+    REQUIRE(started.has_value());
+    CHECK(Near(started->position, {3.f, 2.f, -3.f}));
+
+    // Only the parent moves.
+    stage.world.scene.GetMut<ECS::Transform>(cart)->position = {15.0, 0.0, 4.0};
+    stage.RunFrame();
+    CHECK(Near(stage.PlacementOf(horn)->position, {3.f, 2.f, -5.f}));
+}
+
+TEST_CASE("An emitter's velocity is how far it and the listener moved since the last frame")
+{
+    constexpr float kFrame = 0.5f;
+    Stage stage;
+    const ECS::Entity ears = stage.Stand({0.0, 0.0, 0.0}, kFacingEast);
+    (void)stage.world.scene.Add<Runtime::AudioListener>(ears);
+    const ECS::Entity cart = stage.Stand({5.0, 0.0, 0.0});
+    const ECS::Entity horn = stage.Stand({0.0, 1.0, 0.0}, glm::quat{1.f, 0.f, 0.f, 0.f}, cart);
+    stage.Sound(horn);
+
+    // Nowhere before its first frame, so it did not move to get here.
+    stage.RunFrame(kFrame);
+    CHECK(Near(stage.PlacementOf(horn)->velocity, glm::vec3{0.f}));
+
+    // Two metres further ahead in half a second.
+    stage.world.scene.GetMut<ECS::Transform>(cart)->position.x += 2.0;
+    stage.RunFrame(kFrame);
+    CHECK(Near(stage.PlacementOf(horn)->velocity, {0.f, 0.f, -4.f}));
+
+    // The listener keeping up with it leaves nothing between them.
+    stage.world.scene.GetMut<ECS::Transform>(cart)->position.x += 2.0;
+    stage.world.scene.GetMut<ECS::Transform>(ears)->position.x += 2.0;
+    stage.RunFrame(kFrame);
+    CHECK(Near(stage.PlacementOf(horn)->velocity, glm::vec3{0.f}));
+
+    // Turning on the spot moves nothing nearer or further.
+    stage.world.scene.GetMut<ECS::Transform>(ears)->rotation = glm::quat{1.f, 0.f, 0.f, 0.f};
+    stage.RunFrame(kFrame);
+    CHECK(Near(stage.PlacementOf(horn)->velocity, glm::vec3{0.f}));
+
+    // Hearing from somewhere else is a cut, not a dash across the level.
+    stage.world.scene.Get<Runtime::AudioListener>(ears)->isActive = false;
+    (void)stage.world.scene.Add<Runtime::AudioListener>(stage.Stand({900.0, 0.0, 0.0}));
+    stage.RunFrame(kFrame);
+    CHECK(Near(stage.PlacementOf(horn)->velocity, glm::vec3{0.f}));
+}
+
+TEST_CASE("An emitter 500 km from the origin is placed as exactly as one beside it")
+{
+    // A float is good to about 3 cm out here, so subtracting floats loses this offset.
+    constexpr double kFar = 500'000.0;
+    Stage stage;
+    const ECS::Entity ears = stage.Stand({kFar + 0.01, 0.0, kFar});
+    (void)stage.world.scene.Add<Runtime::AudioListener>(ears);
+    const ECS::Entity cart = stage.Stand({kFar, 0.0, kFar});
+    const ECS::Entity horn = stage.Stand({0.023, 0.0, -0.007}, glm::quat{1.f, 0.f, 0.f, 0.f}, cart);
+    stage.Sound(horn);
+
+    stage.RunFrame();
+    CHECK(Near(stage.PlacementOf(horn)->position, {0.013f, 0.f, -0.007f}));
+}
+
+TEST_CASE("A world with no listener is heard from its active camera, as it is drawn")
+{
+    Stage stage;
+    const ECS::Entity eye = stage.Stand({0.0, 0.0, 10.0});
+    (void)stage.world.scene.Add<Runtime::Camera>(eye, Runtime::Camera{.isActive = true});
+    const ECS::Entity horn = stage.Stand({0.0, 0.0, 7.0});
+    stage.Sound(horn);
+
+    stage.RunFrame();
+    CHECK(Near(stage.PlacementOf(horn)->position, {0.f, 0.f, -3.f}));
+
+    // Looked to the right between steps: what was ahead is now to the left.
+    (void)stage.world.scene.Add<Runtime::CameraDrawPose>(eye, Runtime::CameraDrawPose{.rotation = kFacingEast});
+    stage.RunFrame();
+    CHECK(Near(stage.PlacementOf(horn)->position, {-3.f, 0.f, 0.f}));
+
+    // A listener is heard from instead of the camera.
+    const ECS::Entity ears = stage.Stand({0.0, 0.0, 8.0});
+    (void)stage.world.scene.Add<Runtime::AudioListener>(ears);
+    stage.RunFrame();
+    CHECK(Near(stage.PlacementOf(horn)->position, {0.f, 0.f, -1.f}));
+
+    // An inactive one is not.
+    stage.world.scene.Get<Runtime::AudioListener>(ears)->isActive = false;
+    stage.RunFrame();
+    CHECK(Near(stage.PlacementOf(horn)->position, {-3.f, 0.f, 0.f}));
+}
+
+TEST_CASE("With two active listeners the first is heard from, and it is said once")
+{
+    const Tests::LogCapture log;
+    Stage stage;
+    (void)stage.world.scene.Add<Runtime::AudioListener>(stage.Stand({0.0, 0.0, 1.0}));
+    (void)stage.world.scene.Add<Runtime::AudioListener>(stage.Stand({0.0, 0.0, 50.0}));
+    const ECS::Entity horn = stage.Stand({0.0, 0.0, 0.0});
+    stage.Sound(horn);
+
+    stage.RunFrame();
+    stage.RunFrame();
+    CHECK(Near(stage.PlacementOf(horn)->position, {0.f, 0.f, -1.f}));
+    CHECK(log.Count("AudioListener: more than one is active") == 1);
+}
+
+TEST_CASE("A sound is played as it is when it is in the ear, stands nowhere, or nothing hears it")
+{
+    Stage stage;
+    const ECS::Entity horn = stage.Stand({0.0, 0.0, -2.0});
+    stage.Sound(horn);
+    stage.RunFrame();
+    CHECK_FALSE(stage.PlacementOf(horn).has_value());
+
+    (void)stage.world.scene.Add<Runtime::AudioListener>(stage.Stand({0.0, 0.0, 0.0}));
+    const ECS::Entity nowhere = stage.world.scene.Create();
+    stage.Sound(nowhere);
+    stage.RunFrame();
+    CHECK(stage.PlacementOf(horn).has_value());
+    CHECK_FALSE(stage.PlacementOf(nowhere).has_value());
+
+    // Changed in the inspector while it plays.
+    stage.world.scene.Get<AudioEmitter>(horn)->space = Runtime::EmitterSpace::InEar;
+    stage.RunFrame();
+    CHECK_FALSE(stage.PlacementOf(horn).has_value());
+}
+
+TEST_CASE("An emitter a Ui system makes is heard from where it stands the same frame")
+{
+    Stage stage;
+    (void)stage.world.scene.Add<Runtime::AudioListener>(stage.Stand({0.0, 0.0, 0.0}));
+    ECS::Entity made = ECS::NullEntity;
+    stage.world.systems.Register(App::SystemPhase::Ui, "Make",
+                                 [&stage, &made](App::SystemContext &)
+                                 {
+                                     made = stage.Stand({4.0, 0.0, 0.0});
+                                     stage.Sound(made);
+                                 });
+
+    const App::SystemContext ctx = stage.Context(stage.world);
+    App::PoseWorld(stage.world);
+    App::PresentWorld(ctx);
+    CHECK(Near(stage.PlacementOf(made)->position, {4.f, 0.f, 0.f}));
+}
+
+TEST_CASE("An emitter carried past the listener is heard to move from one ear to the other")
+{
+    constexpr std::size_t kListenFrames = Audio::kSampleRate / 10;
+    Stage stage;
+    std::expected<std::unique_ptr<Audio::Mixer>, Audio::AudioError> mixer =
+        Audio::Mixer::Create(Audio::BusLayout::Defaults());
+    REQUIRE(mixer.has_value());
+    (void)stage.world.scene.Add<Runtime::AudioListener>(stage.Stand({0.0, 0.0, 0.0}));
+    const ECS::Entity cart = stage.Stand({-20.0, 0.0, 0.0});
+    const ECS::Entity horn = stage.Stand({0.0, 0.0, -1.0}, glm::quat{1.f, 0.f, 0.f, 0.f}, cart);
+    stage.Sound(horn);
+
+    App::SystemContext ctx = stage.Context(stage.world);
+    ctx.mixer = mixer->get();
+    App::PlayWorldSounds(ctx);
+    stage.world.events.Flush();
+    const glm::vec2 before = EarLevels(**mixer, kListenFrames);
+    REQUIRE(before.x > 0.f);
+    CHECK(before.x > before.y * 10.f);
+
+    stage.world.scene.GetMut<ECS::Transform>(cart)->position.x = 20.0;
+    (*mixer)->Update();
+    App::PlayWorldSounds(ctx);
+    (void)EarLevels(**mixer, Audio::kVolumeRampFrames);
+    const glm::vec2 after = EarLevels(**mixer, kListenFrames);
+    CHECK(after.y > after.x * 10.f);
 }
