@@ -61,6 +61,24 @@ std::expected<std::vector<DeviceInfo>, AudioError> AudioContext::ListDevices(Dev
     return devices;
 }
 
+std::uint32_t OutputChannels(AudioContext::Impl &context, const std::optional<DeviceId> &id)
+{
+    ma_device_id backendId{};
+    if (id.has_value())
+    {
+        backendId = ToMaDeviceId(*id);
+    }
+    ma_device_info info{};
+    const ma_result found = ma_context_get_device_info(&context.context, ma_device_type_playback,
+                                                       id.has_value() ? &backendId : nullptr, &info);
+    return found == MA_SUCCESS ? HardwareChannels(info) : 0;
+}
+
+std::optional<SpeakerMode> AudioContext::DetectSpeakers(const std::optional<DeviceId> &device) const
+{
+    return FullestModeFor(OutputChannels(*_impl, device));
+}
+
 std::string_view AudioContext::BackendName() const noexcept
 {
     return ma_get_backend_name(_impl->context.backend);

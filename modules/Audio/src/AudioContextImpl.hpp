@@ -9,7 +9,9 @@
 
 #include <miniaudio.h>
 
+#include <cstdint>
 #include <cstring>
+#include <optional>
 
 namespace Assisi::Audio
 {
@@ -47,5 +49,16 @@ struct AudioContext::Impl
     std::memcpy(&out, id.bytes.data(), sizeof(out));
     return out;
 }
+
+/// @brief How many channels the hardware behind @p info has, or 0 when the
+/// backend does not say.
+[[nodiscard]] inline std::uint32_t HardwareChannels(const ma_device_info &info) noexcept
+{
+    return info.nativeDataFormatCount > 0 ? info.nativeDataFormats[0].channels : 0;
+}
+
+/// @brief The same for output device @p id, or the default one when it is empty.
+/// Also 0 when there is no such device.
+[[nodiscard]] std::uint32_t OutputChannels(AudioContext::Impl &context, const std::optional<DeviceId> &id);
 
 } // namespace Assisi::Audio

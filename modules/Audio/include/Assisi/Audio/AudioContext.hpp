@@ -6,10 +6,12 @@
 
 #include <Assisi/Audio/AudioDeviceInfo.hpp>
 #include <Assisi/Audio/AudioError.hpp>
+#include <Assisi/Audio/Speakers.hpp>
 
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -38,6 +40,12 @@ public:
 
     /// @brief Every device of @p kind the backend can see right now.
     [[nodiscard]] std::expected<std::vector<DeviceInfo>, AudioError> ListDevices(DeviceKind kind) const;
+
+    /// @brief The fullest mode @p device looks able to play, or the system default
+    /// device when it is empty. Changes nothing. Empty when the device is gone or
+    /// the backend cannot say. It is what the system reports, which can be less
+    /// than what is plugged in: a 5.1 receiver set up as stereo there is stereo.
+    [[nodiscard]] std::optional<SpeakerMode> DetectSpeakers(const std::optional<DeviceId> &device) const;
 
     /// @brief The backend's name, for a log line.
     [[nodiscard]] std::string_view BackendName() const noexcept;

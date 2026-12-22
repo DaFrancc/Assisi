@@ -62,9 +62,9 @@ struct OptionsConfig
     /// the game declares its own buses, so the set is not known here.
     std::map<std::string, float, std::less<>> busVolumes;
 
-    /// @brief What the player hears through. Surround plays in stereo on a device
-    /// with only two speakers, so it suits everyone who has not chosen.
-    Audio::SpeakerMode speakers = Audio::SpeakerMode::Surround;
+    /// @brief What the player hears through. Never chosen for them: a game that
+    /// wants to can ask PlayerSettings::DetectSpeakers and set it.
+    Audio::SpeakerMode speakers = Audio::SpeakerMode::Stereo;
 
     Render::AaMode aaMode = Render::AaMode::None;
     int32_t msaaSamples = 4; ///< MSAA sample count; valid values: 2, 4, 8.

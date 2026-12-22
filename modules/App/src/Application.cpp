@@ -185,7 +185,8 @@ bool Application::Initialize()
 
     // After the mixer exists, so the saved volumes reach it; a headless process
     // still gets settings, with no mixer behind them.
-    _playerSettings.emplace(_options, _mixer.get(), _audioDevice ? &*_audioDevice : nullptr);
+    _playerSettings.emplace(_options, _mixer.get(), _audioContext ? &*_audioContext : nullptr,
+                            _audioDevice ? &*_audioDevice : nullptr);
     _playerSettings->ApplyAudio();
 
     _initialized = true;

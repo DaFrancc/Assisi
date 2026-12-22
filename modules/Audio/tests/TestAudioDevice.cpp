@@ -241,6 +241,78 @@ TEST_CASE("Changing the speaker mode plays on, on the same device and renderer")
     CHECK(renderer.PartialFrameSpans() == 0);
 }
 
+TEST_CASE("The fullest mode a device can play follows from how many speakers it has")
+{
+    CHECK(FullestModeFor(1) == SpeakerMode::Mono);
+    CHECK(FullestModeFor(2) == SpeakerMode::Stereo);
+    CHECK(FullestModeFor(4) == SpeakerMode::Stereo);
+    CHECK(FullestModeFor(6) == SpeakerMode::Surround);
+    CHECK(FullestModeFor(8) == SpeakerMode::Surround);
+    CHECK_FALSE(FullestModeFor(0).has_value());
+
+    // The null backend's device takes any number, so it cannot say.
+    CHECK_FALSE(NullContext().DetectSpeakers(std::nullopt).has_value());
+}
+
+TEST_CASE("Playing on another device carries on with the same renderer")
+{
+    const AudioContext context = NullContext();
+    const std::expected<std::vector<DeviceInfo>, AudioError> outputs = context.ListDevices(DeviceKind::Output);
+    REQUIRE(outputs.has_value());
+    const DeviceId other = outputs->front().id;
+
+    const PcmClip clip = MakeRampClip();
+    CountingRenderer renderer(clip);
+    AudioDevice device = OpenOn(context, std::nullopt);
+    REQUIRE(device.Start(renderer).has_value());
+
+    REQUIRE(device.PlayOn(other).has_value());
+    CHECK(device.State() == DeviceState::Running);
+    CHECK(device.ChosenDevice() == other);
+    CHECK(WaitForFrames(renderer, renderer.FramesRendered() + 1));
+
+    REQUIRE(device.PlayOn(std::nullopt).has_value());
+    CHECK_FALSE(device.ChosenDevice().has_value());
+    CHECK(WaitForFrames(renderer, renderer.FramesRendered() + 1));
+}
+
+TEST_CASE("Playing on a device that is not listed is refused, and what plays goes on")
+{
+    const AudioContext context = NullContext();
+    DeviceId gone;
+    gone.bytes.fill(std::byte{0x5A});
+
+    const PcmClip clip = MakeRampClip();
+    CountingRenderer renderer(clip);
+    AudioDevice device = OpenOn(context, std::nullopt);
+    REQUIRE(device.Start(renderer).has_value());
+
+    const std::expected<void, AudioError> moved = device.PlayOn(gone);
+    REQUIRE_FALSE(moved.has_value());
+    CHECK(moved.error() == AudioError::UnknownDevice);
+    CHECK(device.State() == DeviceState::Running);
+    CHECK_FALSE(device.ChosenDevice().has_value());
+    CHECK(WaitForFrames(renderer, renderer.FramesRendered() + 1));
+}
+
+TEST_CASE("Choosing a device after a loss plays on it at once")
+{
+    const AudioContext context = NullContext();
+    const std::expected<std::vector<DeviceInfo>, AudioError> outputs = context.ListDevices(DeviceKind::Output);
+    REQUIRE(outputs.has_value());
+
+    const PcmClip clip = MakeRampClip();
+    CountingRenderer renderer(clip);
+    AudioDevice device = OpenOn(context, std::nullopt);
+    REQUIRE(device.Start(renderer).has_value());
+    AudioDeviceTestAccess::MarkLost(device);
+
+    REQUIRE(device.PlayOn(outputs->front().id).has_value());
+    CHECK(device.State() == DeviceState::Running);
+    CHECK(device.ChosenDevice() == outputs->front().id);
+    CHECK(WaitForFrames(renderer, renderer.FramesRendered() + 1));
+}
+
 TEST_CASE("Changing the speaker mode of a stopped device leaves it stopped")
 {
     const AudioContext context = NullContext();

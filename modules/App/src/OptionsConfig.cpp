@@ -129,11 +129,11 @@ static Audio::SpeakerMode SpeakerModeFromString(const std::string &str)
     {
         return Audio::SpeakerMode::Mono;
     }
-    if (str == "stereo")
+    if (str == "surround")
     {
-        return Audio::SpeakerMode::Stereo;
+        return Audio::SpeakerMode::Surround;
     }
-    return Audio::SpeakerMode::Surround;
+    return Audio::SpeakerMode::Stereo;
 }
 
 static const char *SpeakerModeToString(Audio::SpeakerMode mode)
@@ -142,13 +142,13 @@ static const char *SpeakerModeToString(Audio::SpeakerMode mode)
     {
     case Audio::SpeakerMode::Mono:
         return "mono";
-    case Audio::SpeakerMode::Stereo:
-        return "stereo";
     case Audio::SpeakerMode::Surround:
+        return "surround";
+    case Audio::SpeakerMode::Stereo:
     case Audio::SpeakerMode::Count_:
         break;
     }
-    return "surround";
+    return "stereo";
 }
 
 /// @brief The player's frame snapping, or nullopt for "game" and anything else

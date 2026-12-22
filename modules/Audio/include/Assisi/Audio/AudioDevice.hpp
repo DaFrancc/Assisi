@@ -79,10 +79,16 @@ public:
     /// unplugged may be replaced by a stereo one.
     [[nodiscard]] SpeakerLayout Layout() const noexcept;
 
+    /// @brief Play on @p chosen from now on, or on whichever device is the system
+    /// default when it is empty. A moment of silence, then the same renderer plays
+    /// on. One that is not listed is refused and changes nothing; one that will not
+    /// open leaves this Lost, so the next Update tries the default device.
+    [[nodiscard]] std::expected<void, AudioError> PlayOn(const std::optional<DeviceId> &chosen);
+
     [[nodiscard]] DeviceState State() const noexcept;
 
-    /// @brief The device asked for at Open, until a loss moves playback to the
-    /// default device.
+    /// @brief The device last asked for, by Open or PlayOn. Empty while following
+    /// the system default, as after a loss.
     [[nodiscard]] std::optional<DeviceId> ChosenDevice() const noexcept;
 
     /// @brief The name of the device playing now, for a log line or a settings menu.

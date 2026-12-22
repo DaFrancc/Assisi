@@ -288,12 +288,12 @@ entity's −Z axis, as a camera looks.
 
 ## Speakers
 
-The player chooses what they listen through: `Surround`, `Stereo` or `Mono`.
+The player listens in `Stereo` unless the setting is changed:
 
 | Mode | What they hear |
 |---|---|
-| `Surround` | Every speaker of a 5.1 or 7.1 set, and stereo on any other device. The default. |
-| `Stereo` | Left and right only, whatever the device has. |
+| `Stereo` | Left and right only, whatever the device has. The default. |
+| `Surround` | Every speaker of a 5.1 or 7.1 set, and stereo on any other device. |
 | `Mono` | Everything the same in both ears, for a player who hears with one ear or wears one earbud. |
 
 The numbers count the speakers. **5.1** is five around the player (front left,
@@ -303,10 +303,8 @@ sound. **7.1** adds one on each side.
 - `InEar` sounds play from the front left and front right speakers, as their
   files are written.
 - Nothing plays from the subwoofer yet.
-- When the player's system switches to another device, such as from a 5.1 set to
-  headphones, the game follows it and plays through whatever that one has.
 
-A settings screen changes the mode as it changes a volume:
+Change the mode while the game runs, as you change a volume:
 
 ```cpp
 ctx.settings->Options().speakers = Assisi::Audio::SpeakerMode::Mono;
@@ -324,6 +322,58 @@ The sound cuts out for a moment as the mode changes. It is saved in
     }
 }
 ```
+
+### Detecting what a device can play
+
+The engine never picks the mode itself. `DetectSpeakers` tells you the fullest
+mode a device looks able to play, and changes nothing. A game can use it to fill
+in the setting, or to suggest one:
+
+```cpp
+const std::optional<Assisi::Audio::SpeakerMode> detected = ctx.settings->DetectSpeakers(std::nullopt);
+if (detected.has_value())
+{
+    ctx.settings->Options().speakers = *detected;
+    ctx.settings->ApplyAudio();
+}
+```
+
+`std::nullopt` asks about the system's default device; pass a device's `id` to
+ask about that one. The answer is empty when the system doesn't say.
+
+It is a guess. The system reports how the device is set up, not what is plugged
+in, so a 5.1 receiver set up as stereo in the system's sound settings is
+`Stereo`.
+
+## Output devices
+
+The game plays on the system's default device, and follows it when the player
+changes it there. To play on another one, list them and choose:
+
+```cpp
+for (const Assisi::Audio::DeviceInfo &device : ctx.settings->OutputDevices())
+{
+    // Show device.name. device.isDefault marks the system's default.
+}
+```
+
+```cpp
+if (!ctx.settings->SetOutputDevice(device.id).has_value())
+{
+    // It could not be used: the device was unplugged, or would not open.
+}
+```
+
+- The sound moves at once, after a moment of silence. Everything playing carries
+  on.
+- `SetOutputDevice(std::nullopt)` goes back to following the system's default.
+- `OutputDevice()` gives the chosen device's id, and is empty while the game
+  follows the default.
+- If the chosen device is unplugged, the game goes back to the default.
+- The choice isn't saved: the game starts on the default device each time.
+
+`OutputDevices` and `DetectSpeakers` ask the system, which takes a moment. Call
+them when a screen opens, not every frame.
 
 ## Playing sounds
 

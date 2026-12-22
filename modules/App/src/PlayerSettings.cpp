@@ -1,6 +1,7 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
 #include <Assisi/App/PlayerSettings.hpp>
 
+#include <Assisi/Audio/AudioContext.hpp>
 #include <Assisi/Audio/AudioDevice.hpp>
 #include <Assisi/Audio/BusLayout.hpp>
 #include <Assisi/Audio/Mixer.hpp>
@@ -17,8 +18,9 @@
 namespace Assisi::App
 {
 
-PlayerSettings::PlayerSettings(OptionsConfig &options, Audio::Mixer *mixer, Audio::AudioDevice *device) noexcept
-    : _options(options), _mixer(mixer), _device(device)
+PlayerSettings::PlayerSettings(OptionsConfig &options, Audio::Mixer *mixer, const Audio::AudioContext *context,
+                               Audio::AudioDevice *device) noexcept
+    : _options(options), _mixer(mixer), _context(context), _device(device)
 {
 }
 
@@ -55,6 +57,34 @@ std::optional<float> PlayerSettings::BusVolume(std::string_view bus) const
         return chosen->second;
     }
     return _mixer->Layout().DefaultVolume(*id);
+}
+
+std::vector<Audio::DeviceInfo> PlayerSettings::OutputDevices() const
+{
+    if (_context == nullptr)
+    {
+        return {};
+    }
+    return _context->ListDevices(Audio::DeviceKind::Output).value_or(std::vector<Audio::DeviceInfo>{});
+}
+
+std::optional<Audio::DeviceId> PlayerSettings::OutputDevice() const
+{
+    return _device != nullptr ? _device->ChosenDevice() : std::nullopt;
+}
+
+std::expected<void, Audio::AudioError> PlayerSettings::SetOutputDevice(const std::optional<Audio::DeviceId> &device)
+{
+    if (_device == nullptr)
+    {
+        return std::unexpected(Audio::AudioError::BackendUnavailable);
+    }
+    return _device->PlayOn(device);
+}
+
+std::optional<Audio::SpeakerMode> PlayerSettings::DetectSpeakers(const std::optional<Audio::DeviceId> &device) const
+{
+    return _context != nullptr ? _context->DetectSpeakers(device) : std::nullopt;
 }
 
 void PlayerSettings::ApplyAudio()

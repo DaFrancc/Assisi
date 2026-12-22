@@ -6,6 +6,7 @@
 ///        device then plays through.
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace Assisi::Audio
@@ -85,6 +86,22 @@ enum class SpeakerLayout : std::uint8_t
         }
     }
     return SpeakerLayout::Stereo;
+}
+
+/// @brief The fullest mode a device of @p deviceChannels can play, or empty for
+///        one that gives 0, not saying how many it has.
+[[nodiscard]] constexpr std::optional<SpeakerMode> FullestModeFor(std::uint32_t deviceChannels) noexcept
+{
+    if (deviceChannels == 0)
+    {
+        return std::nullopt;
+    }
+    if (deviceChannels == 1)
+    {
+        return SpeakerMode::Mono;
+    }
+    const bool surrounds = LayoutFor(SpeakerMode::Surround, deviceChannels) != SpeakerLayout::Stereo;
+    return surrounds ? SpeakerMode::Surround : SpeakerMode::Stereo;
 }
 
 /// @brief @p layout as a log line names it.

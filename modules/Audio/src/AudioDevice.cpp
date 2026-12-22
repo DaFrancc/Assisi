@@ -52,13 +52,6 @@ constexpr ChannelMap kSideSurroundMap{MA_CHANNEL_FRONT_LEFT, MA_CHANNEL_FRONT_RI
                                       MA_CHANNEL_LFE,        MA_CHANNEL_SIDE_LEFT,   MA_CHANNEL_SIDE_RIGHT,
                                       MA_CHANNEL_NONE,       MA_CHANNEL_NONE};
 
-/// @brief How many channels the hardware behind @p info has, or 0 when the
-/// backend does not say.
-std::uint32_t HardwareChannels(const ma_device_info &info)
-{
-    return info.nativeDataFormatCount > 0 ? info.nativeDataFormats[0].channels : 0;
-}
-
 } // namespace
 
 struct AudioDevice::Impl
@@ -66,7 +59,8 @@ struct AudioDevice::Impl
     /// Never moved: the backend holds its address and the callback finds this
     /// Impl through it.
     ma_device device{};
-    std::shared_ptr<AudioContext::Impl> context;
+    /// Shares the backend, so it outlives the caller's own.
+    AudioContext context;
     std::optional<DeviceId> chosen;
     std::string currentName;
     Clock::time_point lastProgress;
@@ -79,7 +73,7 @@ struct AudioDevice::Impl
     /// starting and stopping the device order those writes against the reads.
     AudioRenderer *renderer = nullptr;
     DeviceState state       = DeviceState::Stopped;
-    SpeakerMode mode        = SpeakerMode::Surround;
+    SpeakerMode mode        = SpeakerMode::Stereo;
     /// Read and written as `renderer` is.
     SpeakerLayout layout = SpeakerLayout::Stereo;
     /// Set on a backend thread when the system moves the stream to another
@@ -87,7 +81,7 @@ struct AudioDevice::Impl
     std::atomic<bool> rerouted{false};
     bool deviceInitialised = false;
 
-    Impl()                        = default;
+    explicit Impl(const AudioContext &openedOn) : context(openedOn) {}
     Impl(const Impl &)            = delete;
     Impl &operator=(const Impl &) = delete;
     ~Impl() { CloseBackendDevice(); }
@@ -96,7 +90,8 @@ struct AudioDevice::Impl
     [[nodiscard]] std::expected<void, AudioError> OpenBackendDevice(const std::optional<DeviceId> &id);
     [[nodiscard]] bool OpenBackendDeviceAs(const std::optional<DeviceId> &id, SpeakerLayout as, const ChannelMap &map);
     [[nodiscard]] bool HasOnlySideSurrounds() const;
-    /// Opens the same device again, playing on if it was, for a layout that has changed.
+    /// Opens the chosen device again, for a choice or a layout that has changed.
+    /// Plays on unless it was stopped, and is Lost when the device will not have it.
     void Reopen();
     void CloseBackendDevice() noexcept;
     [[nodiscard]] bool StartBackendDevice();
@@ -151,22 +146,8 @@ bool IsListed(const AudioContext &context, const DeviceId &id)
 
 std::expected<void, AudioError> AudioDevice::Impl::OpenBackendDevice(const std::optional<DeviceId> &id)
 {
-    std::uint32_t channels = 0;
-    if (mode == SpeakerMode::Surround)
-    {
-        ma_device_id backendId{};
-        if (id.has_value())
-        {
-            backendId = ToMaDeviceId(*id);
-        }
-        ma_device_info info{};
-        if (ma_context_get_device_info(&context->context, ma_device_type_playback, id.has_value() ? &backendId : nullptr,
-                                       &info) == MA_SUCCESS)
-        {
-            channels = HardwareChannels(info);
-        }
-    }
-
+    // The other modes are the same on every device, so it is not asked.
+    const std::uint32_t channels = mode == SpeakerMode::Surround ? OutputChannels(*context.Backend(), id) : 0;
     const SpeakerLayout wanted = LayoutFor(mode, channels);
     bool opened = OpenBackendDeviceAs(id, wanted, kSpeakerMap);
     if (opened && wanted == SpeakerLayout::Surround51 && HasOnlySideSurrounds())
@@ -216,7 +197,7 @@ bool AudioDevice::Impl::OpenBackendDeviceAs(const std::optional<DeviceId> &id, S
         config.playback.pDeviceID = &backendId;
     }
 
-    if (ma_device_init(&context->context, &config, &device) != MA_SUCCESS)
+    if (ma_device_init(&context.Backend()->context, &config, &device) != MA_SUCCESS)
     {
         return false;
     }
@@ -228,11 +209,16 @@ bool AudioDevice::Impl::OpenBackendDeviceAs(const std::optional<DeviceId> &id, S
 
 void AudioDevice::Impl::Reopen()
 {
+    const bool plays = state != DeviceState::Stopped;
     CloseBackendDevice();
-    const bool opened = OpenBackendDevice(chosen).has_value();
-    if (!opened || (state == DeviceState::Running && !StartBackendDevice()))
+    if (!OpenBackendDevice(chosen).has_value() || (plays && !StartBackendDevice()))
     {
         MarkLost();
+        return;
+    }
+    if (plays)
+    {
+        state = DeviceState::Running;
     }
 }
 
@@ -317,8 +303,7 @@ std::expected<AudioDevice, AudioError> AudioDevice::Open(const AudioContext &con
         chosen.reset();
     }
 
-    std::unique_ptr<Impl> impl = std::make_unique<Impl>();
-    impl->context              = context.Backend();
+    std::unique_ptr<Impl> impl = std::make_unique<Impl>(context);
     impl->chosen               = chosen;
     impl->mode                 = mode;
     const std::expected<void, AudioError> opened = impl->OpenBackendDevice(chosen);
@@ -409,6 +394,26 @@ void AudioDevice::SetSpeakerMode(SpeakerMode mode)
     {
         _impl->Reopen();
     }
+}
+
+std::expected<void, AudioError> AudioDevice::PlayOn(const std::optional<DeviceId> &chosen)
+{
+    if (chosen == _impl->chosen)
+    {
+        return {};
+    }
+    if (chosen.has_value() && !IsListed(_impl->context, *chosen))
+    {
+        return std::unexpected(AudioError::UnknownDevice);
+    }
+    _impl->chosen = chosen;
+    _impl->Reopen();
+    if (_impl->state == DeviceState::Lost)
+    {
+        return std::unexpected(AudioError::DeviceInitFailed);
+    }
+    Core::Log::Info("Audio output is now {}, in {}", _impl->currentName, ToString(_impl->layout));
+    return {};
 }
 
 SpeakerMode AudioDevice::Mode() const noexcept
