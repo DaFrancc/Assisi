@@ -247,6 +247,36 @@ TEST_CASE("A shape query places its collider at the collider's offset")
     CHECK_FALSE(world.Overlap(kUnitBox, kUpright, ECS::NullEntity).has_value());
 }
 
+TEST_CASE("CastRayStatic finds where a ray enters a body that never moves, and no other")
+{
+    ECS::Scene scene;
+    Physics::PhysicsWorld world{scene, Assisi::Physics::NoCollisionAssets()};
+    (void)SpawnBox(scene, world, {5.f, 0.f, 0.f}, /*isStatic=*/ false);
+    CHECK_FALSE(world.CastRayStatic({0.f, 0.f, 0.f}, {20.f, 0.f, 0.f}, {}, ECS::NullEntity).has_value());
+
+    const ECS::Entity wall = SpawnBox(scene, world, {10.f, 0.f, 0.f}, /*isStatic=*/ true);
+    const std::optional<float> entered = world.CastRayStatic({0.f, 0.f, 0.f}, {20.f, 0.f, 0.f}, {}, ECS::NullEntity);
+    REQUIRE(entered.has_value());
+    CHECK(*entered == doctest::Approx(9.5f).epsilon(0.02));
+
+    CHECK_FALSE(world.CastRayStatic({0.f, 0.f, 0.f}, {20.f, 0.f, 0.f}, {}, wall).has_value());
+    CHECK_FALSE(world.CastRayStatic({0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, {}, ECS::NullEntity).has_value());
+    const Physics::CollisionFilter blind{Physics::AllChannels.Without(Physics::CollisionChannel::World)};
+    CHECK_FALSE(world.CastRayStatic({0.f, 0.f, 0.f}, {20.f, 0.f, 0.f}, blind, ECS::NullEntity).has_value());
+}
+
+TEST_CASE("A body a static ray starts in, or on, is not in its way")
+{
+    ECS::Scene scene;
+    Physics::PhysicsWorld world{scene, Assisi::Physics::NoCollisionAssets()};
+    (void)SpawnBox(scene, world, {0.f, 0.f, 0.f}, /*isStatic=*/ true);
+
+    CHECK_FALSE(world.CastRayStatic({0.f, 0.f, 0.f}, {20.f, 0.f, 0.f}, {}, ECS::NullEntity).has_value());
+    CHECK_FALSE(world.CastRayStatic({0.f, 0.5f, 0.f}, {0.f, 20.f, 0.f}, {}, ECS::NullEntity).has_value());
+    // From the far side it is.
+    CHECK(world.CastRayStatic({0.f, -5.f, 0.f}, {0.f, 5.5f, 0.f}, {}, ECS::NullEntity).has_value());
+}
+
 TEST_CASE("CastRayAll reports every body along the sweep, nearest first")
 {
     ECS::Scene scene;

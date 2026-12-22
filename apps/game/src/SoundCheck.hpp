@@ -13,7 +13,8 @@
 namespace Game
 {
 
-/// @brief Plays its entity's AudioEmitter when a number key is pressed.
+/// @brief Plays its entity's AudioEmitter when a number key is pressed. Pressing
+///        it again stops one that loops.
 ACOMP()
 struct SoundKey
 {

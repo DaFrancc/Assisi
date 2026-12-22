@@ -12,6 +12,7 @@
 
 #include <Assisi/App/AudioSystems.hpp>
 #include <Assisi/App/SimulatedSounds.hpp>
+#include <Assisi/App/SoundShadows.hpp>
 #include <Assisi/App/SystemRegistry.hpp>
 #include <Assisi/App/World.hpp>
 #include <Assisi/App/WorldFrame.hpp>
@@ -29,6 +30,7 @@
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/ECS/Transform.hpp>
 #include <Assisi/Math/GLM.hpp>
+#include <Assisi/Physics/PhysicsComponents.hpp>
 #include <Assisi/Runtime/AudioEmitter.hpp>
 #include <Assisi/Runtime/AudioListener.hpp>
 #include <Assisi/Runtime/Components.hpp>
@@ -1261,4 +1263,218 @@ TEST_CASE("A simulated emitter always has doppler and Natural falloff, whatever 
     natural.minDistance = 5.f;
     natural.maxDistance = stage.Horn().maxDistance;
     CHECK(placement->gain == doctest::Approx(App::DistanceGain(natural, 52.f)));
+}
+
+namespace
+{
+
+/// A sixtieth of a second.
+constexpr float kFrame = 1.f / 60.f;
+
+/// The biggest change in loudness between two frames that still sounds smooth (dB).
+constexpr float kSmoothStep = 0.75f;
+
+/// A wall @p height metres high, @p x metres to the listener's right.
+void AddWall(SimulatedStage &stage, double x, double height)
+{
+    const ECS::Entity wall = stage.Stand({x, 0.5 * height, 0.0});
+    Physics::Collider *collider = stage.world.scene.Add<Physics::Collider>(wall);
+    collider->halfExtents = {0.1f, static_cast<float>(0.5 * height), 50.f};
+    stage.world.physics.Reconcile();
+}
+
+} // namespace
+
+TEST_CASE("A simulated sound behind a wall is muffled from its first buffer, and an InWorld one is not")
+{
+    SimulatedStage stage{50.0};
+    AddWall(stage, 25.0, 40.0);
+    const ECS::Entity plain = stage.Stand({50.0, 0.0, 0.0});
+    stage.Sound(plain);
+    stage.Play();
+    stage.RunTenths(2);
+
+    AudioEmitter natural;
+    natural.maxDistance = stage.Horn().maxDistance;
+    const App::ShadowLoss loss = App::LossOf(1.f);
+    const std::uint32_t sound = stage.Horn().playing.front().index;
+    const std::optional<Audio::SoundPlacement> &start = stage.output.startedAt.at(sound);
+    CHECK(start->gain == doctest::Approx(App::DistanceGain(natural, 50.f) * loss.gain));
+    // Duller than either the air or the wall leaves it alone.
+    CHECK(start->cutoff < std::min(App::AirCutoff(50.f), loss.cutoff));
+    CHECK(start->cutoff > 0.5f * std::min(App::AirCutoff(50.f), loss.cutoff));
+
+    AudioEmitter near;
+    CHECK(stage.PlacementOf(plain)->gain == doctest::Approx(App::DistanceGain(near, 50.f)));
+    CHECK(stage.PlacementOf(plain)->cutoff == Audio::kNoCutoff);
+}
+
+TEST_CASE("Walking into a wall's shadow and out again changes a simulated sound smoothly")
+{
+    SimulatedStage stage{40.0};
+    AddWall(stage, 20.0, 6.0);
+    stage.Horn().options.Set(EmitterOption::Looping);
+    stage.world.scene.GetMut<ECS::Transform>(stage.ears)->position.y = 12.0;
+    stage.Play();
+    stage.RunTenths(2);
+    REQUIRE(stage.world.scene.Get<App::SoundShadow>(stage.horn)->heard == 0.f);
+
+    // Down five metres a second to well below the top of it, then back up.
+    constexpr std::int32_t kFramesDown = 144;
+    float last = stage.PlacementOf(stage.horn)->gain;
+    float quietest = last;
+    for (std::int32_t frame = 0; frame < 2 * kFramesDown; ++frame)
+    {
+        stage.world.scene.GetMut<ECS::Transform>(stage.ears)->position.y += (frame < kFramesDown ? -5.0 : 5.0) / 60.0;
+        stage.RunFrame(kFrame);
+        const float gain = stage.PlacementOf(stage.horn)->gain;
+        INFO("frame " << frame);
+        CHECK(std::abs(20.f * std::log10(gain / last)) < kSmoothStep);
+        quietest = std::min(quietest, gain);
+        last = gain;
+    }
+    CHECK(quietest < 0.5f * last);
+}
+
+TEST_CASE("Walking round the end of a tall wall changes a simulated sound smoothly, over a few metres")
+{
+    SimulatedStage stage{40.0};
+    AddWall(stage, 20.0, 80.0);
+    stage.Horn().options.Set(EmitterOption::Looping);
+    // The wall ends 50 metres along, and the sound is on a line with its end.
+    stage.world.scene.GetMut<ECS::Transform>(stage.horn)->position.z = 50.0;
+    stage.world.scene.GetMut<ECS::Transform>(stage.ears)->position.z = 55.0;
+    stage.Play();
+    stage.RunTenths(2);
+    REQUIRE(stage.world.scene.Get<App::SoundShadow>(stage.horn)->heard == 0.f);
+
+    // Five metres a second, for ten metres.
+    constexpr std::int32_t kWalkFrames = 120;
+    // A metre and a half of it past the end, where it is still well short of its quietest.
+    constexpr std::int32_t kFramesToEdge = 78;
+    const float open = stage.PlacementOf(stage.horn)->gain;
+    float last = open;
+    for (std::int32_t frame = 0; frame < kWalkFrames; ++frame)
+    {
+        stage.world.scene.GetMut<ECS::Transform>(stage.ears)->position.z -= 5.0 / 60.0;
+        stage.RunFrame(kFrame);
+        const float gain = stage.PlacementOf(stage.horn)->gain;
+        INFO("frame " << frame);
+        CHECK(std::abs(20.f * std::log10(gain / last)) < kSmoothStep);
+        if (frame == kFramesToEdge)
+        {
+            CHECK(gain > 0.7f * open);
+        }
+        last = gain;
+    }
+    CHECK(last < 0.7f * open);
+}
+
+TEST_CASE("A sound that starts after its emitter went behind a wall starts muffled")
+{
+    SimulatedStage stage{30.0};
+    AddWall(stage, 50.0, 40.0);
+    stage.Play();
+    stage.RunTenths(2);
+    stage.output.finished.insert(stage.Horn().playing.front().index);
+    stage.RunTenths(2);
+    REQUIRE(stage.Horn().playing.empty());
+
+    stage.world.scene.GetMut<ECS::Transform>(stage.horn)->position.x = 60.0;
+    stage.Play();
+    stage.RunTenths(1);
+    CHECK(stage.world.scene.Get<App::SoundShadow>(stage.horn)->heard == 1.f);
+}
+
+TEST_CASE("Many simulated sounds at once are all muffled at once, and share the rays of later frames")
+{
+    // More than there are rays to measure whole in one frame.
+    constexpr std::int32_t kSounds = 64;
+    SimulatedStage stage{30.0};
+    AddWall(stage, 20.0, 3.0);
+    std::vector<ECS::Entity> horns;
+    for (std::int32_t i = 0; i < kSounds; ++i)
+    {
+        const ECS::Entity horn = stage.Stand({30.0, 0.0, static_cast<double>(i - kSounds / 2)});
+        (void)stage.world.scene.Add<AudioEmitter>(horn, stage.Horn());
+        stage.world.events.Push(App::PlaySound{.target = horn});
+        horns.push_back(horn);
+    }
+    stage.RunFrame(kFrame);
+    for (const ECS::Entity horn : horns)
+    {
+        const App::SoundShadow *shadow = stage.world.scene.Get<App::SoundShadow>(horn);
+        REQUIRE(shadow != nullptr);
+        REQUIRE(shadow->heard.has_value());
+        CHECK(*shadow->heard > 0.f);
+    }
+
+    // Those guessed at first are measured in the frames that follow, ahead of any
+    // that already were.
+    constexpr std::int32_t kCatchUpFrames = 14;
+    for (std::int32_t frame = 0; frame < kCatchUpFrames; ++frame)
+    {
+        stage.RunFrame(kFrame);
+    }
+    for (const ECS::Entity horn : horns)
+    {
+        CHECK(stage.world.scene.Get<App::SoundShadow>(horn)->measured < 1.f);
+    }
+
+    stage.RunTenths(40);
+    for (const ECS::Entity horn : horns)
+    {
+        const App::SoundShadow *shadow = stage.world.scene.Get<App::SoundShadow>(horn);
+        CHECK(*shadow->heard == doctest::Approx(shadow->measured).epsilon(0.01));
+    }
+}
+
+TEST_CASE("When every sound is due at once a new one goes first, then the one that has waited longest")
+{
+    constexpr std::int32_t kSounds = 32;
+    // Longer than a sound goes between measurements, so every frame all are due.
+    constexpr float kLongFrame = 0.3f;
+    // Enough of them for each sound to have had a turn, and half as many again.
+    constexpr std::int32_t kFrames = 12;
+    SimulatedStage stage{30.0};
+    AddWall(stage, 20.0, 3.0);
+    stage.Horn().options.Set(EmitterOption::Looping);
+    std::vector<ECS::Entity> horns;
+    for (std::int32_t i = 0; i < kSounds; ++i)
+    {
+        horns.push_back(stage.Stand({30.0, 0.0, static_cast<double>(i - kSounds / 2)}));
+        (void)stage.world.scene.Add<AudioEmitter>(horns.back(), stage.Horn());
+        stage.world.events.Push(App::PlaySound{.target = horns.back()});
+    }
+    for (std::int32_t frame = 0; frame < kFrames; ++frame)
+    {
+        stage.RunFrame(kLongFrame);
+    }
+    for (const ECS::Entity horn : horns)
+    {
+        CHECK(stage.world.scene.Get<App::SoundShadow>(horn)->age < 0.75f * kLongFrame * static_cast<float>(kFrames));
+    }
+
+    const ECS::Entity late = stage.Stand({30.0, 0.0, 0.0});
+    (void)stage.world.scene.Add<AudioEmitter>(late, stage.Horn());
+    stage.world.events.Push(App::PlaySound{.target = late});
+    stage.RunFrame(kLongFrame);
+    CHECK(stage.world.scene.Get<App::SoundShadow>(late)->heard.has_value());
+}
+
+TEST_CASE("A silent simulated emitter casts nothing, and one that is no longer Simulated is not muffled")
+{
+    SimulatedStage stage{30.0};
+    AddWall(stage, 20.0, 40.0);
+    stage.RunTenths(3);
+    CHECK_FALSE(stage.world.scene.Has<App::SoundShadow>(stage.horn));
+
+    stage.Horn().options.Set(EmitterOption::Looping);
+    stage.Play();
+    stage.RunTenths(2);
+    REQUIRE(stage.world.scene.Has<App::SoundShadow>(stage.horn));
+    stage.Horn().space = Runtime::EmitterSpace::InWorld;
+    stage.RunTenths(1);
+    CHECK_FALSE(stage.world.scene.Has<App::SoundShadow>(stage.horn));
+    CHECK(stage.PlacementOf(stage.horn)->gain == doctest::Approx(App::DistanceGain(stage.Horn(), 30.f)));
 }

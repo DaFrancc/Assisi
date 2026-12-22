@@ -1,0 +1,10 @@
+{
+  "guid": "746ee25b-1d01-4e44-bb7b-e790f15c51bb",
+  "type": "AssetSidecar",
+  "uses": [
+    {
+      "kind": "sound"
+    }
+  ],
+  "version": 1
+}

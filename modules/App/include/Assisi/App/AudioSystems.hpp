@@ -75,7 +75,8 @@ struct ResumeEmitter
 /// that moves has one, not only physics bodies.
 ///
 /// What a Simulated emitter is asked to play or stop is answered when the sound
-/// would reach the listener (SimulatedSounds.hpp).
+/// would reach the listener (SimulatedSounds.hpp), and its sounds are muffled by
+/// what is in between (SoundShadows.hpp).
 ///
 /// Asks for every emitter's clip each frame, so a clip is loading from the
 /// moment its emitter is placed. A request that arrives before the clip has

@@ -60,8 +60,9 @@ enum class EmitterSpace : std::uint8_t
     InWorld,
 
     /// As InWorld, and as sound carries through air: it arrives late, by how long
-    /// it takes to cover the distance, and duller the further it came. Its falloff
-    /// is always Natural and its doppler always on.
+    /// it takes to cover the distance, duller the further it came, and muffled by
+    /// ground and walls in its way. Its falloff is always Natural and its doppler
+    /// always on.
     Simulated,
 
     Count_

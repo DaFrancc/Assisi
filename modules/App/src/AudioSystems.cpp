@@ -3,6 +3,7 @@
 
 #include <Assisi/App/SceneCamera.hpp>
 #include <Assisi/App/SimulatedSounds.hpp>
+#include <Assisi/App/SoundShadows.hpp>
 #include <Assisi/App/SystemRegistry.hpp>
 #include <Assisi/App/World.hpp>
 #include <Assisi/Audio/AudioError.hpp>
@@ -515,6 +516,9 @@ void PlayWorldSounds(const SystemContext &ctx)
             RequestPlay(*emitter, ClipOf(*emitter, ctx.assets), output);
         }
     }
+    // After every request is in and before any is answered, so a sound's first
+    // buffer is already muffled.
+    ShadowSounds(ctx, listener);
     DeliverRequests(ctx, listener);
 
     // Every emitter, every frame: asking for the clip starts its load as soon as
