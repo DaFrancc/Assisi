@@ -16,7 +16,7 @@ walk through, untick `Character` in the prop's `collidesWith`.
 Rays and other queries (see [Contacts and queries](physics-contacts.md)) follow
 the same rule: a query has a channel and a `collidesWith` list too.
 
-There are 32 channels. The engine defines six:
+There are 32 channels. The engine defines seven:
 
 | Channel | For |
 |---|---|
@@ -26,10 +26,11 @@ There are 32 channels. The engine defines six:
 | `Visibility` | Line-of-sight and picking queries. |
 | `Camera` | Camera collision queries. |
 | `Hitbox` | The parts of a character a shot can hit. A convention only: the engine treats it like any other channel. |
+| `Sound` | What blocks [`Simulated` sounds](audio.md#what-blocks-a-sound). Untick it on a collider that sound should pass, such as a tree trunk. |
 
 ## Naming your game's channels
 
-The other 26 belong to your game. Take them with `GameChannel` and name them
+The other 25 belong to your game. Take them with `GameChannel` and name them
 in a header under `apps/game/src/`:
 
 ```cpp
@@ -61,7 +62,7 @@ channel. If a mask has some of those hidden slots set and
 others not, its heading says how many are set.
 
 These mistakes fail to build:
-- a `GameChannel` number past 25;
+- a `GameChannel` number past 24;
 - two names for one slot, or one name for two slots;
 - an empty name;
 - a name for one of the engine's own channels.

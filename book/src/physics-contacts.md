@@ -70,6 +70,8 @@ you want an event every step for every pair that stays in contact, turn on
 
 - `CastRay(origin, sweep, filter, ...)` finds the first thing along a line, like
   a bullet or a line-of-sight check.
+- `CastRayStatic(origin, sweep, filter, ...)` finds how far along a line the first
+  thing that never moves is. It is cheaper, and ignores what the line starts in.
 - `CastShape(collider, pose, sweep, ...)` moves a collider along a line and finds
   the first thing it would hit.
 - `Overlap(collider, pose, ...)` finds what a collider held still would overlap,

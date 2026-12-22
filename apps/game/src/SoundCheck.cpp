@@ -4,6 +4,7 @@
 #include <Assisi/App/AudioSystems.hpp>
 #include <Assisi/App/World.hpp>
 #include <Assisi/ECS/Scene.hpp>
+#include <Assisi/Runtime/AudioEmitter.hpp>
 #include <Assisi/Window/InputContext.hpp>
 #include <Assisi/Window/Key.hpp>
 
@@ -36,9 +37,18 @@ void PlaySoundKeysSystem(Assisi::App::SystemContext &ctx)
         {
             continue;
         }
-        for (auto [entity, key] : ctx.world.scene.Query<SoundKey>())
+        for (auto [entity, key, emitter] :
+             ctx.world.scene.Query<SoundKey, Assisi::Runtime::AudioEmitter>())
         {
-            if (key.number == static_cast<int32_t>(i) + 1)
+            if (key.number != static_cast<int32_t>(i) + 1)
+            {
+                continue;
+            }
+            if (emitter.options.Has(Assisi::Runtime::EmitterOption::Looping) && Assisi::App::IsPlaying(emitter))
+            {
+                ctx.events.Push(Assisi::App::StopEmitter{.target = entity});
+            }
+            else
             {
                 ctx.events.Push(Assisi::App::PlaySound{.target = entity});
             }

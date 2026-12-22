@@ -344,10 +344,13 @@ that should do that.
   away is heard over two seconds after it is asked for.
 - **It is duller the further it comes.** Air takes the high part of a sound away
   first. At 50 metres you hardly notice; at 800 it is most of what you hear.
+- **It is muffled behind things.** A hill or a wall between it and the player
+  makes it quieter and duller. See [What blocks a sound](#what-blocks-a-sound).
 - **It always has [doppler](#doppler) and `Natural` fading.**
 
 There is nothing else to set. Use it for what is heard from far away, and
-`InWorld` for the rest: within 50 metres or so the two sound nearly the same.
+`InWorld` for the rest: in the open, within 50 metres or so, the two sound nearly
+the same.
 
 Four things to know:
 
@@ -365,8 +368,8 @@ Four things to know:
   message sent only to nearby players, a player further off never hears it. Send
   it as far as the sound carries.
 
-To hear the difference, play `levels/SoundCheck.alvl` and press a number key. All
-six play the same bang:
+To hear the difference, play `levels/SoundCheck.alvl` and press a number key. The
+first six play the same bang:
 
 | Key | The emitter |
 |---|---|
@@ -376,6 +379,31 @@ six play the same bang:
 | **4** | `Simulated`, 200 metres away |
 | **5** | `Simulated`, 400 metres away |
 | **6** | `Simulated`, 800 metres away |
+| **7** | `Simulated`, a waterfall behind the ridge to your right. Press again to stop it. |
+
+### What blocks a sound
+
+A `Simulated` sound with something solid in the way is heard over the top of it or
+round its side, whichever is easier. The further it has to bend, the quieter and
+duller it is:
+
+- Just behind the edge of something, it sounds almost as it does in the open.
+- Well behind it, it is about a quarter as loud and has lost much of its high part.
+- It changes smoothly in between. Play `levels/SoundCheck.alvl`, press **7**, and
+  walk over the ridge or round its end to hear it.
+
+Anything with a `Collider` that never moves blocks sound: terrain, rocks, walls.
+You have nothing to set up for those. Anything with a `RigidBody`, such as a door
+or a vehicle, doesn't block, and neither does a trigger.
+
+**Turn it off for thin things.** One tree trunk hardly muffles a sound, but a sound
+takes only one bend, so a forest full of them would sound shut in. In the
+`collidesWith` of the trunk's `Collider`, untick `Sound`. Do the same for posts,
+fences and anything else a sound should pass. See
+[Collision channels](physics-channels.md).
+
+The emitter's own `Collider` never blocks it. If an emitter is inside another
+solid object, such as a radio in a cabinet, that object does.
 
 ### Where the player hears from
 

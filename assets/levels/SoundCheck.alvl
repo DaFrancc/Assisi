@@ -312,6 +312,98 @@
         }
       },
       "name": "6 Simulated 800 m"
+    },
+    {
+      "components": {
+        "Collider": {
+          "halfExtents": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        "MeshRenderer": {
+          "materialOverrides": [
+            {
+              "guid": "8c08e9c0-e9fb-4f84-a9ba-7a90223526fd",
+              "path": "materials/checker.amat"
+            }
+          ],
+          "mesh": {
+            "guid": "00000000-0000-0000-0000-000000000001",
+            "path": "prim://cube"
+          }
+        },
+        "Transform": {
+          "position": [
+            40.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.9238795325112867,
+            0.0,
+            0.0,
+            0.3826834323650898
+          ],
+          "scale": [
+            10.0,
+            10.0,
+            60.0
+          ]
+        }
+      },
+      "name": "Ridge"
+    },
+    {
+      "components": {
+        "AudioEmitter": {
+          "clip": {
+            "guid": "746ee25b-1d01-4e44-bb7b-e790f15c51bb",
+            "path": "sounds/waterfall.ogg"
+          },
+          "maxDistance": 2000.0,
+          "minDistance": 40.0,
+          "options": [
+            "Looping"
+          ],
+          "space": "Simulated"
+        },
+        "MeshRenderer": {
+          "materialOverrides": [
+            {
+              "guid": "8c08e9c0-e9fb-4f84-a9ba-7a90223526fd",
+              "path": "materials/checker.amat"
+            }
+          ],
+          "mesh": {
+            "guid": "00000000-0000-0000-0000-000000000001",
+            "path": "prim://cube"
+          }
+        },
+        "SoundKey": {
+          "number": 7
+        },
+        "Transform": {
+          "position": [
+            60.0,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            3.0,
+            1.0
+          ]
+        }
+      },
+      "name": "7 Simulated behind the ridge"
     }
   ],
   "systems": [

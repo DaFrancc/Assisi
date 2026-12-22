@@ -69,6 +69,9 @@ enum class CollisionChannel : std::uint8_t
     /// engine treats it like any other channel.
     Hitbox = 5,
 
+    /// Queries only: what stands between a Simulated sound and its listener.
+    Sound = 6,
+
     /// One past the last slot: a mask has a bit for every channel, the game's
     /// included.
     Count_ = 32,
@@ -78,7 +81,7 @@ static_assert(static_cast<std::uint32_t>(CollisionChannel::Count_) == Core::kBit
               "Every bit of a channel mask is a channel, and every channel has a bit.");
 
 /// The first slot after the engine's own channels.
-inline constexpr std::uint32_t kFirstGameChannel = static_cast<std::uint32_t>(CollisionChannel::Hitbox) + 1u;
+inline constexpr std::uint32_t kFirstGameChannel = static_cast<std::uint32_t>(CollisionChannel::Sound) + 1u;
 
 /// How many channels a game may take.
 inline constexpr std::uint32_t kGameChannelCount =

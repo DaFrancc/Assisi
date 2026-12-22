@@ -525,6 +525,15 @@ public:
     [[nodiscard]] std::optional<QueryHit> CastRay(const glm::dvec3 &origin, glm::vec3 sweep, CollisionFilter filter,
                                                   ECS::Entity ignore) const;
 
+    /// @brief How far along @p sweep a ray first enters a body that never moves
+    ///        (m), or nothing if it enters none.
+    ///
+    /// Unlike CastRay's, a body the ray starts in is not in its way, so a ray up
+    /// from a point resting on a floor is clear. Cheaper too: moving bodies are
+    /// never looked at.
+    [[nodiscard]] std::optional<float> CastRayStatic(const glm::dvec3 &origin, glm::vec3 sweep, CollisionFilter filter,
+                                                     ECS::Entity ignore) const;
+
     /// @brief Every body a ray meets. See CastRay and the All form above.
     void CastRayAll(const glm::dvec3 &origin, glm::vec3 sweep, CollisionFilter filter, ECS::Entity ignore,
                     std::vector<QueryHit> &out) const;

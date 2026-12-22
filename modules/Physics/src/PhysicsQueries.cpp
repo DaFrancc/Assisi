@@ -237,6 +237,29 @@ std::optional<QueryHit> PhysicsWorld::CastRay(const glm::dvec3 &origin, glm::vec
     return _impl->RayHit(origin, sweep, collector.mHit);
 }
 
+std::optional<float> PhysicsWorld::CastRayStatic(const glm::dvec3 &origin, glm::vec3 sweep, CollisionFilter filter,
+                                                 ECS::Entity ignore) const
+{
+    if (glm::dot(sweep, sweep) < kMinSweepLengthSq)
+    {
+        return std::nullopt;
+    }
+
+    const JPH::RRayCast ray{ToJolt(origin), ToJoltVector(sweep)};
+    JPH::RayCastSettings settings = RaySettings();
+    settings.mTreatConvexAsSolid = false;
+    JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> collector;
+    const JPH::SpecifiedBroadPhaseLayerFilter staticOnly{BPLayers::Static};
+    const FilterLayerFilter layerFilter{_impl->layers, filter};
+    const Impl::OwnerBodiesFilter bodyFilter{*_impl, _impl->OwnerOf(ignore), /*exceptions=*/ false};
+    _impl->physicsSystem.GetNarrowPhaseQuery().CastRay(ray, settings, collector, staticOnly, layerFilter, bodyFilter);
+    if (!collector.HadHit())
+    {
+        return std::nullopt;
+    }
+    return glm::length(sweep) * collector.mHit.mFraction;
+}
+
 void PhysicsWorld::CastRayAll(const glm::dvec3 &origin, glm::vec3 sweep, CollisionFilter filter, ECS::Entity ignore,
                               std::vector<QueryHit> &out) const
 {
