@@ -4,12 +4,15 @@
 
 #include <Assisi/App/OptionsConfig.hpp>
 #include <Assisi/App/PlayerSettings.hpp>
+#include <Assisi/Audio/AudioContext.hpp>
+#include <Assisi/Audio/AudioDevice.hpp>
 #include <Assisi/Audio/BusConfig.hpp>
 #include <Assisi/Audio/BusLayout.hpp>
 #include <Assisi/Audio/Mixer.hpp>
 
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -32,7 +35,7 @@ TEST_CASE("Applying audio settings sets each bus the options name, and only thos
 {
     std::unique_ptr<Audio::Mixer> mixer = MakeMixer();
     App::OptionsConfig options;
-    App::PlayerSettings settings(options, mixer.get());
+    App::PlayerSettings settings(options, mixer.get(), nullptr);
 
     settings.Options().busVolumes["Music"] = 0.25f;
     CHECK(mixer->BusVolume(Audio::ToBusId(Audio::DefaultBus::Music)) == doctest::Approx(1.0f));
@@ -46,7 +49,7 @@ TEST_CASE("A volume for a bus the game does not have is skipped and kept")
 {
     std::unique_ptr<Audio::Mixer> mixer = MakeMixer();
     App::OptionsConfig options;
-    App::PlayerSettings settings(options, mixer.get());
+    App::PlayerSettings settings(options, mixer.get(), nullptr);
 
     settings.Options().busVolumes["Footsteps"] = 0.5f;
     settings.ApplyAudio();
@@ -66,7 +69,7 @@ TEST_CASE("Settings list every bus, and show the player's volume where set and t
 
     App::OptionsConfig options;
     options.busVolumes["Music"] = 0.25f;
-    const App::PlayerSettings settings(options, mixer->get());
+    const App::PlayerSettings settings(options, mixer->get(), nullptr);
 
     const std::vector<std::string_view> buses = settings.Buses();
     REQUIRE(buses.size() == layout->Count());
@@ -82,9 +85,28 @@ TEST_CASE("Settings list every bus, and show the player's volume where set and t
 TEST_CASE("Settings without a mixer change the options and apply nothing")
 {
     App::OptionsConfig options;
-    App::PlayerSettings settings(options, nullptr);
+    App::PlayerSettings settings(options, nullptr, nullptr);
 
     settings.Options().busVolumes["Music"] = 0.5f;
     settings.ApplyAudio();
     CHECK(options.busVolumes.at("Music") == doctest::Approx(0.5f));
+}
+
+TEST_CASE("Applying audio settings plays through the speakers the options say")
+{
+    std::unique_ptr<Audio::Mixer> mixer = MakeMixer();
+    const std::expected<Audio::AudioContext, Audio::AudioError> context =
+        Audio::AudioContext::Create(Audio::AudioBackend::Null);
+    REQUIRE(context.has_value());
+    App::OptionsConfig options;
+    std::expected<Audio::AudioDevice, Audio::AudioError> device =
+        Audio::AudioDevice::Open(*context, std::nullopt, options.speakers);
+    REQUIRE(device.has_value());
+    App::PlayerSettings settings(options, mixer.get(), &*device);
+
+    settings.Options().speakers = Audio::SpeakerMode::Mono;
+    CHECK(device->Mode() == Audio::SpeakerMode::Surround);
+    settings.ApplyAudio();
+    CHECK(device->Mode() == Audio::SpeakerMode::Mono);
+    CHECK(device->Layout() == Audio::SpeakerLayout::Mono);
 }

@@ -341,6 +341,19 @@ TEST_CASE("Bus volumes the player set survive a write and a read, and none are w
     CHECK(read.busVolumes.at("Footsteps") == doctest::Approx(0.25f));
 }
 
+TEST_CASE("The speaker mode survives a write and a read, and is surround when missing or misspelt")
+{
+    using Assisi::Audio::SpeakerMode;
+    for (const SpeakerMode mode : {SpeakerMode::Mono, SpeakerMode::Stereo, SpeakerMode::Surround})
+    {
+        OptionsConfig written;
+        written.speakers = mode;
+        CHECK(OptionsConfig::FromJsonText(written.ToJsonText()).speakers == mode);
+    }
+    CHECK(OptionsConfig::FromJsonText("{}").speakers == SpeakerMode::Surround);
+    CHECK(OptionsConfig::FromJsonText(R"({"audio": {"speakers": "sterio"}})").speakers == SpeakerMode::Surround);
+}
+
 TEST_CASE("A chosen window size and a rebound action survive a write and a read")
 {
     OptionsConfig written;

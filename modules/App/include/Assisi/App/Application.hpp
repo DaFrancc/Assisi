@@ -673,7 +673,7 @@ private:
     std::unique_ptr<Steam::Client> _steam = std::make_unique<Steam::Unavailable>(Steam::SteamError::NotRequested);
     std::optional<Steam::AppId> _steamApp;
 
-    /// Built at the end of Initialize(), over _options and the mixer.
+    /// Built at the end of Initialize(), over _options, the mixer and the device.
     std::optional<PlayerSettings> _playerSettings;
 
     /// ShowsGameUi's answer for the current frame.

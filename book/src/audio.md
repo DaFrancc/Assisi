@@ -128,7 +128,7 @@ returns at once. Otherwise it takes three steps:
    volumes, and holds only the buses the player has set. Nothing sounds
    different yet.
 2. `ctx.settings->ApplyAudio();` hands every volume in `busVolumes` to the mixer,
-   which fades each bus to it. A name the game has no bus for is skipped and
+   which fades each bus to it, and applies the player's [speakers](#speakers). A name the game has no bus for is skipped and
    logged. In a dedicated server, which has no audio, this does nothing.
 3. `ctx.settings->Save();` writes the options to `options.json`, so the volume
    survives a restart. When the game starts, it reads the file and applies the
@@ -247,10 +247,12 @@ An emitter's `space` says how the player hears it:
 | `InEar` | Music, narration, the UI's sounds. | The clip as it is written, the same wherever the player is. |
 | `InWorld` | Anything that is somewhere: a door, a footstep, an engine. | The clip from the entity's direction. |
 
-An `InWorld` sound to the player's right is louder in the right ear, and moves
-between the ears as the player turns or the entity moves. Within a metre of the
-player it draws in to the middle. The clip's left and right channels are heard
-as one, so a mono file loses nothing.
+An `InWorld` sound to the player's right is louder on the right, and moves
+from speaker to speaker as the player turns or the entity moves. With surround
+speakers, one behind the player is heard from behind; with two, only left and
+right can be told apart. Within a metre of the player it comes from all around.
+The clip's left and right channels are heard as one, so a mono file loses
+nothing.
 
 How far away it is doesn't change it yet: a sound a hundred metres off is as
 loud as one beside you. Fading with distance is planned.
@@ -283,6 +285,45 @@ entity's −Z axis, as a camera looks.
   their cameras. An `AudioListener` is never sent over the network.
 - With no listener and no active camera, `InWorld` sounds play as `InEar` ones
   do.
+
+## Speakers
+
+The player chooses what they listen through: `Surround`, `Stereo` or `Mono`.
+
+| Mode | What they hear |
+|---|---|
+| `Surround` | Every speaker of a 5.1 or 7.1 set, and stereo on any other device. The default. |
+| `Stereo` | Left and right only, whatever the device has. |
+| `Mono` | Everything the same in both ears, for a player who hears with one ear or wears one earbud. |
+
+The numbers count the speakers. **5.1** is five around the player (front left,
+centre, front right and two behind) and one **subwoofer**, which plays only deep
+sound. **7.1** adds one on each side.
+
+- `InEar` sounds play from the front left and front right speakers, as their
+  files are written.
+- Nothing plays from the subwoofer yet.
+- When the player's system switches to another device, such as from a 5.1 set to
+  headphones, the game follows it and plays through whatever that one has.
+
+A settings screen changes the mode as it changes a volume:
+
+```cpp
+ctx.settings->Options().speakers = Assisi::Audio::SpeakerMode::Mono;
+ctx.settings->ApplyAudio();
+ctx.settings->Save();
+```
+
+The sound cuts out for a moment as the mode changes. It is saved in
+`options.json` as `"mono"`, `"stereo"` or `"surround"`:
+
+```json
+{
+    "audio": {
+        "speakers": "mono"
+    }
+}
+```
 
 ## Playing sounds
 

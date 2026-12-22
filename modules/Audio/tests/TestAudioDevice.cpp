@@ -10,6 +10,8 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -17,8 +19,10 @@
 #include <expected>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace Assisi::Audio;
@@ -54,7 +58,7 @@ AudioContext NullContext()
 
 AudioDevice OpenOn(const AudioContext &context, std::optional<DeviceId> chosen)
 {
-    std::expected<AudioDevice, AudioError> device = AudioDevice::Open(context, chosen);
+    std::expected<AudioDevice, AudioError> device = AudioDevice::Open(context, chosen, SpeakerMode::Surround);
     REQUIRE(device.has_value());
     return std::move(*device);
 }
@@ -196,6 +200,61 @@ TEST_CASE("Update moves a lost device to the default device and resumes the same
     CHECK(WaitForFrames(renderer, framesAtLoss + 1));
 }
 
+TEST_CASE("A device is played through the speakers it has, as far as the player's mode allows")
+{
+    CHECK(LayoutFor(SpeakerMode::Surround, 8) == SpeakerLayout::Surround71);
+    CHECK(LayoutFor(SpeakerMode::Surround, 6) == SpeakerLayout::Surround51);
+    CHECK(LayoutFor(SpeakerMode::Surround, 2) == SpeakerLayout::Stereo);
+    // Neither a 4-channel device nor one that does not say has a layout of its own.
+    CHECK(LayoutFor(SpeakerMode::Surround, 4) == SpeakerLayout::Stereo);
+    CHECK(LayoutFor(SpeakerMode::Surround, 0) == SpeakerLayout::Stereo);
+    CHECK(LayoutFor(SpeakerMode::Stereo, 8) == SpeakerLayout::Stereo);
+    CHECK(LayoutFor(SpeakerMode::Mono, 8) == SpeakerLayout::Mono);
+
+    CHECK(ChannelsOf(SpeakerLayout::Mono) == 2);
+    CHECK(ChannelsOf(SpeakerLayout::Stereo) == 2);
+    CHECK(ChannelsOf(SpeakerLayout::Surround51) == 6);
+    CHECK(ChannelsOf(SpeakerLayout::Surround71) == 8);
+}
+
+TEST_CASE("Changing the speaker mode plays on, on the same device and renderer")
+{
+    const AudioContext context = NullContext();
+    const std::expected<std::vector<DeviceInfo>, AudioError> outputs = context.ListDevices(DeviceKind::Output);
+    REQUIRE(outputs.has_value());
+    const DeviceId chosen = outputs->front().id;
+
+    const PcmClip clip = MakeRampClip();
+    CountingRenderer renderer(clip);
+    AudioDevice device = OpenOn(context, chosen);
+    CHECK(device.Layout() == SpeakerLayout::Stereo);
+    REQUIRE(device.Start(renderer).has_value());
+    REQUIRE(WaitForFrames(renderer, 1));
+
+    device.SetSpeakerMode(SpeakerMode::Mono);
+    CHECK(device.State() == DeviceState::Running);
+    CHECK(device.ChosenDevice() == chosen);
+    CHECK(device.Layout() == SpeakerLayout::Mono);
+    CHECK(WaitForFrames(renderer, renderer.FramesRendered() + 1));
+    CHECK(renderer.Layout() == SpeakerLayout::Mono);
+    device.Stop();
+    CHECK(renderer.PartialFrameSpans() == 0);
+}
+
+TEST_CASE("Changing the speaker mode of a stopped device leaves it stopped")
+{
+    const AudioContext context = NullContext();
+    AudioDevice device         = OpenOn(context, std::nullopt);
+    device.SetSpeakerMode(SpeakerMode::Mono);
+    CHECK(device.State() == DeviceState::Stopped);
+    CHECK(device.Mode() == SpeakerMode::Mono);
+
+    const PcmClip clip = MakeRampClip();
+    CountingRenderer renderer(clip);
+    REQUIRE(device.Start(renderer).has_value());
+    CHECK(WaitForFrames(renderer, 1));
+}
+
 namespace
 {
 
@@ -228,6 +287,39 @@ std::string Described(const DeviceInfo &device)
 {
     return device.isDefault ? device.name + " (default)" : device.name;
 }
+
+/// @brief Plays a clip from each speaker in turn, then silence.
+class SpeakerSweep final : public AudioRenderer
+{
+  public:
+    explicit SpeakerSweep(PcmClip clip) : _clip(std::move(clip)) {}
+
+    void Render(std::span<float> interleaved, SpeakerLayout layout) noexcept override
+    {
+        const std::size_t channels = ChannelsOf(layout);
+        std::uint64_t frame = _frame.load(std::memory_order_relaxed);
+        for (std::size_t start = 0; start < interleaved.size(); start += channels, ++frame)
+        {
+            const std::uint64_t speaker = frame / _clip.Frames();
+            for (std::size_t channel = 0; channel < channels; ++channel)
+            {
+                const std::size_t sample = static_cast<std::size_t>(frame % _clip.Frames()) * kChannelCount;
+                interleaved[start + channel] = channel == speaker ? _clip.samples[sample] : 0.0f;
+            }
+        }
+        _frame.store(frame, std::memory_order_relaxed);
+    }
+
+    /// @brief The channel playing now; past the layout's last once it has finished.
+    [[nodiscard]] std::uint32_t Speaker() const noexcept
+    {
+        return static_cast<std::uint32_t>(_frame.load(std::memory_order_relaxed) / _clip.Frames());
+    }
+
+  private:
+    PcmClip _clip;
+    std::atomic<std::uint64_t> _frame{0};
+};
 
 void PlayToEnd(AudioDevice &device, CountingRenderer &renderer, std::uint64_t frames)
 {
@@ -265,6 +357,29 @@ TEST_CASE("Manual: a decoded WAV beeps once on every output device" * doctest::s
         AudioDevice device = OpenOn(*context, output.id);
         PlayToEnd(device, renderer, beep.Frames());
     }
+}
+
+TEST_CASE("Manual: each speaker of the default device beeps in turn, and no other with it" * doctest::skip())
+{
+    std::expected<AudioContext, AudioError> context = AudioContext::Create(AudioBackend::Default);
+    REQUIRE(context.has_value());
+    AudioDevice device = OpenOn(*context, std::nullopt);
+    MESSAGE("Playing in " << ToString(device.Layout()) << " on " << device.CurrentDeviceName());
+
+    SpeakerSweep sweep(DecodedBeep(kBeepFrames));
+    REQUIRE(device.Start(sweep).has_value());
+    constexpr std::array<const char *, kMaxSpeakers> kNames{"front left", "front right", "centre",    "subwoofer",
+                                                            "back left",  "back right",  "side left", "side right"};
+    for (std::uint32_t speaker = 0; speaker < ChannelsOf(device.Layout()); ++speaker)
+    {
+        MESSAGE("Beeping from: " << kNames[speaker]);
+        while (sweep.Speaker() == speaker && device.State() == DeviceState::Running)
+        {
+            device.Update();
+            std::this_thread::sleep_for(kPollInterval);
+        }
+    }
+    device.Stop();
 }
 
 TEST_CASE("Manual: unplug the device mid-beep and the beep carries on elsewhere" * doctest::skip())

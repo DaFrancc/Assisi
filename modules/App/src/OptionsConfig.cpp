@@ -123,6 +123,34 @@ static const char *ShadowFormatToString(Render::ShadowMapFormat format)
     return format == Render::ShadowMapFormat::D16 ? "d16" : "d32";
 }
 
+static Audio::SpeakerMode SpeakerModeFromString(const std::string &str)
+{
+    if (str == "mono")
+    {
+        return Audio::SpeakerMode::Mono;
+    }
+    if (str == "stereo")
+    {
+        return Audio::SpeakerMode::Stereo;
+    }
+    return Audio::SpeakerMode::Surround;
+}
+
+static const char *SpeakerModeToString(Audio::SpeakerMode mode)
+{
+    switch (mode)
+    {
+    case Audio::SpeakerMode::Mono:
+        return "mono";
+    case Audio::SpeakerMode::Stereo:
+        return "stereo";
+    case Audio::SpeakerMode::Surround:
+    case Audio::SpeakerMode::Count_:
+        break;
+    }
+    return "surround";
+}
+
 /// @brief The player's frame snapping, or nullopt for "game" and anything else
 /// the file might hold, which defers to the game's choice.
 static std::optional<FrameSnap> FrameSnapFromString(const std::string &str)
@@ -343,6 +371,11 @@ OptionsConfig OptionsConfig::FromJsonText(std::string_view text)
         if (json.contains("controls") && json.at("controls").contains("multiTapSeconds"))
         {
             cfg.multiTapSeconds = json.at("controls").at("multiTapSeconds").get<double>();
+        }
+
+        if (json.contains("audio"))
+        {
+            ReadMapped(json.at("audio"), "speakers", cfg.speakers, SpeakerModeFromString);
         }
 
         // Present means chosen: a bus the file does not name plays at the game's volume.
@@ -571,6 +604,8 @@ nlohmann::json FullJson(const OptionsConfig &options)
     {
         json["water"]["enabled"] = *options.waterEnabled;
     }
+
+    json["audio"]["speakers"] = SpeakerModeToString(options.speakers);
 
     // Only a volume the player set: every other bus follows the game's own
     // volume for it.

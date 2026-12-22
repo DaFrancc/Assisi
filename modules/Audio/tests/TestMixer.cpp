@@ -4,6 +4,7 @@
 #include <Assisi/Audio/BusLayout.hpp>
 #include <Assisi/Audio/Clip.hpp>
 #include <Assisi/Audio/Mixer.hpp>
+#include <Assisi/Audio/Speakers.hpp>
 
 #include <doctest/doctest.h>
 
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <vector>
 
@@ -45,18 +47,46 @@ std::shared_ptr<const PcmClip> StereoClip(float left, float right, std::uint64_t
     return clip;
 }
 
-/// @brief A sound claimed at @p position and played: its first frame's two ears.
-std::vector<float> FirstFrameFrom(const glm::vec3 &position, const std::shared_ptr<const PcmClip> &clip)
+/// @brief A sound claimed at @p position and played through @p layout: its first
+/// frame, one sample a speaker.
+std::vector<float> FirstFrameFrom(const glm::vec3 &position, const std::shared_ptr<const PcmClip> &clip,
+                                  SpeakerLayout layout = SpeakerLayout::Stereo)
 {
     std::expected<std::unique_ptr<Mixer>, AudioError> mixer = Mixer::Create(BusLayout::Defaults());
     REQUIRE(mixer.has_value());
+    std::vector<float> out(ChannelsOf(layout));
+    // A device renders from when the game starts, so the mixer knows its layout
+    // before any sound is placed.
+    (*mixer)->Render(out, layout);
     const std::expected<SoundHandle, AudioError> sound = (*mixer)->Claim(clip, ToBusId(DefaultBus::Sfx));
     REQUIRE(sound.has_value());
     (*mixer)->SetPlacement(*sound, SoundPlacement{.position = position});
     (*mixer)->Play(*sound);
-    std::vector<float> out(kChannelCount);
-    (*mixer)->Render(out);
+    (*mixer)->Render(out, layout);
     return out;
+}
+
+float At(const std::vector<float> &frame, Speaker speaker)
+{
+    return frame[static_cast<std::size_t>(speaker)];
+}
+
+/// @brief Five metres away, @p degrees clockwise from straight ahead.
+glm::vec3 Around(float degrees)
+{
+    constexpr float kDistance = 5.0f;
+    const float angle = glm::radians(degrees);
+    return {std::sin(angle) * kDistance, 0.0f, -std::cos(angle) * kDistance};
+}
+
+float PowerOf(const std::vector<float> &frame)
+{
+    float power = 0.0f;
+    for (const float sample : frame)
+    {
+        power += sample * sample;
+    }
+    return power;
 }
 
 std::unique_ptr<Mixer> MakeMixer(const BusLayout &layout)
@@ -70,7 +100,7 @@ std::unique_ptr<Mixer> MakeMixer(const BusLayout &layout)
 std::vector<float> Render(Mixer &mixer, std::uint64_t frames)
 {
     std::vector<float> out(static_cast<std::size_t>(frames) * kChannelCount, -1.0f);
-    mixer.Render(out);
+    mixer.Render(out, SpeakerLayout::Stereo);
     return out;
 }
 
@@ -469,4 +499,163 @@ TEST_CASE("A playing sound that moves ramps between the ears instead of jumping"
     }
     CHECK(std::fabs(ramp[ramp.size() - 2]) <= kLevelTolerance);
     CHECK(ramp.back() == doctest::Approx(1.0f));
+}
+
+TEST_CASE("In surround a sound in a speaker's direction is heard from that speaker alone")
+{
+    struct Standing
+    {
+        float degrees;
+        Speaker speaker;
+    };
+    const std::vector<Standing> five{{0.0f, Speaker::Centre},
+                                     {30.0f, Speaker::FrontRight},
+                                     {110.0f, Speaker::BackRight},
+                                     {-110.0f, Speaker::BackLeft},
+                                     {-30.0f, Speaker::FrontLeft}};
+    const std::vector<Standing> seven{
+        {0.0f, Speaker::Centre},     {30.0f, Speaker::FrontRight},  {90.0f, Speaker::SideRight},
+        {150.0f, Speaker::BackRight}, {-150.0f, Speaker::BackLeft}, {-90.0f, Speaker::SideLeft},
+        {-30.0f, Speaker::FrontLeft}};
+    const std::shared_ptr<const PcmClip> clip = ConstantClip(1.0f, kLongClipFrames);
+
+    for (const SpeakerLayout layout : {SpeakerLayout::Surround51, SpeakerLayout::Surround71})
+    {
+        for (const Standing &standing : layout == SpeakerLayout::Surround51 ? five : seven)
+        {
+            INFO(ToString(layout) << " at " << standing.degrees);
+            const std::vector<float> frame = FirstFrameFrom(Around(standing.degrees), clip, layout);
+            // Power, since a trace of it is a far larger level.
+            CHECK(At(frame, standing.speaker) == doctest::Approx(1.0f));
+            CHECK(PowerOf(frame) == doctest::Approx(1.0f));
+        }
+    }
+}
+
+TEST_CASE("In surround a sound circling the listener keeps its loudness and never jumps between speakers")
+{
+    const std::shared_ptr<const PcmClip> clip = ConstantClip(1.0f, kLongClipFrames);
+    for (const SpeakerLayout layout : {SpeakerLayout::Surround51, SpeakerLayout::Surround71})
+    {
+        std::vector<float> last = FirstFrameFrom(Around(-1.0f), clip, layout);
+        for (std::int32_t degrees = 0; degrees <= 360; ++degrees)
+        {
+            INFO(ToString(layout) << " at " << degrees);
+            const std::vector<float> frame = FirstFrameFrom(Around(static_cast<float>(degrees)), clip, layout);
+            CHECK(PowerOf(frame) == doctest::Approx(1.0f));
+            CHECK(At(frame, Speaker::Subwoofer) == 0.0f);
+            for (std::size_t speaker = 0; speaker < frame.size(); ++speaker)
+            {
+                // A quarter turn of the cosine over the closest pair, 30 degrees apart.
+                constexpr float kLargestStep = 0.5f * std::numbers::pi_v<float> / 30.0f;
+                CHECK(std::fabs(frame[speaker] - last[speaker]) <= kLargestStep + kLevelTolerance);
+            }
+            last = frame;
+        }
+    }
+}
+
+TEST_CASE("In surround a sound overhead or at the listener comes from every speaker but the subwoofer")
+{
+    const std::shared_ptr<const PcmClip> clip = ConstantClip(1.0f, kLongClipFrames);
+    for (const glm::vec3 &position : {glm::vec3{0.0f, 5.0f, 0.0f}, glm::vec3{0.0f}})
+    {
+        const std::vector<float> frame = FirstFrameFrom(position, clip, SpeakerLayout::Surround51);
+        for (const Speaker speaker : {Speaker::FrontLeft, Speaker::FrontRight, Speaker::Centre, Speaker::BackLeft,
+                                      Speaker::BackRight})
+        {
+            CHECK(At(frame, speaker) == doctest::Approx(std::sqrt(1.0f / 5.0f)));
+        }
+        CHECK(At(frame, Speaker::Subwoofer) == 0.0f);
+    }
+}
+
+TEST_CASE("In surround a sound that is not placed plays as written from the front pair")
+{
+    constexpr float kLeft = 0.3f;
+    constexpr float kRight = 0.7f;
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    REQUIRE(mixer->Attach(StereoClip(kLeft, kRight, kLongClipFrames), ToBusId(DefaultBus::Music)).has_value());
+    std::vector<float> frame(ChannelsOf(SpeakerLayout::Surround71));
+    mixer->Render(frame, SpeakerLayout::Surround71);
+    CHECK(frame == std::vector<float>{kLeft, kRight, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+}
+
+TEST_CASE("In mono both ears hear the same, and a sound is as loud whichever way it lies")
+{
+    constexpr float kLeft = 0.2f;
+    constexpr float kRight = 0.6f;
+    const std::shared_ptr<const PcmClip> clip = StereoClip(kLeft, kRight, kLongClipFrames);
+
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    REQUIRE(mixer->Attach(clip, ToBusId(DefaultBus::Music)).has_value());
+    std::vector<float> music(ChannelsOf(SpeakerLayout::Mono));
+    mixer->Render(music, SpeakerLayout::Mono);
+    CHECK(music[0] == doctest::Approx(0.5f * (kLeft + kRight)));
+    CHECK(music[1] == music[0]);
+
+    const std::vector<float> ahead = FirstFrameFrom(Around(0.0f), clip, SpeakerLayout::Mono);
+    CHECK(ahead[0] > 0.0f);
+    for (const float degrees : {90.0f, 180.0f, 270.0f})
+    {
+        const std::vector<float> turned = FirstFrameFrom(Around(degrees), clip, SpeakerLayout::Mono);
+        CHECK(turned[0] == doctest::Approx(ahead[0]));
+        CHECK(turned[1] == turned[0]);
+    }
+}
+
+TEST_CASE("A sound still playing when the speakers change is placed on the new ones")
+{
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    std::vector<float> surround(static_cast<std::size_t>(kVolumeRampFrames) * 2 * ChannelsOf(SpeakerLayout::Surround51));
+    mixer->Render(surround, SpeakerLayout::Surround51);
+    const std::expected<SoundHandle, AudioError> sound =
+        mixer->Claim(ConstantClip(1.0f, kLongClipFrames), ToBusId(DefaultBus::Sfx));
+    REQUIRE(sound.has_value());
+    const SoundPlacement behindRight{.position = Around(110.0f)};
+    mixer->SetPlacement(*sound, behindRight);
+    mixer->Play(*sound);
+
+    // To headphones, where nothing plays the surrounds any more, and back.
+    (void)Render(*mixer, 1);
+    mixer->SetPlacement(*sound, behindRight);
+    Settle(*mixer);
+    const std::vector<float> ears = Render(*mixer, 1);
+    CHECK(ears[1] > 0.9f);
+    CHECK(PowerOf(ears) == doctest::Approx(1.0f));
+
+    mixer->Render(surround, SpeakerLayout::Surround51);
+    mixer->SetPlacement(*sound, behindRight);
+    mixer->Render(surround, SpeakerLayout::Surround51);
+    const std::vector<float> last(surround.end() - ChannelsOf(SpeakerLayout::Surround51), surround.end());
+    CHECK(At(last, Speaker::BackRight) == doctest::Approx(1.0f));
+    CHECK(PowerOf(last) == doctest::Approx(1.0f));
+}
+
+TEST_CASE("A long buffer plays a clip straight through, in every layout")
+{
+    // Longer than any piece the mixer works in, and no multiple of one.
+    constexpr std::uint64_t kFrames = 3001;
+    std::shared_ptr<PcmClip> clip = std::make_shared<PcmClip>();
+    for (std::uint64_t frame = 0; frame < kFrames; ++frame)
+    {
+        const float level = static_cast<float>(frame + 1) / static_cast<float>(kFrames);
+        clip->samples.insert(clip->samples.end(), {level, level});
+    }
+    for (const SpeakerLayout layout : {SpeakerLayout::Mono, SpeakerLayout::Stereo, SpeakerLayout::Surround51,
+                                       SpeakerLayout::Surround71})
+    {
+        std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+        REQUIRE(mixer->Attach(clip, ToBusId(DefaultBus::Sfx)).has_value());
+        const std::size_t channels = ChannelsOf(layout);
+        std::vector<float> out(static_cast<std::size_t>(kFrames) * channels, -1.0f);
+        mixer->Render(out, layout);
+        std::size_t wrong = 0;
+        for (std::size_t frame = 0; frame < kFrames; ++frame)
+        {
+            wrong += out[frame * channels] == clip->samples[frame * kChannelCount] ? 0u : 1u;
+            wrong += out[frame * channels + 1] == clip->samples[frame * kChannelCount + 1] ? 0u : 1u;
+        }
+        CHECK(wrong == 0);
+    }
 }

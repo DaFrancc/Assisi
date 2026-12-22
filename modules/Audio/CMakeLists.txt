@@ -15,6 +15,7 @@ target_sources(Assisi-Audio
     "include/Assisi/Audio/Mixer.hpp"
     "include/Assisi/Audio/SoundAsset.hpp"
     "include/Assisi/Audio/SoundOutput.hpp"
+    "include/Assisi/Audio/Speakers.hpp"
   PRIVATE
     "src/AudioContext.cpp"
     "src/AudioContextImpl.hpp"

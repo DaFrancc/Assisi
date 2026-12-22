@@ -309,7 +309,7 @@ const glm::quat kFacingEast = glm::angleAxis(glm::radians(-90.f), glm::vec3{0.f,
 glm::vec2 EarLevels(Audio::Mixer &mixer, std::size_t frames)
 {
     std::vector<float> out(frames * Audio::kChannelCount);
-    mixer.Render(out);
+    mixer.Render(out, Audio::SpeakerLayout::Stereo);
     glm::vec2 sum{0.f};
     for (std::size_t frame = 0; frame < frames; ++frame)
     {

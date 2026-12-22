@@ -24,9 +24,11 @@ class CountingRenderer final : public AudioRenderer
 public:
     explicit CountingRenderer(const PcmClip &clip) : _clip(clip) {}
 
-    void Render(std::span<float> interleaved) noexcept override
+    void Render(std::span<float> interleaved, SpeakerLayout layout) noexcept override
     {
-        if (interleaved.size() % kChannelCount != 0)
+        // The clip is stereo, and so is every device these tests open but in mono,
+        // which has as many channels.
+        if (interleaved.size() % kChannelCount != 0 || ChannelsOf(layout) != kChannelCount)
         {
             _partialFrameSpans.fetch_add(1, std::memory_order_relaxed);
         }
@@ -40,6 +42,7 @@ public:
 
         _cursor.store(cursor + FrameCount(copied), std::memory_order_relaxed);
         _renderThread = std::this_thread::get_id();
+        _layout.store(layout, std::memory_order_relaxed);
         _framesRendered.fetch_add(FrameCount(interleaved.size()), std::memory_order_release);
     }
 
@@ -57,6 +60,9 @@ public:
         return _partialFrameSpans.load(std::memory_order_relaxed);
     }
 
+    /// @brief The layout last rendered for.
+    [[nodiscard]] SpeakerLayout Layout() const noexcept { return _layout.load(std::memory_order_relaxed); }
+
     [[nodiscard]] std::thread::id RenderThread() const noexcept { return _renderThread; }
 
 private:
@@ -66,6 +72,7 @@ private:
     /// Read only after the device has stopped, which orders it after every write.
     std::thread::id _renderThread;
     std::atomic<std::uint32_t> _partialFrameSpans{0};
+    std::atomic<SpeakerLayout> _layout{SpeakerLayout::Count_};
 };
 
 /// @brief Long enough that a loaded machine running the null backend in real

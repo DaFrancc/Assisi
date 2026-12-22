@@ -4,6 +4,8 @@
 /// @file AudioRenderer.hpp
 /// @brief What a running AudioDevice pulls its samples from.
 
+#include <Assisi/Audio/Speakers.hpp>
+
 #include <span>
 
 namespace Assisi::Audio
@@ -24,8 +26,9 @@ public:
     virtual ~AudioRenderer() = default;
 
     /// @brief Fill all of @p interleaved, whose length is a whole number of
-    /// frames of kChannelCount samples each. Write zeros for silence.
-    virtual void Render(std::span<float> interleaved) noexcept = 0;
+    /// frames of ChannelsOf(@p layout) samples each. Write zeros for silence. The
+    /// layout can differ from one call to the next, as when the device changes.
+    virtual void Render(std::span<float> interleaved, SpeakerLayout layout) noexcept = 0;
 };
 
 } // namespace Assisi::Audio

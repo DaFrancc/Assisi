@@ -12,6 +12,7 @@
 
 namespace Assisi::Audio
 {
+class AudioDevice;
 class Mixer;
 } // namespace Assisi::Audio
 
@@ -29,7 +30,8 @@ class PlayerSettings
 {
 public:
     /// @param mixer Null when the process has no audio; ApplyAudio then does nothing.
-    PlayerSettings(OptionsConfig &options, Audio::Mixer *mixer) noexcept;
+    /// @param device What the mixer plays on. Null leaves the speaker mode unapplied.
+    PlayerSettings(OptionsConfig &options, Audio::Mixer *mixer, Audio::AudioDevice *device) noexcept;
 
     [[nodiscard]] OptionsConfig &Options() noexcept { return _options; }
 
@@ -41,8 +43,9 @@ public:
     /// one, the game's otherwise. Empty for a bus the game does not have.
     [[nodiscard]] std::optional<float> BusVolume(std::string_view bus) const;
 
-    /// @brief Sets every bus the options name to the player's volume. A name the
-    /// game has no bus for is skipped, and kept in the options.
+    /// @brief Plays through the speakers the options say, and sets every bus they
+    /// name to the player's volume. A name the game has no bus for is skipped, and
+    /// kept in the options.
     void ApplyAudio();
 
     /// @brief Writes the options to options.json.
@@ -51,6 +54,7 @@ public:
 private:
     OptionsConfig &_options;
     Audio::Mixer *_mixer;
+    Audio::AudioDevice *_device;
 };
 
 } // namespace Assisi::App

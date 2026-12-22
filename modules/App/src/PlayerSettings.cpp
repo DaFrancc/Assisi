@@ -1,6 +1,7 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
 #include <Assisi/App/PlayerSettings.hpp>
 
+#include <Assisi/Audio/AudioDevice.hpp>
 #include <Assisi/Audio/BusLayout.hpp>
 #include <Assisi/Audio/Mixer.hpp>
 #include <Assisi/Core/Logger.hpp>
@@ -16,8 +17,8 @@
 namespace Assisi::App
 {
 
-PlayerSettings::PlayerSettings(OptionsConfig &options, Audio::Mixer *mixer) noexcept
-    : _options(options), _mixer(mixer)
+PlayerSettings::PlayerSettings(OptionsConfig &options, Audio::Mixer *mixer, Audio::AudioDevice *device) noexcept
+    : _options(options), _mixer(mixer), _device(device)
 {
 }
 
@@ -58,6 +59,10 @@ std::optional<float> PlayerSettings::BusVolume(std::string_view bus) const
 
 void PlayerSettings::ApplyAudio()
 {
+    if (_device != nullptr)
+    {
+        _device->SetSpeakerMode(_options.speakers);
+    }
     if (_mixer == nullptr)
     {
         return;
