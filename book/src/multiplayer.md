@@ -299,6 +299,10 @@ else's. The host hands out the characters:
   no character. With several starts, players are spread over them in the order
   they joined. A level with no start gives late joiners nothing, and the log
   says so.
+- **With no player placed in the level**, the host gets a new character at a
+  `PlayerStart` too. So do you when you play alone, if the level lists the
+  `SpawnPlayer` system. In a session the host makes the characters whether or
+  not the level lists it.
 - **A player who leaves takes their character with them**, camera and all.
 
 `levels/NetPile.alvl` has three starts. To try it, open it, pick **Host + 2

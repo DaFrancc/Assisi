@@ -30,6 +30,21 @@ struct SystemContext;
 /// better to put it.
 inline constexpr float kLookDegreesPerPixel = 0.1f;
 
+/// @brief Makes the player of a game played alone at a PlayerStart, when the
+/// level holds no Player.
+///
+/// By the rules a host's own player gets one: the level's own Player first, and a
+/// new one when it is destroyed, so a level plays the same alone and hosted. A
+/// level with a PlayerStart names this; the player's blueprint cannot, being what
+/// it makes. A start that makes no Player is tried once each time the world
+/// begins.
+///
+/// Does nothing in a session, or while joining one: the host makes every player.
+/// `FixedUpdate` rather than `Begin`, since a program that hosts or joins does so
+/// only after its world has begun.
+ASYSTEM(FixedUpdate, name = "SpawnPlayer", before = "LocalPlayer", activeWorldOnly)
+void SpawnPlayerSystem(SystemContext &ctx);
+
 /// @brief Marks this machine's player: with no network session every Player,
 /// and in one the Player this machine controls. Gives each a PlayerInput, and
 /// takes both away from a character that stops being this machine's, so its

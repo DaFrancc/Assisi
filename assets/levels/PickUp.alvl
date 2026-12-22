@@ -183,6 +183,7 @@
     }
   ],
   "systems": [
+    "SpawnPlayer",
     "PickUpHoldables",
     "AskToDrop",
     "DropHoldables",

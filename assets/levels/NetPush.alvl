@@ -780,6 +780,8 @@
       "name": "HeavyCrate"
     }
   ],
-  "systems": [],
+  "systems": [
+    "SpawnPlayer"
+  ],
   "version": 2
 }

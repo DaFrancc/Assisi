@@ -10,6 +10,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -95,6 +96,30 @@ TEST_CASE("No shipped level or blueprint names a retired component or system")
         CHECK(RetiredNames(entry.path()).empty());
     }
     CHECK(files > 0);
+}
+
+TEST_CASE("Every shipped level with a player start names the system that makes a player there")
+{
+    const std::filesystem::path root{ASSISI_SOURCE_ASSET_ROOT};
+    int32_t withStart = 0;
+    for (const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator(root / "levels"))
+    {
+        if (entry.path().extension() != ".alvl")
+        {
+            continue;
+        }
+        std::ifstream stream(entry.path());
+        const nlohmann::json document = nlohmann::json::parse(stream);
+        if (document.dump().find("\"PlayerStart\":") == std::string::npos)
+        {
+            continue;
+        }
+        CAPTURE(entry.path().string());
+        ++withStart;
+        const nlohmann::json systems = document.value("systems", nlohmann::json::array());
+        CHECK(std::find(systems.begin(), systems.end(), "SpawnPlayer") != systems.end());
+    }
+    CHECK(withStart > 0);
 }
 
 TEST_CASE("Every shipped level loads, builds its bodies and simulates")

@@ -47,8 +47,22 @@ ECS::Entity UnclaimedPlayer(ECS::Scene &scene)
     return ECS::NullEntity;
 }
 
-/// Makes a character at the start @p client is given, and returns its Player,
-/// or NullEntity when the world has no start or the blueprint makes none.
+/// Writes the command a remote player sent into its character's controls.
+void ApplyCommand(PlayerInput &controls, const NetSync::InputCommand &command)
+{
+    const PlayerButtons buttons{command.actionBits};
+    controls.move = {command.moveX, command.moveY};
+    // A press is a button down now that was not down last step. A press shorter
+    // than a step still arrives: the client sends a button held or pressed since
+    // its last command as down.
+    controls.pressed |= buttons & ~controls.held;
+    controls.held = buttons;
+    controls.lookYaw += command.lookYaw;
+    controls.lookPitch += command.lookPitch;
+}
+
+} // namespace
+
 ECS::Entity SpawnAtStart(World &world, NetSync::ClientId client)
 {
     std::vector<ECS::Entity> starts;
@@ -79,24 +93,10 @@ ECS::Entity SpawnAtStart(World &world, NetSync::ClientId client)
             return member;
         }
     }
+    // Nobody can play it, and left in the world it would be a stray.
+    (void)DestroyInstance(world, *spawned);
     return ECS::NullEntity;
 }
-
-/// Writes the command a remote player sent into its character's controls.
-void ApplyCommand(PlayerInput &controls, const NetSync::InputCommand &command)
-{
-    const PlayerButtons buttons{command.actionBits};
-    controls.move = {command.moveX, command.moveY};
-    // A press is a button down now that was not down last step. A press shorter
-    // than a step still arrives: the client sends a button held or pressed since
-    // its last command as down.
-    controls.pressed |= buttons & ~controls.held;
-    controls.held = buttons;
-    controls.lookYaw += command.lookYaw;
-    controls.lookPitch += command.lookPitch;
-}
-
-} // namespace
 
 void PublishPlayerActions() { NetSync::SetInputActionNames(PlayerActionNames()); }
 

@@ -14,6 +14,8 @@
 #include "PlayerSessionTesting.hpp"
 
 #include <Assisi/App/PlayerComponents.hpp>
+#include <Assisi/App/PlayerSystems.hpp>
+#include <Assisi/App/SystemRegistry.hpp>
 #include <Assisi/ECS/BlueprintMember.hpp>
 #include <Assisi/ECS/Transform.hpp>
 #include <Assisi/NetSync/NetComponents.hpp>
@@ -183,6 +185,32 @@ TEST_CASE("Each player of a session plays its own character, and takes it with t
     CHECK(Count<Runtime::Camera>(host.world.scene) == 2);
     CHECK(Count<App::Player>(second.world.scene) == 2);
     CHECK(Count<Runtime::Camera>(second.world.scene) == 2);
+}
+
+TEST_CASE("A player made before its game was hosted reaches a client as a whole blueprint")
+{
+    const std::filesystem::path root = FreshRoot("assisi_players_players");
+    WritePlayerBlueprint(root);
+
+    Session session;
+    Machine &host = session.Add();
+    Machine &client = session.Add();
+    const ECS::Entity start = host.world.scene.Create();
+    (void)host.world.scene.Add<ECS::Transform>(start);
+    App::PlayerStart startAt;
+    startAt.blueprint = Core::AssetPath{std::string_view{"player.abp"}};
+    (void)host.world.scene.Add<App::PlayerStart>(start, startAt);
+    App::SystemContext alone{host.world, kStep, 0, nullptr, nullptr, host.universal, true, nullptr};
+    App::SpawnPlayerSystem(alone);
+    REQUIRE(Count<App::Player>(host.world.scene) == 1);
+
+    // Adds a start for each player, so the client's is made apart.
+    JoinOnFloor(session, host, client);
+
+    CHECK(Count<App::Player>(host.world.scene) == 2);
+    CHECK(client.world.instances.Size() == 2);
+    CHECK(Count<App::Player>(client.world.scene) == 2);
+    CHECK(Count<Runtime::Camera>(client.world.scene) == 2);
 }
 
 TEST_CASE("Every player reaches a client as a whole blueprint, the host's own included")

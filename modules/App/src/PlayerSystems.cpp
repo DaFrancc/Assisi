@@ -3,6 +3,7 @@
 #include <Assisi/App/PlayerSystems.hpp>
 
 #include <Assisi/App/PlayerComponents.hpp>
+#include <Assisi/App/PlayerSession.hpp>
 #include <Assisi/App/SystemRegistry.hpp>
 #include <Assisi/App/World.hpp>
 #include <Assisi/Core/Logger.hpp>
@@ -39,6 +40,13 @@ struct LocalPlayerCursor
 {
     uint64_t tick = 0;
 };
+
+/// Whether @p T is on anything in @p scene.
+template <typename T> bool HasAny(ECS::Scene &scene)
+{
+    ECS::QueryViewOf<T> found = scene.Query<T>();
+    return found.begin() != found.end();
+}
 
 /// Whether @p entity is this machine's player, by the world's LocalClient.
 bool IsLocalPlayer(const ECS::Scene &scene, ECS::Entity entity, const LocalClient &local)
@@ -106,6 +114,30 @@ PlayerActionRegistration::PlayerActionRegistration(std::span<const PlayerActionN
     for (const PlayerActionName &entry : names)
     {
         Core::Reflect::RegisterEnumLabel(kPlayerActionEnumType, static_cast<std::int64_t>(entry.action), entry.name);
+    }
+}
+
+void SpawnPlayerSystem(SystemContext &ctx)
+{
+    World &world = ctx.world;
+    // Any Player, claimed or not: the one a host played keeps its claim after
+    // the session ends, and is still this machine's.
+    if (ctx.net.Role() != NetRole::Offline || HasAny<Player>(world.scene) || !HasAny<PlayerStart>(world.scene))
+    {
+        return;
+    }
+    SpawnPlayerState &state = world.resources.Get<SpawnPlayerState>();
+    if (state.failed)
+    {
+        return;
+    }
+    // The start a host's own player is given, so a level begins in the same
+    // place played alone or hosted.
+    if (SpawnAtStart(world, NetSync::HostClientId) == ECS::NullEntity)
+    {
+        state.failed = true;
+        Core::Log::Warn("SpawnPlayer: no character to play '{}' with: its PlayerStart's blueprint makes no Player.",
+                        world.levelPath);
     }
 }
 

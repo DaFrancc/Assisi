@@ -2,6 +2,7 @@
 #include <Assisi/App/World.hpp>
 
 #include <Assisi/App/LevelRuntime.hpp>
+#include <Assisi/App/PlayerComponents.hpp>
 #include <Assisi/App/SystemCatalog.hpp>
 #include <Assisi/Core/EventCatalog.hpp>
 #include <Assisi/Core/Logger.hpp>
@@ -941,6 +942,7 @@ void BeginWorld(SystemContext ctx, SimulateFrom policy)
     }
 
     world.start = StartProgress::Begun;
+    world.resources.Get<SpawnPlayerState>() = SpawnPlayerState{};
     world.systems.RunOnce(SystemPhase::Begin, ctx);
 
     // Under Loaded the clock stays stopped until SettleWorld releases it. The
