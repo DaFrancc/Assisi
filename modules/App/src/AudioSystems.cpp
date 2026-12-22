@@ -2,6 +2,7 @@
 #include <Assisi/App/AudioSystems.hpp>
 
 #include <Assisi/App/SceneCamera.hpp>
+#include <Assisi/App/SimulatedSounds.hpp>
 #include <Assisi/App/SystemRegistry.hpp>
 #include <Assisi/App/World.hpp>
 #include <Assisi/Audio/AudioError.hpp>
@@ -41,10 +42,29 @@ std::uint32_t Capacity(const Runtime::AudioEmitter &emitter)
     return std::max(emitter.maxConcurrentSounds, kMinConcurrentSounds);
 }
 
-bool IsPaused(const Runtime::AudioEmitter &emitter)
+/// Whether an emitter's sounds are heard from where its entity is.
+bool IsPlaced(Runtime::EmitterSpace space)
 {
-    return emitter.state.Has(Runtime::EmitterState::PausedByRequest) ||
-           emitter.state.Has(Runtime::EmitterState::PausedByWorld);
+    switch (space)
+    {
+    case Runtime::EmitterSpace::InWorld:
+    case Runtime::EmitterSpace::Simulated:
+        return true;
+    case Runtime::EmitterSpace::InEar:
+    case Runtime::EmitterSpace::Count_:
+        break;
+    }
+    return false;
+}
+
+bool HasDoppler(const Runtime::AudioEmitter &emitter)
+{
+    return emitter.space == Runtime::EmitterSpace::Simulated || emitter.options.Has(Runtime::EmitterOption::Doppler);
+}
+
+Runtime::Falloff FalloffOf(const Runtime::AudioEmitter &emitter)
+{
+    return emitter.space == Runtime::EmitterSpace::Simulated ? Runtime::Falloff::Natural : emitter.falloff;
 }
 
 /// Logs why @p emitter cannot play, the first time only.
@@ -179,28 +199,29 @@ glm::vec3 VelocitySince(const std::optional<glm::dvec3> &last, const glm::dvec3 
 }
 
 /// Works out where every emitter's sounds are heard from this frame.
-void PlaceEmitters(const SystemContext &ctx)
+/// @return where the listener is, or nothing when there is none or no emitter needs one.
+std::optional<glm::dvec3> PlaceEmitters(const SystemContext &ctx)
 {
     ECS::Scene &scene = ctx.world.scene;
     ListenerMemory &memory = ctx.world.resources.Get<ListenerMemory>();
 
-    bool anyInWorld = false;
+    bool anyPlaced = false;
     for (auto [entity, emitter] : scene.Query<Mut<Runtime::AudioEmitter>>())
     {
         emitter.placement.reset();
-        if (emitter.space == Runtime::EmitterSpace::InWorld && scene.Has<ECS::WorldMatrix>(entity))
+        if (IsPlaced(emitter.space) && scene.Has<ECS::WorldMatrix>(entity))
         {
-            anyInWorld = true;
+            anyPlaced = true;
         }
         else
         {
             emitter.lastPosition.reset();
         }
     }
-    if (!anyInWorld)
+    if (!anyPlaced)
     {
         memory.position.reset();
-        return;
+        return std::nullopt;
     }
 
     // What the Ui systems made or moved has not been placed since; an emitter
@@ -231,7 +252,7 @@ void PlaceEmitters(const SystemContext &ctx)
     for (auto [entity, emitter] : scene.Query<Mut<Runtime::AudioEmitter>>())
     {
         const ECS::WorldMatrix *world = scene.Get<ECS::WorldMatrix>(entity);
-        if (emitter.space != Runtime::EmitterSpace::InWorld || world == nullptr)
+        if (!IsPlaced(emitter.space) || world == nullptr)
         {
             continue;
         }
@@ -244,13 +265,13 @@ void PlaceEmitters(const SystemContext &ctx)
             const glm::vec3 offset{position - origin};
             const glm::vec3 facing = -Math::ColumnOf(world->inCell, Math::MatrixColumn::Back);
             const float gain = DistanceGain(emitter, glm::length(offset)) * FacingGain(emitter, facing, -offset);
-            const bool doppler = emitter.options.Has(Runtime::EmitterOption::Doppler);
             emitter.placement =
                 Audio::SoundPlacement{.position = toListener * offset,
-                                      .velocity = doppler ? toListener * velocity : glm::vec3{0.f},
+                                      .velocity = HasDoppler(emitter) ? toListener * velocity : glm::vec3{0.f},
                                       .gain = gain};
         }
     }
+    return memory.position;
 }
 
 } // namespace
@@ -258,6 +279,12 @@ void PlaceEmitters(const SystemContext &ctx)
 bool IsPlaying(const Runtime::AudioEmitter &emitter)
 {
     return !emitter.playing.empty();
+}
+
+bool IsPaused(const Runtime::AudioEmitter &emitter)
+{
+    return emitter.state.Has(Runtime::EmitterState::PausedByRequest) ||
+           emitter.state.Has(Runtime::EmitterState::PausedByWorld);
 }
 
 std::optional<ECS::Entity> FindDefaultEmitter(World &world)
@@ -301,7 +328,7 @@ float DistanceGain(const Runtime::AudioEmitter &emitter, float distance)
     {
         return 0.f;
     }
-    switch (emitter.falloff)
+    switch (FalloffOf(emitter))
     {
     case Runtime::Falloff::Linear:
         return (emitter.maxDistance - distance) / (emitter.maxDistance - fullUntil);
@@ -424,7 +451,8 @@ void PlayWorldSounds(const SystemContext &ctx)
     ECS::Scene &scene = ctx.world.scene;
 
     // Before anything starts, so a sound's first buffer is already placed.
-    PlaceEmitters(ctx);
+    const std::optional<glm::dvec3> listener = PlaceEmitters(ctx);
+    SimulateSounds(ctx);
 
     // The world's pause first, so a sound started below starts paused if it should.
     for (auto [entity, emitter] : scene.Query<Mut<Runtime::AudioEmitter>>())
@@ -441,7 +469,16 @@ void PlayWorldSounds(const SystemContext &ctx)
 
     for (const StopEmitter &event : ctx.events.Read<StopEmitter>())
     {
-        if (Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "StopEmitter"))
+        Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "StopEmitter");
+        if (emitter == nullptr)
+        {
+            continue;
+        }
+        if (emitter->space == Runtime::EmitterSpace::Simulated)
+        {
+            SendRequest(ctx, event.target, *emitter, SoundRequest::Stop);
+        }
+        else
         {
             StopAll(*emitter, output);
         }
@@ -464,11 +501,21 @@ void PlayWorldSounds(const SystemContext &ctx)
     }
     for (const PlaySound &event : ctx.events.Read<PlaySound>())
     {
-        if (Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "PlaySound"))
+        Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "PlaySound");
+        if (emitter == nullptr)
+        {
+            continue;
+        }
+        if (emitter->space == Runtime::EmitterSpace::Simulated)
+        {
+            SendRequest(ctx, event.target, *emitter, SoundRequest::Play);
+        }
+        else
         {
             RequestPlay(*emitter, ClipOf(*emitter, ctx.assets), output);
         }
     }
+    DeliverRequests(ctx, listener);
 
     // Every emitter, every frame: asking for the clip starts its load as soon as
     // the emitter is placed, and holding its sounds keeps them playing.

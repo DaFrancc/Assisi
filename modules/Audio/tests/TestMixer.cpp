@@ -842,6 +842,97 @@ TEST_CASE("A clip played at twice its pitch once ends in half the time")
     CHECK(mixer->IsFinished(*sound));
 }
 
+namespace
+{
+
+/// @brief How much of a tone of @p cyclesPerSecond is left in a sound dulled from @p cutoff.
+float LeftOfTone(std::uint32_t cyclesPerSecond, float cutoff)
+{
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> sound =
+        mixer->Claim(ToneClip(cyclesPerSecond), ToBusId(DefaultBus::Sfx));
+    REQUIRE(sound.has_value());
+    // Off to the right, so the right ear has all of it.
+    mixer->SetPlacement(*sound, SoundPlacement{.position = {5.0f, 0.0f, 0.0f}, .cutoff = cutoff});
+    mixer->Play(*sound);
+    Settle(*mixer);
+    // By its power, since a high tone's frames may all miss its peaks.
+    float power = 0.0f;
+    constexpr std::size_t kFrames = kSampleRate / 4;
+    const std::vector<float> out = Render(*mixer, kFrames);
+    for (std::size_t i = 1; i < out.size(); i += kChannelCount)
+    {
+        power += out[i] * out[i];
+    }
+    return std::sqrt(2.0f * power / static_cast<float>(kFrames));
+}
+
+} // namespace
+
+TEST_CASE("A cutoff halves a sound there, takes more from above it and leaves what is well below")
+{
+    constexpr float kCutoff = 1000.0f;
+    CHECK(LeftOfTone(50, kCutoff) > 0.98f);
+    CHECK(std::fabs(LeftOfTone(1000, kCutoff) - 0.5f) <= 0.05f);
+    // Two octaves up a single stage would leave a quarter.
+    CHECK(LeftOfTone(4000, kCutoff) < 0.1f);
+    CHECK(LeftOfTone(8000, kCutoff) < LeftOfTone(4000, kCutoff));
+
+    CHECK(LeftOfTone(8000, kNoCutoff) > 0.98f);
+    // Nothing gets past a cutoff of nothing, and one no sound should have is as that.
+    CHECK(LeftOfTone(1000, 0.0f) == 0.0f);
+    CHECK(LeftOfTone(1000, -5.0f) == 0.0f);
+}
+
+TEST_CASE("A sound with no cutoff is heard sample for sample as its clip")
+{
+    const std::shared_ptr<const PcmClip> tone = ToneClip(3000);
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> sound = mixer->Claim(tone, ToBusId(DefaultBus::Sfx));
+    REQUIRE(sound.has_value());
+    mixer->SetPlacement(*sound, SoundPlacement{.position = {5.0f, 0.0f, 0.0f}});
+    mixer->Play(*sound);
+    const std::vector<float> out = Render(*mixer, 1000);
+    std::size_t wrong = 0;
+    for (std::size_t i = 1; i < out.size(); i += kChannelCount)
+    {
+        wrong += out[i] == tone->samples[i] ? 0u : 1u;
+    }
+    CHECK(wrong == 0);
+}
+
+TEST_CASE("A sound dulled and cleared while it plays never jumps")
+{
+    constexpr std::uint32_t kTone = 200;
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> sound = mixer->Claim(ToneClip(kTone), ToBusId(DefaultBus::Sfx));
+    REQUIRE(sound.has_value());
+    mixer->SetLooping(*sound, true);
+    mixer->SetPlacement(*sound, SoundPlacement{.position = {5.0f, 0.0f, 0.0f}});
+    mixer->Play(*sound);
+
+    // The steepest the tone gets, and half as much again: a dulled tone lags, and
+    // hurries to catch up as it clears.
+    const float steepest =
+        1.5f * 2.0f * std::numbers::pi_v<float> * static_cast<float>(kTone) / static_cast<float>(kSampleRate);
+    // A quarter of a cycle in, where the tone is loudest and a filter starting from nothing would drop out.
+    float last = Render(*mixer, kSampleRate / kTone / 4).back();
+    REQUIRE(last > 0.9f);
+    for (const float cutoff : {300.0f, kNoCutoff, 5000.0f, 300.0f, kNoCutoff})
+    {
+        INFO("cutoff " << cutoff);
+        mixer->SetPlacement(*sound, SoundPlacement{.position = {5.0f, 0.0f, 0.0f}, .cutoff = cutoff});
+        const std::vector<float> out = Render(*mixer, kVolumeRampFrames * 2);
+        float largestStep = 0.0f;
+        for (std::size_t i = 1; i < out.size(); i += kChannelCount)
+        {
+            largestStep = std::max(largestStep, std::fabs(out[i] - last));
+            last = out[i];
+        }
+        CHECK(largestStep <= steepest);
+    }
+}
+
 TEST_CASE("A reused slot plays the next sound from its start at its own pitch")
 {
     constexpr std::uint64_t kClipFrames = 64;
@@ -849,7 +940,9 @@ TEST_CASE("A reused slot plays the next sound from its start at its own pitch")
     const std::expected<SoundHandle, AudioError> first =
         mixer->Claim(ConstantClip(1.0f, kClipFrames), ToBusId(DefaultBus::Sfx));
     REQUIRE(first.has_value());
-    mixer->SetPlacement(*first, LeavingAt(kSpeedOfSound / 10.0f));
+    SoundPlacement dulled = LeavingAt(kSpeedOfSound / 10.0f);
+    dulled.cutoff = 500.0f;
+    mixer->SetPlacement(*first, dulled);
     mixer->Play(*first);
     (void)Render(*mixer, kClipFrames * 2);
     mixer->Update();
@@ -860,4 +953,14 @@ TEST_CASE("A reused slot plays the next sound from its start at its own pitch")
     REQUIRE(second->index == first->index);
     const std::vector<float> out = Render(*mixer, kClipFrames);
     CHECK(std::equal(out.begin(), out.end(), tone->samples.begin()));
+
+    // Placed only once it plays, it is not dulled as the one before it was.
+    std::unique_ptr<Mixer> fresh = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> same = fresh->Attach(tone, ToBusId(DefaultBus::Sfx));
+    REQUIRE(same.has_value());
+    (void)Render(*fresh, kClipFrames);
+    const SoundPlacement right{.position = {5.0f, 0.0f, 0.0f}};
+    mixer->SetPlacement(*second, right);
+    fresh->SetPlacement(*same, right);
+    CHECK(Render(*mixer, kVolumeRampFrames) == Render(*fresh, kVolumeRampFrames));
 }

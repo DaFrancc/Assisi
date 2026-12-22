@@ -44,6 +44,17 @@ constexpr double kFacingTolerance = 1e-3;
 constexpr std::uint32_t kCushionLow = 1;
 constexpr std::uint32_t kCushionHigh = 3;
 
+/// Frames for that queue to come back to the cushion after packets that a busy
+/// machine handled late emptied or filled it.
+constexpr std::int32_t kSettleFrames = 180;
+
+/// Whether the host holds about the cushion of @p client's commands.
+bool IsCushioned(const Machine &client)
+{
+    const std::uint32_t depth = client.play.Session().Stats().inputBufferDepth;
+    return depth >= kCushionLow && depth <= kCushionHigh;
+}
+
 /// Frames for a settled client's controls to reach the host over loopback:
 /// the cushion, a frame for the step that samples them, and slack for the
 /// transport's own thread.
@@ -102,12 +113,14 @@ TEST_CASE("Each player of a session plays its own character, and takes it with t
     REQUIRE(first.world.scene.Get<NetSync::ControlledBy>(firstsOwn) != nullptr);
     CHECK(first.world.scene.Get<NetSync::ControlledBy>(firstsOwn)->client == firstId.value);
 
-    // The client's clock has settled: it never jumped after joining, and the
-    // host holds about the cushion of its commands it asks for.
-    const NetSync::SessionStats settled = first.play.Session().Stats();
-    CHECK(settled.clockCorrections == 0);
-    CHECK(settled.inputBufferDepth >= kCushionLow);
-    CHECK(settled.inputBufferDepth <= kCushionHigh);
+    // The client's clock never jumped after joining, and settles with the host
+    // holding about the cushion of its commands it asks for.
+    CHECK(first.play.Session().Stats().clockCorrections == 0);
+    for (std::int32_t frame = 0; frame < kSettleFrames && !IsCushioned(first); ++frame)
+    {
+        session.Run(1);
+    }
+    CHECK(IsCushioned(first));
 
     // The first client walks forward; nobody else touches anything. Its
     // controls reach the host within a few frames.

@@ -219,7 +219,7 @@ it plays and how; an event says when.
 | `whenFull` | What a request does when that many are already playing. See below. |
 | `maxQueuedRequests` | How many requests wait when `whenFull` is `Queue`. |
 | `options` | Which of `Looping`, `IgnoresWorldPause` and `Doppler` are on. See below. |
-| `space` | `InEar`, played as it is, or `InWorld`, heard from where the entity is. See [Sounds in the world](#sounds-in-the-world). |
+| `space` | `InEar`, played as it is, `InWorld`, heard from where the entity is, or `Simulated`, heard from there as sound carries through air. See [Sounds in the world](#sounds-in-the-world). |
 
 ### Options
 
@@ -229,7 +229,7 @@ An emitter's `options` are all off until you turn them on:
 |---|---|
 | `Looping` | Its sound starts again from the beginning when it ends. |
 | `IgnoresWorldPause` | It plays on while its world is paused. |
-| `Doppler` | Its pitch changes as it moves past the player. Only for `InWorld` emitters. See [Doppler](#doppler). |
+| `Doppler` | Its pitch changes as it moves past the player. Only for `InWorld` emitters; a `Simulated` one always has it. See [Doppler](#doppler). |
 
 Tick them in the inspector, or set them from code:
 
@@ -263,6 +263,9 @@ An emitter's `space` says how the player hears it:
 |---|---|---|
 | `InEar` | Music, narration, the UI's sounds. | The clip as it is written, the same wherever the player is. |
 | `InWorld` | Anything that is somewhere: a door, a footstep, an engine. | The clip from the entity's direction. |
+| `Simulated` | Anything heard from far away: a gunshot, thunder, a distant engine. | As `InWorld`, but late and duller with distance. See [Simulated sounds](#simulated-sounds). |
+
+One level can use all three at once.
 
 An `InWorld` sound to the player's right is louder on the right, and moves
 from speaker to speaker as the player turns or the entity moves. With surround
@@ -294,7 +297,9 @@ the emitter say how:
 With `Natural`, `minDistance` also says how big the sound is. A larger one makes
 it louder everywhere: about 1 for a voice, 10 or more for an engine.
 
-These fields show in the inspector only while `space` is `InWorld`.
+These fields show in the inspector only while they do something: none of them for
+an `InEar` emitter, and no `falloff` for a `Simulated` one, which is always
+`Natural`.
 
 ### Facing the player
 
@@ -313,12 +318,13 @@ from behind. Set the emitter's `rearVolume` to say how much quieter.
 - Within a metre of the player it wears off, so walking through an emitter
   doesn't make its volume jump.
 
-Like the fading fields, it shows only while `space` is `InWorld`.
+It shows for `InWorld` and `Simulated` emitters.
 
 ### Doppler
 
 A siren sounds higher as it drives towards you and lower once it has passed. This
-is the **doppler effect**. Turn on the emitter's `Doppler` option to hear it.
+is the **doppler effect**. Turn on an `InWorld` emitter's `Doppler` option to hear
+it. A `Simulated` one always has it, whether the option is on or not.
 
 - It works for anything that moves, however it's moved, and when the player moves
   too.
@@ -326,6 +332,50 @@ is the **doppler effect**. Turn on the emitter's `Doppler` option to hear it.
 - Anything faster than sound, 343 metres a second, is taken to have teleported,
   and plays at its normal pitch. So moving an emitter or the player across the
   level makes no squeal, and a rifle bullet has no doppler.
+
+### Simulated sounds
+
+An `InWorld` sound only gets quieter with distance. A real one also changes: a
+gunshot close by is a sharp crack, and the same shot a kilometre away is a dull
+thump that comes seconds after the flash. Set `space` to `Simulated` for a sound
+that should do that.
+
+- **It arrives late.** Sound covers 343 metres a second, so one from 800 metres
+  away is heard over two seconds after it is asked for.
+- **It is duller the further it comes.** Air takes the high part of a sound away
+  first. At 50 metres you hardly notice; at 800 it is most of what you hear.
+- **It always has [doppler](#doppler) and `Natural` fading.**
+
+There is nothing else to set. Use it for what is heard from far away, and
+`InWorld` for the rest: within 50 metres or so the two sound nearly the same.
+
+Four things to know:
+
+- **Raise `maxDistance` and `minDistance`.** A sound is silent past its
+  `maxDistance`, which is 100 metres unless you change it. A gunshot heard across
+  a valley needs a few thousand, and a `minDistance` of 100 or more to still be
+  loud enough there.
+- **A stop is late too.** `StopEmitter` takes as long to be heard as the sound
+  does, so a burst of fire far away is heard whole. `PauseEmitter` works at once,
+  and holds what is still on its way.
+- **Sounds on their way are not playing yet.** They don't count towards
+  `maxConcurrentSounds`, and `whenFull` is applied as each one arrives. If the
+  emitter is destroyed first, they are never heard.
+- **In multiplayer, the message has to get there.** If you play the sound from a
+  message sent only to nearby players, a player further off never hears it. Send
+  it as far as the sound carries.
+
+To hear the difference, play `levels/SoundCheck.alvl` and press a number key. All
+six play the same bang:
+
+| Key | The emitter |
+|---|---|
+| **1** | `InEar` |
+| **2** | `InWorld`, 50 metres away |
+| **3** | `Simulated`, 50 metres away |
+| **4** | `Simulated`, 200 metres away |
+| **5** | `Simulated`, 400 metres away |
+| **6** | `Simulated`, 800 metres away |
 
 ### Where the player hears from
 
@@ -350,8 +400,8 @@ entity's −Z axis, as a camera looks.
   put a listener in it, set `isActive` on this machine's own player and clear it
   on the others, as the first-person template's `PlayerView` system does with
   their cameras. An `AudioListener` is never sent over the network.
-- With no listener and no active camera, `InWorld` sounds play as `InEar` ones
-  do.
+- With no listener and no active camera, `InWorld` and `Simulated` sounds play as
+  `InEar` ones do.
 
 ## Speakers
 
