@@ -60,7 +60,7 @@ BOOT_TIMEOUT_SECONDS = 60
 REPO = Path(__file__).resolve().parent.parent
 CONTAINERFILE_DIR = REPO / "scripts" / "steamrt"
 STAGED_GAME_DIR = REPO / "out" / "build" / "gcc-ship-steamrt" / "apps" / "game" / "staged"
-GAME_NAME = "Assisi-Game"
+GAME_NAME_FILE = REPO / "apps" / "game" / "executable-name.txt"
 
 # HOME inside the container. Neither runtime gives the mapped user a home that
 # exists there, and ccache and git both want one; under out/ it is per checkout
@@ -145,7 +145,7 @@ def run(command: list[str]) -> int:
 
 
 def boot_check(staged: Path) -> int:
-    game = staged / GAME_NAME
+    game = staged / GAME_NAME_FILE.read_text(encoding="utf-8").strip()
     if not game.is_file():
         print(f"steamrt: no {game} to boot. `./assisi test ship --steam-runtime` builds and stages it first.",
               file=sys.stderr)
@@ -160,7 +160,7 @@ def boot_check(staged: Path) -> int:
     # gets no chance to lean on anything a player's machine would not have.
     code = call(runtime, "run", "--rm", "--security-opt", "label=disable", "--network", "none",
                 "-v", f"{staged}:/game:ro", "-w", "/game", CLEAN_SYSTEM_IMAGE,
-                "timeout", str(BOOT_TIMEOUT_SECONDS), f"/game/{GAME_NAME}", "--headless", "--ticks", "1")
+                "timeout", str(BOOT_TIMEOUT_SECONDS), f"/game/{game.name}", "--headless", "--ticks", "1")
     if code != 0:
         print(f"steamrt: {game} did not boot on a bare Debian 11 (exit {code})", file=sys.stderr)
         return 1

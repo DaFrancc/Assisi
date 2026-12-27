@@ -12,7 +12,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PRESET="${ASSISI_SAN_PRESET:-gcc-asan}"
-EXE="$ROOT/out/build/$PRESET/apps/game/Assisi-GameEditor"
+EXE="$ROOT/out/build/$PRESET/apps/game/$(<"$ROOT/apps/game/executable-name.txt")Editor"
 LOGDIR="$ROOT/out/sanitizer-logs"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 LOG="$LOGDIR/run-$STAMP"

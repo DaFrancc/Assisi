@@ -51,8 +51,48 @@ For example, after changing only assets, `./assisi cook ship` and then
 Use a **ship** build for anything players receive. Its package uses the
 smallest compression, and the game is fully optimized.
 
+## Naming your game
+
+A game has two names:
+
+- Its **official name** is the one players read, like `My Game: The Sequel`. It's
+  the window title.
+- Its **technical name** is what its program file is called, like
+  `MyGameTheSequel`. It can have only letters, digits, `-` and `_`.
+
+Until you name it, a game's technical name is `Assisi-Game`. To set both:
+
+```bash
+./assisi rename "My Game: The Sequel"
+```
+
+The technical name is worked out from the official one by leaving out the spaces
+and symbols:
+
+| What | Becomes |
+|---|---|
+| The window title | `My Game: The Sequel` |
+| The game players run | `MyGameTheSequel` (`MyGameTheSequel.exe` on Windows) |
+| The editor | `MyGameTheSequelEditor` |
+
+The next build makes the programs under their new names, and `./assisi run`,
+`package` and `release` use them. This book keeps saying `Assisi-Game` and
+`Assisi-GameEditor`; read your own names there.
+
+- **To choose the technical name yourself**, give it second:
+  `./assisi rename "My Game: The Sequel" MyGame2`. You have to when the official
+  name has no letters a technical name can use, like a name in Japanese.
+- **Programs built under the old name stay** in the build folder until you delete
+  it with `./assisi clean`. They are never packaged or released.
+- **If your game is already on Steam**, change the executable in its launch
+  option on the Steamworks site too, or Steam can't find the game.
+
+The official name is kept as `title` in `assets/config/game.json`, and the
+technical name is the one line in `apps/game/executable-name.txt`. Commit both.
+
 ## Before you package
 
+- **Name your game**, as above.
 - **Set the startup level** in `assets/config/game.json` (`startupScene`). The
   game opens it straight away; it has no level picker or menu of its own.
 - **Open the editor once after adding assets.** Every asset needs its `.aast`

@@ -22,6 +22,7 @@
 set -euo pipefail
 
 BUILD_DIR="out/build/gcc-ship-chiara/apps/game"
+EDITOR_NAME="$(<"$(dirname "${BASH_SOURCE[0]}")/../apps/game/executable-name.txt")Editor"
 OUT_DIR="$(pwd)/captures-rdc"
 APP_ARGS=(-l levels/Lights.alvl)
 
@@ -40,8 +41,8 @@ command -v renderdoccmd >/dev/null || {
     exit 1
 }
 
-[[ -x "$BUILD_DIR/Assisi-GameEditor" ]] || {
-    echo "no Assisi-GameEditor in $BUILD_DIR — build it first with: ./assisi build ship --profiler" >&2
+[[ -x "$BUILD_DIR/$EDITOR_NAME" ]] || {
+    echo "no $EDITOR_NAME in $BUILD_DIR — build it first with: ./assisi build ship --profiler" >&2
     exit 1
 }
 
@@ -65,4 +66,4 @@ exec env \
     WAYLAND_DISPLAY=nonexistent-sock \
     XDG_SESSION_TYPE=x11 \
     DISPLAY="${DISPLAY:-:0}" \
-    renderdoccmd capture -w -c "$OUT_DIR/assisi" ./Assisi-GameEditor "${APP_ARGS[@]}"
+    renderdoccmd capture -w -c "$OUT_DIR/assisi" "./$EDITOR_NAME" "${APP_ARGS[@]}"

@@ -308,6 +308,7 @@ MSVC on Windows, until `./assisi default` says otherwise). Underneath, each pair
 ./assisi package ship --steam-runtime
 ./assisi test ship --steam-runtime    # the game tests in the SDK, then a boot on a bare Debian 11
 
+./assisi rename "My Game"             # the game's official name; its executables become MyGame
 ./assisi default ship --compiler clang      # your defaults; yours alone, never committed
 ./assisi history                      # what you ran; ./assisi again N runs it again
 ./assisi save ship-it -- package ship # a recipe: run it as ./assisi ship-it
@@ -326,7 +327,8 @@ cache; `./assisi clean --deps` deletes it, which is also what makes a bumped dep
 
 `Assisi-GameEditor` is the game with the editor linked in. `Assisi-Game` is the same project with no
 editor in the link — what a player would run. It is out of the default build; build it with
-`./assisi build <build> --game` or `./assisi package`.
+`./assisi build <build> --game` or `./assisi package`. `./assisi rename` gives both a game's own name; the CMake
+targets keep these.
 
 </details>
 

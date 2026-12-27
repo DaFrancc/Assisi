@@ -17,6 +17,7 @@ import enum
 import json
 import os
 import platform
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -63,8 +64,13 @@ STEAMRT_HOME_DIR = "steamrt-home"
 CONFIGURE_SCRIPT = ("cmake", "AssisiConfigureCached.cmake")
 CACHE_FILE = "CMakeCache.txt"
 
-EDITOR = "Assisi-GameEditor"
-GAME = "Assisi-Game"
+# The one line naming the game's executable, which CMake and the scripts read as
+# well. The editor's executable is that name with EDITOR_SUFFIX after it.
+EXECUTABLE_NAME_FILE = ("apps", "game", "executable-name.txt")
+EDITOR_SUFFIX = "Editor"
+# What apps/game/CMakeLists.txt accepts too: a file name that needs no quoting in
+# a shell, a build file or a store's launch settings.
+EXECUTABLE_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 COOK_TOOL = ("cook", "assisi-cook")
 PACK_TOOL = ("pack", "assisi-pack")
 GAME_DIR = ("apps", "game")
@@ -289,11 +295,26 @@ class Project:
     def game_dir(self, tree: str) -> Path:
         return self.build_dir(tree).joinpath(*GAME_DIR)
 
+    def executable_name_path(self) -> Path:
+        return self.root.joinpath(*EXECUTABLE_NAME_FILE)
+
+    def executable_name(self) -> str:
+        """The game's executable, without the .exe Windows adds."""
+        path = self.executable_name_path()
+        try:
+            name = path.read_text(encoding="utf-8").strip()
+        except OSError as error:
+            raise UsageError(f"cannot read the game's executable name from {path}: {error.strerror}.")
+        if not EXECUTABLE_NAME_PATTERN.fullmatch(name):
+            raise UsageError(f"{path} holds '{name}', which is not an executable name: "
+                             "use letters, digits, - and _.")
+        return name
+
     def editor_path(self, tree: str) -> Path:
-        return self.executable(self.game_dir(tree) / EDITOR)
+        return self.executable(self.game_dir(tree) / (self.executable_name() + EDITOR_SUFFIX))
 
     def game_path(self, tree: str) -> Path:
-        return self.executable(self.game_dir(tree) / GAME)
+        return self.executable(self.game_dir(tree) / self.executable_name())
 
     def cook_tool(self, tree: str) -> Path:
         return self.executable(self.build_dir(tree).joinpath("apps", *COOK_TOOL))
@@ -309,6 +330,9 @@ class Project:
 
     def assets_dir(self) -> Path:
         return self.root / "assets"
+
+    def game_config_path(self) -> Path:
+        return self.assets_dir() / "config" / "game.json"
 
     def releases_dir(self) -> Path:
         return self.root / RELEASES_DIR

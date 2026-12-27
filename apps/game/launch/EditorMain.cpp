@@ -58,7 +58,7 @@
 
 namespace
 {
-constexpr const char *kUsage = "Usage: Assisi-GameEditor [options]\n"
+constexpr const char *kUsage = "Usage: " EXECUTABLE_NAME " [options]\n"
                                "  -l, --load-level <lvl>  virtual path of a level to open at startup,\n"
                                "                          e.g. levels/Materials.alvl\n"
                                "  --no-editor-visuals     don't build the renderer's editor overlay passes\n"
@@ -122,7 +122,7 @@ constexpr const char *kUsage = "Usage: Assisi-GameEditor [options]\n"
                                "                          none there yet, or ASSISI_ACCEPT_GOLDEN=1 set,\n"
                                "                          the picture is accepted instead\n"
                                "\n"
-                               "  e.g. Assisi-GameEditor -l levels/PerfBlank.alvl --capture 600 \\\n"
+                               "  e.g. " EXECUTABLE_NAME " -l levels/PerfBlank.alvl --capture 600 \\\n"
                                "                         --capture-size 2560x1440 --capture-out blank-1440p.json\n";
 
 /// The default frame count for --capture, which is the measurement protocol's
