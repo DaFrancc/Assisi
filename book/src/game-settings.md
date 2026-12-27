@@ -28,7 +28,7 @@ The main settings file:
 
 | Setting | What it does |
 |---|---|
-| `title` | The window title. Up to 64 characters. |
+| `title` | The game's official name, shown as the window title. Up to 64 characters. [`./assisi rename`](packaging.md#naming-your-game) sets it together with the technical name. |
 | `startupScene` | The level the game opens when it starts. **Required**: without it the game refuses to start. |
 | `width`, `height` | The window size on first launch. After that, the size the player picked wins. |
 | `physicsHz` | How many physics steps run per second. This is also how often `FixedUpdate` systems run. |

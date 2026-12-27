@@ -9,7 +9,7 @@ NAME = "build"
 HELP = ("Build the editor, tests and shaders; --game also builds the game without the editor, "
         "and --target builds one target alone")
 OPTIONS = build_options(levels=True) + (
-    Option("game", Kind.FLAG, "also build Assisi-Game, the game a player runs"),
+    Option("game", Kind.FLAG, "also build the game a player runs, which has no editor"),
     target_option("build only this CMake target and what it needs, e.g. Assisi-Runtime-Tests"),
 )
 RECORDED = True

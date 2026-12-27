@@ -21,6 +21,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parent.parent / "steamrt.py"
 REPO = SCRIPT.parent.parent
 SKIP_EXIT_CODE = 77
+GAME_NAME = (REPO / "apps" / "game" / "executable-name.txt").read_text(encoding="utf-8").strip()
 
 
 def write_fake_runtime(directory: Path, name: str) -> None:
@@ -138,18 +139,19 @@ class SteamRuntimeTest(unittest.TestCase):
         write_fake_runtime(self.bin, "podman")
         staged = self.directory / "staged"
         staged.mkdir()
-        (staged / "Assisi-Game").write_bytes(b"")
+        (staged / GAME_NAME).write_bytes(b"")
         result = self.helper("boot-check", "--staged", str(staged))
         self.assertEqual(result.returncode, 0, result.stderr)
         run = self.run_command()
         self.assertIn(f"{staged}:/game:ro", run)
+        self.assertIn(f"/game/{GAME_NAME} --headless", run)
         self.assertIn("--headless", run)
 
     def test_a_game_that_does_not_boot_fails_the_boot_check(self):
         write_fake_runtime(self.bin, "podman")
         staged = self.directory / "staged"
         staged.mkdir()
-        (staged / "Assisi-Game").write_bytes(b"")
+        (staged / GAME_NAME).write_bytes(b"")
         result = self.helper("boot-check", "--staged", str(staged), run_code=1)
         self.assertEqual(result.returncode, 1, result.stderr)
 

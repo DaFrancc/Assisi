@@ -32,7 +32,7 @@ REPO = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 
 from assisi import cli, install, locate, project, request, store  # noqa: E402
-from assisi.commands import catalog  # noqa: E402
+from assisi.commands import catalog, rename  # noqa: E402
 from assisi.commands import test as test_command  # noqa: E402
 
 # A fake program: logs "<name> <args>" and answers the few queries the tool
@@ -66,6 +66,15 @@ with open(os.environ["FAKE_LOG"], "a") as log:
 sys.exit(int(os.environ.get("FAKE_STEAMRT_CODE", "0")))
 """
 
+# Laid out unlike json.dumps would, so a test sees a rewrite of the whole file.
+GAME_JSON = """{
+  "version": 1,
+  "clearColor": [0.15, 0.15, 0.18, 1.0],
+  "title": "Assisi Sandbox",
+  "startupScene": "levels/Test.alvl"
+}
+"""
+
 PROGRAMS = ("cmake", "ctest", "git", "uncrustify", "g++", "ninja", "ccache")
 
 
@@ -85,7 +94,10 @@ class Sandbox:
         self.root.mkdir()
         self.bin.mkdir()
         self.log.write_text("")
-        (self.root / "assets").mkdir()
+        (self.root / "assets" / "config").mkdir(parents=True)
+        (self.root / "assets" / "config" / "game.json").write_text(GAME_JSON, encoding="utf-8")
+        (self.root / "apps" / "game").mkdir(parents=True)
+        (self.root / "apps" / "game" / "executable-name.txt").write_text("Assisi-Game\n")
         (self.root / "cmake").mkdir()
         (self.root / "cmake" / "AssisiConfigureCached.cmake").write_text("")
         (self.root / "scripts").mkdir()
@@ -101,10 +113,10 @@ class Sandbox:
             self.build_dir(preset).mkdir(parents=True, exist_ok=True)
             (self.build_dir(preset) / "CMakeCache.txt").write_text("")
 
-    def tools_built(self, preset: str) -> None:
+    def tools_built(self, preset: str, game: str = "Assisi-Game") -> None:
         """The executables a build would have produced, as logging fakes."""
         apps = self.build_dir(preset) / "apps"
-        for relative in ("cook/assisi-cook", "pack/assisi-pack", "game/Assisi-Game", "game/Assisi-GameEditor"):
+        for relative in ("cook/assisi-cook", "pack/assisi-pack", f"game/{game}", f"game/{game}Editor"):
             name = Path(relative).name
             make_executable(apps / relative, FAKE_PROGRAM.format(name=name))
 
@@ -670,6 +682,67 @@ class RunTest(ToolTest):
         self.assertEqual(self.sandbox.calls(), [])
 
 
+class RenameTest(ToolTest):
+    def config(self) -> str:
+        return (self.sandbox.root / "assets" / "config" / "game.json").read_text(encoding="utf-8")
+
+    def executable(self) -> str:
+        return (self.sandbox.root / "apps" / "game" / "executable-name.txt").read_text(encoding="utf-8")
+
+    def test_a_name_sets_the_title_and_the_executable_and_nothing_else(self):
+        code, _, err = self.sandbox.run("rename", "Hunting Game")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.config(), GAME_JSON.replace("Assisi Sandbox", "Hunting Game"))
+        self.assertEqual(self.executable(), "HuntingGame\n")
+
+    def test_the_renamed_programs_are_the_ones_run_and_released(self):
+        self.assertEqual(self.sandbox.run("rename", "Hunting Game")[0], 0)
+        for preset in ("gcc-dev", "gcc-ship"):
+            self.sandbox.configured(preset)
+            self.sandbox.tools_built(preset, game="HuntingGame")
+        (self.sandbox.build_dir("gcc-ship") / "apps" / "game" / "assets.pak").write_text("pak\n")
+        self.assertEqual(self.sandbox.run("run", "editor", "dev", "--no-build")[0], 0)
+        self.assertEqual(self.sandbox.calls(), ["HuntingGameEditor"])
+        code, _, err = self.sandbox.run("release", "ship", "--version", "1.0")
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.sandbox.root / "releases" / "1.0" / "HuntingGame").exists())
+
+    def test_a_subtitle_is_part_of_both_names(self):
+        self.assertEqual(self.sandbox.run("rename", "Hunting Game: Hunting Game")[0], 0)
+        self.assertEqual(json.loads(self.config())["title"], "Hunting Game: Hunting Game")
+        self.assertEqual(self.executable(), "HuntingGameHuntingGame\n")
+
+    def test_the_technical_name_can_be_chosen(self):
+        self.assertEqual(self.sandbox.run("rename", "狩り", "kari")[0], 0)
+        self.assertEqual(json.loads(self.config())["title"], "狩り")
+        self.assertEqual(self.executable(), "kari\n")
+
+    def test_quotes_and_backslashes_in_a_name_survive_and_can_be_replaced(self):
+        name = 'The "Best" \\1 Game'
+        self.assertEqual(self.sandbox.run("rename", name)[0], 0)
+        self.assertEqual(json.loads(self.config())["title"], name)
+        self.assertEqual(self.sandbox.run("rename", "Élan: Vital!")[0], 0)
+        self.assertEqual(json.loads(self.config())["title"], "Élan: Vital!")
+        self.assertEqual(self.executable(), "ElanVital\n")
+
+    def test_a_refused_name_changes_nothing(self):
+        for argv in ([" "], ["狩り"], ["x" * 65], ["Game", "my game"], ["Game", "../game"],
+                     ["Game", "game.exe"]):
+            with self.subTest(argv=argv):
+                self.assertNotEqual(self.sandbox.run("rename", *argv)[0], 0)
+                self.assertEqual((self.config(), self.executable()), (GAME_JSON, "Assisi-Game\n"))
+
+    def test_a_config_with_no_title_changes_nothing(self):
+        path = self.sandbox.root / "assets" / "config" / "game.json"
+        path.write_text('{ "version": 1 }\n')
+        self.assertNotEqual(self.sandbox.run("rename", "Hunting Game")[0], 0)
+        self.assertEqual(self.executable(), "Assisi-Game\n")
+
+    def test_the_title_limit_is_the_games_own(self):
+        header = (REPO / "modules" / "App" / "include" / "Assisi" / "App" / "AppConfig.hpp").read_text(encoding="utf-8")
+        self.assertIn(f"TrivialString<{rename.TITLE_LIMIT_BYTES}> title", header)
+
+
 class RequestTest(ToolTest):
     EXAMPLES = (
         ["build", "dev", "--game"],
@@ -689,6 +762,8 @@ class RequestTest(ToolTest):
         ["clean", "--all", "--deps"],
         ["format", "--check"],
         ["steamrt", "fetch"],
+        ["rename", "Hunting Game: Hunting Game"],
+        ["rename", "Hunting Game", "hunt"],
     )
 
     def test_every_request_survives_its_own_command_line(self):

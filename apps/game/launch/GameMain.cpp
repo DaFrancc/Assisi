@@ -69,7 +69,7 @@ void AttachParentConsole()
 #endif
 
 constexpr const char *kUsage =
-    "Usage: Assisi-Game [options]\n"
+    "Usage: " EXECUTABLE_NAME " [options]\n"
     "  --headless              run with no window, renderer or input - just the\n"
     "                          fixed-step simulation\n"
     "  --ticks <n>             stop after n fixed ticks (0 = run until the\n"

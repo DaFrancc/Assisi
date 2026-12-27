@@ -113,3 +113,6 @@ There are two programs, and they share all of your code:
   one every day.
 - **`Assisi-Game`** is your game alone, which is what players run. It isn't built
   by default; [Packaging your game](packaging.md) covers it.
+
+Both are named after your game once you
+[name it](packaging.md#naming-your-game).

@@ -51,6 +51,8 @@ PTY_DELIVERY_TIMEOUT_S = 5.0
 
 
 def make_context(root: Path) -> core.Context:
+    (root / "apps" / "game").mkdir(parents=True)
+    (root / "apps" / "game" / "executable-name.txt").write_text("Assisi-Game\n")
     return core.Context(Project(root, host="Linux"), Runner(root), Store(root))
 
 

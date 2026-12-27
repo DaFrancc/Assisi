@@ -105,8 +105,22 @@ assisi_reflect(
 # Game is out of the default build: editor iteration is the common case, and a
 # second full link of every reflected type is time spent on a binary nobody is
 # running. Ask for it by name (`--target Assisi-Game`, or `./assisi build --game`).
+#
+# The targets are called Assisi-Game and Assisi-GameEditor in every project. The
+# files they build are named by executable-name.txt, which `./assisi rename`
+# writes and the build tool and scripts read, so a game's own name is in one
+# place and never in a line an engine update also changes.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "executable-name.txt")
+file(STRINGS "executable-name.txt" GAME_EXECUTABLE_NAME LIMIT_COUNT 1)
+if (NOT GAME_EXECUTABLE_NAME MATCHES "^[A-Za-z0-9][A-Za-z0-9_-]*$")
+  message(FATAL_ERROR "apps/game/executable-name.txt holds '${GAME_EXECUTABLE_NAME}', which is not an executable "
+                      "name. Set it with ./assisi rename.")
+endif()
+
 add_executable(Assisi-Game EXCLUDE_FROM_ALL)
 Assisi_apply_defaults(Assisi-Game)
+set_target_properties(Assisi-Game PROPERTIES OUTPUT_NAME "${GAME_EXECUTABLE_NAME}")
+target_compile_definitions(Assisi-Game PRIVATE EXECUTABLE_NAME="${GAME_EXECUTABLE_NAME}")
 target_sources(Assisi-Game PRIVATE "launch/GameMain.cpp")
 target_link_libraries(Assisi-Game PRIVATE Assisi-GameLib Assisi-Game-Systems Assisi-FirstPerson-Systems)
 if (ASSISI_PAK_OVERRIDES)
@@ -159,6 +173,8 @@ endif()
 
 add_executable(Assisi-GameEditor)
 Assisi_apply_defaults(Assisi-GameEditor)
+set_target_properties(Assisi-GameEditor PROPERTIES OUTPUT_NAME "${GAME_EXECUTABLE_NAME}Editor")
+target_compile_definitions(Assisi-GameEditor PRIVATE EXECUTABLE_NAME="${GAME_EXECUTABLE_NAME}Editor")
 target_sources(Assisi-GameEditor PRIVATE "launch/EditorMain.cpp")
 target_link_libraries(Assisi-GameEditor PRIVATE Assisi-GameLib Assisi-Game-Systems Assisi-FirstPerson-Systems
                                                 Assisi::Editor)
