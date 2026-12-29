@@ -17,6 +17,7 @@
     {
       "name": "Ground",
       "components": {
+        "Collider": {"friction": 0.8, "shape": 6},
         "Terrain": {"heightmap": {"guid": "a04a5eb7-5ea0-462a-bcfb-79eded388f95", "path": "heightmaps/terrain_check.png"}, "material": {"guid": "911c776f-cfb3-4d45-969e-c35456627e19", "path": "materials/fog_grass.amat"}, "width": 1024, "lowest": -20, "highest": 140, "textureSize": 4},
         "Transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}
       }

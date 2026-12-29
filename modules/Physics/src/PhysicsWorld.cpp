@@ -81,6 +81,7 @@ JPH::Ref<JPH::ConvexShape> MakePrimitive(const Collider &collider)
     case ColliderShape::Box:
     case ColliderShape::Convex:
     case ColliderShape::Mesh:
+    case ColliderShape::Terrain:
     case ColliderShape::Count_:
         break;
     }
@@ -122,6 +123,7 @@ glm::vec3 ClampedShapeScale(ColliderShape shape, glm::vec3 scale)
     case ColliderShape::Box:
     case ColliderShape::Convex:
     case ColliderShape::Mesh:
+    case ColliderShape::Terrain:
     case ColliderShape::Count_:
         break;
     }
@@ -177,6 +179,10 @@ std::size_t CookedShapeKeyHash::operator()(const CookedShapeKey &key) const noex
 JPH::ShapeRefC PhysicsWorld::Impl::MakeColliderShape(const Collider &collider, glm::vec3 scale,
                                                      ECS::Entity entity) const
 {
+    if (collider.shape == ColliderShape::Terrain)
+    {
+        return TerrainShapeFor(entity);
+    }
     const JPH::ShapeRefC base = IsModelShape(collider.shape) ? CookedShapeFor(collider) : MakeShape(collider, entity);
     if (base == nullptr)
     {
@@ -220,6 +226,10 @@ const Collider *PhysicsWorld::Impl::UsableCollider(ECS::Entity entity) const
 {
     const Collider *collider = EnabledCollider(scene, entity);
     if (collider == nullptr || (IsModelShape(collider->shape) && CookedShapeFor(*collider) == nullptr))
+    {
+        return nullptr;
+    }
+    if (collider->shape == ColliderShape::Terrain && (!CanBeGround(entity) || TerrainShapeFor(entity) == nullptr))
     {
         return nullptr;
     }

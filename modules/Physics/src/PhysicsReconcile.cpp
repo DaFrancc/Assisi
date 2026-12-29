@@ -15,6 +15,7 @@
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/ECS/Scene.hpp>
+#include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/ECS/TransformPose.hpp>
 #include <Assisi/Physics/ColliderRole.hpp>
 
@@ -34,9 +35,18 @@ namespace Assisi::Physics
 namespace
 {
 
-/// Where @p transform puts @p entity in world space. Jolt works in world space,
-/// and a parented Transform is an offset from its parent.
-Pose WorldPoseOf(const ECS::Scene &scene, ECS::Entity entity, const ECS::Transform &transform)
+/// Whether @p entity's collider is ground, which is drawn at its entity's
+/// place, never turned or scaled, and so collides that way.
+bool IsGround(const ECS::Scene &scene, ECS::Entity entity)
+{
+    const Collider *collider = scene.Get<Collider>(entity);
+    return collider != nullptr && collider->shape == ColliderShape::Terrain;
+}
+
+/// Where @p transform puts @p entity in world space, turned as its Transform
+/// says. Jolt works in world space, and a parented Transform is an offset from
+/// its parent.
+Pose TurnedPoseOf(const ECS::Scene &scene, ECS::Entity entity, const ECS::Transform &transform)
 {
     if (const std::optional<ECS::Transform> parent = SimulationParentPose(scene, entity); parent.has_value())
     {
@@ -46,11 +56,26 @@ Pose WorldPoseOf(const ECS::Scene &scene, ECS::Entity entity, const ECS::Transfo
     return Pose{transform.rotation, transform.position};
 }
 
+/// Where @p entity's body goes when its Transform is @p transform.
+Pose WorldPoseOf(const ECS::Scene &scene, ECS::Entity entity, const ECS::Transform &transform)
+{
+    Pose pose = TurnedPoseOf(scene, entity, transform);
+    if (IsGround(scene, entity))
+    {
+        pose.rotation = glm::quat(1.f, 0.f, 0.f, 0.f);
+    }
+    return pose;
+}
+
 /// @p transform's scale composed with every parent's, which is the size the
 /// collider is built at. A size, so a mirroring negative scale counts as its
 /// magnitude.
 glm::vec3 WorldScaleOf(const ECS::Scene &scene, ECS::Entity entity, const ECS::Transform &transform)
 {
+    if (IsGround(scene, entity))
+    {
+        return glm::vec3(1.f);
+    }
     if (const std::optional<ECS::Transform> parent = SimulationParentPose(scene, entity); parent.has_value())
     {
         return transform.scale * glm::abs(parent->scale);
@@ -139,6 +164,7 @@ void PhysicsWorld::Impl::ReconcileScene(float stepTime)
     scratchChanged.clear();
     scratchChanged.insert(scratchChanged.end(), scratchRemoved.begin(), scratchRemoved.end());
     scene.ChangedSince<Collider>(changeCursor, scratchChanged);
+    scene.ChangedSince<ECS::Terrain>(changeCursor, scratchChanged);
     scene.ChangedSince<RigidBody>(changeCursor, scratchChanged);
     scene.ChangedSince<Character>(changeCursor, scratchChanged);
     scene.ChangedSince<CharacterLocomotion>(changeCursor, scratchChanged);
@@ -146,6 +172,7 @@ void PhysicsWorld::Impl::ReconcileScene(float stepTime)
     scene.ChangedSince<ArcadeMovement>(changeCursor, scratchChanged);
     scene.ChangedSince<ECS::Parent>(changeCursor, scratchChanged);
     complete = scene.RemovedSince<RigidBody>(changeCursor, scratchChanged) && complete;
+    complete = scene.RemovedSince<ECS::Terrain>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<CharacterLocomotion>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<SourceMovement>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<ArcadeMovement>(changeCursor, scratchChanged) && complete;
@@ -326,8 +353,21 @@ void PhysicsWorld::Impl::SyncEntity(ECS::Entity entity)
 
 void PhysicsWorld::Impl::SyncStatic(ECS::Entity entity, const Collider &collider)
 {
+    const bool ground = collider.shape == ColliderShape::Terrain;
     const BodySlot *held = SlotFor(entity);
-    const bool reshape = held == nullptr || held->motion != BodyMotion::Static || !SameShape(collider, held->collider);
+    // Ground lies untouched by its entity's turn, so becoming it or ceasing to
+    // be it moves the body as well as shaping it.
+    if (held != nullptr && ground != (held->collider.shape == ColliderShape::Terrain))
+    {
+        DestroySlot(entity.index);
+        held = nullptr;
+    }
+    // Ground's shape is its Terrain's, which can change with the Collider left
+    // as it was.
+    const bool regrown =
+        held != nullptr && ground && physicsSystem.GetBodyInterface().GetShape(held->body) != TerrainShapeFor(entity);
+    const bool reshape = held == nullptr || regrown || held->motion != BodyMotion::Static ||
+                         !SameShape(collider, held->collider);
     JPH::ShapeRefC shape;
     if (reshape)
     {
@@ -376,6 +416,10 @@ void PhysicsWorld::Impl::CreateBody(ECS::Entity entity, const JPH::ShapeRefC &sh
     settings.mUserData = UserDataOf(entity);
     settings.mFriction = face.friction;
     settings.mRestitution = face.restitution;
+
+    // Large ground is several height fields, and a ball rolling from one onto
+    // the next hops at the join without this.
+    settings.mEnhancedInternalEdgeRemoval = face.shape == ColliderShape::Terrain;
 
     // A static body carries no motion block. Gaining a RigidBody builds a new
     // body rather than converting this one.

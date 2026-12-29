@@ -6,6 +6,7 @@
 #include <Assisi/Core/AssetSystem.hpp>
 #include <Assisi/Core/CookedBlob.hpp>
 #include <Assisi/Core/Logger.hpp>
+#include <Assisi/Geometry/HeightmapImport.hpp>
 #include <Assisi/Geometry/MaterialFile.hpp>
 #include <Assisi/Geometry/MeshImporter.hpp>
 #include <Assisi/Image/Compress.hpp>
@@ -162,6 +163,29 @@ std::optional<Geometry::CollisionModel> SourceCollisionSource::Load(Core::AssetI
     }
     Geometry::EnsureSubMeshTables(*imported);
     return Geometry::CollisionModelOf(*imported);
+}
+
+std::optional<Geometry::Heightmap> SourceCollisionSource::LoadHeightmap(Core::AssetId id) const
+{
+    const std::optional<std::string> path = _pathOf(id);
+    if (!path)
+    {
+        Core::Log::Warn("Physics: heightmap {} cannot be read - no file has that id.", id.ToString());
+        return std::nullopt;
+    }
+    const std::expected<std::vector<std::byte>, Core::AssetError> file = Core::AssetSystem::ReadBinary(*path);
+    if (!file)
+    {
+        Core::Log::Warn("Physics: '{}' cannot be read ({}).", *path, Core::ToString(file.error()));
+        return std::nullopt;
+    }
+    std::expected<Geometry::Heightmap, Core::AssetError> heightmap = Geometry::ImportHeightmap(*file);
+    if (!heightmap)
+    {
+        Core::Log::Warn("Physics: '{}' cannot be read as a heightmap ({}).", *path, Core::ToString(heightmap.error()));
+        return std::nullopt;
+    }
+    return std::move(*heightmap);
 }
 
 } // namespace Assisi::Editor

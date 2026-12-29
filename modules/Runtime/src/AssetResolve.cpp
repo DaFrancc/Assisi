@@ -1,9 +1,9 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
 #include <Assisi/ECS/Scene.hpp>
+#include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/Runtime/AssetResolve.hpp>
 
 #include <Assisi/Runtime/SkinnedMeshPose.hpp>
-#include <Assisi/Runtime/TerrainComponents.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -95,7 +95,7 @@ void ResolveSceneAssets(ECS::Scene &scene, Render::AssetCache &cache)
 
     // Asked for here so they load with the level's other materials; the frame
     // looks each up again as it draws.
-    for (auto [entity, terrain] : scene.Query<Terrain>())
+    for (auto [entity, terrain] : scene.Query<ECS::Terrain>())
     {
         (void)cache.ResolveMaterial(terrain.material);
     }

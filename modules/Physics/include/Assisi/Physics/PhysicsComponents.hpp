@@ -38,6 +38,11 @@ enum class ColliderShape : std::uint8_t
     /// The model's exact triangles. Static and kinematic bodies only: on a
     /// dynamic one it is an error, and the body takes Convex instead.
     Mesh,
+
+    /// The ground drawn by the Terrain on the same entity, whose heights and
+    /// size it takes. Static only: on or below something that moves it is an
+    /// error, and the collider is left out.
+    Terrain,
     Count_,
 };
 
@@ -162,7 +167,8 @@ enum class LockedAxis : std::uint8_t
 /// depends on what is above it; see ColliderRole. The shape is built at the
 /// entity's world scale, composed through its parents; a sphere or a capsule
 /// takes one scale on every axis and a cylinder one across its round axes, so
-/// a non-uniform scale on those is clamped, with a warning.
+/// a non-uniform scale on those is clamped, with a warning. The Terrain shape
+/// lies as the ground is drawn: it takes no scale, no turn and no offset.
 ///
 /// `shape` is a radio source: each dimension field lists the shapes it applies
 /// to and vanishes from the inspector for the others.

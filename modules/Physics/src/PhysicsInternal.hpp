@@ -18,6 +18,7 @@
 #include <Assisi/Physics/PhysicsWorld.hpp>
 
 #include <Assisi/ECS/SceneFwd.hpp>
+#include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/ECS/Transform.hpp>
 #include <Assisi/Geometry/CollisionData.hpp>
 #include <Assisi/Math/Float.hpp>
@@ -584,6 +585,26 @@ struct CookedShapeKeyHash
     std::size_t operator()(const CookedShapeKey &key) const noexcept;
 };
 
+/// What a ground shape is built from: where its heights are, and how large.
+struct TerrainShapeKey
+{
+    Core::AssetId heightmap;
+    ECS::TerrainExtent extent;
+
+    friend bool operator==(const TerrainShapeKey &, const TerrainShapeKey &) = default;
+};
+
+struct TerrainShape
+{
+    TerrainShapeKey key;
+
+    /// Null when the heightmap could not be read or built from.
+    JPH::ShapeRefC shape;
+
+    /// Metres from one height to the next.
+    float spacing = 0.f;
+};
+
 /// A point and two perpendicular directions: one end of a joint. The point is a
 /// double because a placed frame's is in world space.
 struct JointFrame
@@ -689,10 +710,25 @@ struct PhysicsWorld::Impl
     /// is logged once.
     JPH::ShapeRefC CookedShapeFor(const Collider &collider) const;
 
+    /// The ground shapes in use, and the heightmaps that gave none. A handful:
+    /// a level has few Terrains. The heights are not kept, as each shape holds
+    /// its own copy of them.
+    mutable std::vector<TerrainShape> terrains;
+
+    /// The ground of @p entity's Terrain, built on first use and shared by every
+    /// Terrain of the same heightmap and size. Null when it has no Terrain, or
+    /// that names no heightmap or one that cannot be read; the reason is logged.
+    JPH::ShapeRefC TerrainShapeFor(ECS::Entity entity) const;
+
+    /// Whether @p entity stands still, as ground must. Logs an error when it
+    /// does not.
+    bool CanBeGround(ECS::Entity entity) const;
+
     /// The whole shape @p collider builds at @p scale: its primitive or its
     /// model's shape at the scale it can take, moved and turned by its offset,
-    /// the offset scaled with it. A primitive's leaf names @p entity. Null when
-    /// a model's shape cannot be built.
+    /// the offset scaled with it. A primitive's leaf names @p entity. A Terrain's
+    /// is @p entity's ground, unscaled. Null when a model's or a Terrain's shape
+    /// cannot be built.
     JPH::ShapeRefC MakeColliderShape(const Collider &collider, glm::vec3 scale, ECS::Entity entity) const;
 
     /// The scale @p collider's shape is built at for a requested @p scale.
@@ -704,7 +740,7 @@ struct PhysicsWorld::Impl
     Collider AsBuilt(ECS::Entity entity, const Collider &collider, BodyMotion motion) const;
 
     /// The Collider @p entity carries if it takes part in the simulation:
-    /// present, enabled, and, for a model's shape, buildable.
+    /// present, enabled, and, for a model's or a Terrain's shape, buildable.
     const Collider *UsableCollider(ECS::Entity entity) const;
 
     /// The entity whose Collider made the part @p subShape names on @p body.

@@ -3,7 +3,9 @@
 #include <Assisi/App/CookedAssets.hpp>
 
 #include <Assisi/Core/AssetProvider.hpp>
+#include <Assisi/Core/BitStream.hpp>
 #include <Assisi/Core/ConfigReader.hpp>
+#include <Assisi/Core/CookedBlob.hpp>
 #include <Assisi/Core/CookedPayload.hpp>
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/Image/CookedTexture.hpp>
@@ -15,8 +17,10 @@
 #include <Assisi/Runtime/CookedScene.hpp>
 #include <Assisi/Runtime/SceneSerializer.hpp>
 
+#include <span>
 #include <string_view>
 #include <typeindex>
+#include <utility>
 
 namespace Assisi::App
 {
@@ -174,6 +178,37 @@ std::optional<Geometry::CollisionModel> CookedCollisionSource::Load(Core::AssetI
         return std::nullopt;
     }
     return Geometry::CollisionModelOf(mesh->mesh);
+}
+
+std::optional<Geometry::Heightmap> CookedCollisionSource::LoadHeightmap(Core::AssetId id) const
+{
+    if (_provider == nullptr)
+    {
+        Core::Log::Warn("Physics: heightmap {} cannot be read - no content package is mounted.", id.ToString());
+        return std::nullopt;
+    }
+    const std::expected<std::vector<std::byte>, Core::AssetError> bytes = _provider->Open(id);
+    if (!bytes)
+    {
+        Core::Log::Warn("Physics: heightmap {} cannot be read ({}).", id.ToString(), Core::ToString(bytes.error()));
+        return std::nullopt;
+    }
+    Core::BitReader reader{*bytes};
+    const std::expected<Core::AssetKindId, Core::CookedBlobError> kind = Core::ReadCookedHeader(reader);
+    if (!kind || *kind != Geometry::kHeightmapKind)
+    {
+        Core::Log::Warn("Physics: asset {} is not a heightmap.", id.ToString());
+        return std::nullopt;
+    }
+    std::expected<Geometry::Heightmap, Core::AssetError> heightmap =
+        Geometry::ReadHeightmap(std::span<const std::byte>{*bytes}.subspan(Core::kCookedHeaderBytes));
+    if (!heightmap)
+    {
+        Core::Log::Warn("Physics: heightmap {} cannot be read ({}).", id.ToString(),
+                        Core::ToString(heightmap.error()));
+        return std::nullopt;
+    }
+    return std::move(*heightmap);
 }
 
 } // namespace Assisi::App

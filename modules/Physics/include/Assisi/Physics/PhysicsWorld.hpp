@@ -675,6 +675,12 @@ public:
     /// primitive, or a model that could not be built. For drawing it.
     void CollisionAssetEdges(const Collider &collider, std::vector<glm::vec3> &out) const;
 
+    /// @brief The edges of the ground @p entity's Terrain collider is, around
+    /// @p centre in world space, as pairs of points measured from the entity.
+    /// Only the squares nearby, since a whole map has millions; none when
+    /// @p entity has no such ground. For drawing it.
+    void TerrainEdges(ECS::Entity entity, const glm::dvec3 &centre, std::vector<glm::vec3> &out) const;
+
     /// @brief How many shapes this world has built from models.
     [[nodiscard]] uint32_t CookedShapeCount() const;
 

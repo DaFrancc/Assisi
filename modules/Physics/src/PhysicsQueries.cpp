@@ -155,6 +155,12 @@ QueryHit PhysicsWorld::Impl::OverlapHit(const glm::dvec3 &base, const JPH::Colli
 
 JPH::ShapeRefC PhysicsWorld::Impl::QueryShapeOf(const Collider &collider) const
 {
+    if (collider.shape == ColliderShape::Terrain)
+    {
+        Core::Log::Warn("PhysicsWorld: a query was given a Terrain collider; ground cannot be swept or tested for "
+                        "overlap, so it finds nothing.");
+        return nullptr;
+    }
     if (collider.shape != ColliderShape::Mesh)
     {
         return MakeColliderShape(collider, glm::vec3(1.f), ECS::NullEntity);
