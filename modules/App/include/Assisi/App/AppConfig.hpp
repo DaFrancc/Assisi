@@ -15,6 +15,7 @@
 #include <Assisi/Math/Color.hpp>
 #include <Assisi/Mondrian/ScaleMatch.hpp>
 #include <Assisi/Physics/PhysicsWorld.hpp>
+#include <Assisi/Render/ShadowSettings.hpp>
 #include <Assisi/Window/InputEvent.hpp>
 
 #include <cstdint>
@@ -123,6 +124,12 @@ struct AppConfig
     /// grinding to a halt. Separate from the clamp on a single frame's length,
     /// which bounds how much time one frame may claim at all.
     AFIELD() uint32_t maxFixedStepsPerFrame = 8;
+
+    /// @brief How many cascades the sun's shadow is split into, and how far from
+    /// the camera it reaches in metres, until the player's options say otherwise.
+    /// A longer reach needs more cascades to stay as sharp up close.
+    AFIELD() uint32_t sunShadowCascades = Render::SunShadowSettings{}.cascadeCount;
+    AFIELD() float sunShadowDistance = Render::SunShadowSettings{}.maxDistance;
 
     /// @brief Whether the game starts simulating before its assets have settled.
     ///

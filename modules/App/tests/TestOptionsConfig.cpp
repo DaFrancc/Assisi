@@ -417,21 +417,62 @@ TEST_CASE("Loading writes a missing or incomplete options.json back with every s
     REQUIRE(Assisi::Core::AssetSystem::SetUserRoot(root).has_value());
     const std::filesystem::path file = root / "options.json";
 
-    (void)OptionsConfig::LoadFromJson();
+    (void)OptionsConfig::LoadFromJson(OptionsConfig{});
     REQUIRE(std::filesystem::exists(file));
     CHECK(Assisi::Core::AssetSystem::ReadUserText("options.json").value() == OptionsConfig{}.ToJsonText());
 
     REQUIRE(Assisi::Core::AssetSystem::WriteText("options.json", R"({"shadows": {"local": {"filter": "point"}}})"));
-    const OptionsConfig partial = OptionsConfig::LoadFromJson();
+    const OptionsConfig partial = OptionsConfig::LoadFromJson(OptionsConfig{});
     CHECK(partial.shadows.local.filter == ShadowFilter::Point);
     CHECK(Assisi::Core::AssetSystem::ReadUserText("options.json").value() == partial.ToJsonText());
 
     constexpr std::string_view kBroken = "{ \"shadows\": ";
     REQUIRE(Assisi::Core::AssetSystem::WriteText("options.json", kBroken));
-    (void)OptionsConfig::LoadFromJson();
+    (void)OptionsConfig::LoadFromJson(OptionsConfig{});
     CHECK(Assisi::Core::AssetSystem::ReadUserText("options.json").value() == kBroken);
 
     std::filesystem::remove_all(root);
+}
+
+TEST_CASE("The game's sun shadow defaults apply until the player's options say otherwise")
+{
+    const AppConfig config = AppConfig::FromJsonText(
+        R"({"version": 1, "type": "AppConfig", "sunShadowCascades": 6, "sunShadowDistance": 350.0})");
+    const OptionsConfig defaults = OptionsConfig::Defaults(config);
+    CHECK(defaults.shadows.sun.cascadeCount == 6);
+    CHECK(defaults.shadows.sun.maxDistance == doctest::Approx(350.f));
+
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "assisi-options-game-defaults";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    REQUIRE(Assisi::Core::AssetSystem::SetUserRoot(root).has_value());
+
+    // A first launch, with no file.
+    CHECK(OptionsConfig::LoadFromJson(defaults).ToJsonText() == defaults.ToJsonText());
+    CHECK(Assisi::Core::AssetSystem::ReadUserText("options.json").value() == defaults.ToJsonText());
+
+    // A player who set one of the two keeps the game's other one.
+    REQUIRE(Assisi::Core::AssetSystem::WriteText("options.json", R"({"shadows": {"sun": {"maxDistance": 120.0}}})"));
+    const OptionsConfig chosen = OptionsConfig::LoadFromJson(defaults);
+    CHECK(chosen.shadows.sun.cascadeCount == 6);
+    CHECK(chosen.shadows.sun.maxDistance == doctest::Approx(120.f));
+
+    REQUIRE(Assisi::Core::AssetSystem::WriteText("options.json", "{ \"shadows\": "));
+    CHECK(OptionsConfig::LoadFromJson(defaults).ToJsonText() == defaults.ToJsonText());
+
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("A game that sets no shadow defaults has the engine's, and values out of range are corrected")
+{
+    CHECK(OptionsConfig::Defaults(AppConfig{}).ToJsonText() == OptionsConfig{}.ToJsonText());
+
+    AppConfig wild;
+    wild.sunShadowCascades = 1000;
+    wild.sunShadowDistance = 1.0e6f;
+    const OptionsConfig defaults = OptionsConfig::Defaults(wild);
+    CHECK(defaults.shadows.sun.cascadeCount == kMaxShadowCascades);
+    CHECK(defaults.shadows.sun.maxDistance == doctest::Approx(kMaxShadowDistance));
 }
 
 TEST_CASE("What the player changed survives a restart")
@@ -451,7 +492,7 @@ TEST_CASE("What the player changed survives a restart")
     written.SaveToJson();
 
     // A second load, as a relaunch would do it.
-    const OptionsConfig reloaded = OptionsConfig::LoadFromJson();
+    const OptionsConfig reloaded = OptionsConfig::LoadFromJson(OptionsConfig{});
 
     REQUIRE(reloaded.width.has_value());
     CHECK(*reloaded.width == 1600);

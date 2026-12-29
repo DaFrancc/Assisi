@@ -232,7 +232,7 @@ bool Application::InitializeCore()
     }
 
     _config = AppConfig::Load();
-    _options = OptionsConfig::LoadFromJson();
+    _options = OptionsConfig::LoadFromJson(OptionsConfig::Defaults(_config));
     if (!_captureOptionsPath.empty())
     {
         std::ifstream file(_captureOptionsPath);
