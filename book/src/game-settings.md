@@ -36,6 +36,8 @@ The main settings file:
 | `keepLogs` | How many old log files to keep. `0` keeps only the current one. |
 | `keepDumps` | How many old crashes' files to keep: each crash's crash log and minidump. |
 | `simulateFrom` | `"Begin"`: the game starts running as soon as the level is set up, while textures and meshes may still be loading in. `"Loaded"`: the game waits until everything has loaded, which suits a game with a loading screen. |
+| `sunShadowCascades` | How many cascades the sun's shadow is split into, 1 to 8. `4` by default. This is only the starting value: once a player's `options.json` exists, its own number is used. See [Shadows](rendering-settings.md#shadows). |
+| `sunShadowDistance` | How far from the camera the sun casts shadows, 5 to 500 metres. `80` by default. An open landscape needs more. The same cascades stretched further are blurrier up close, so raise `sunShadowCascades` with it. Also only a starting value. |
 | `frameSnap` | `"Snapped"` (default): a frame that took almost exactly one, two or more display refreshes counts as exactly that, so at a steady frame rate the same number of `FixedUpdate` steps runs every frame. `"Unsnapped"`: the frame's measured time is used as it is. The player can override this. |
 | `playerSetsFog` | Whether a player may turn the level's fog off from their options. `false` (default): fog is always drawn. See [Fog](rendering-settings.md#fog). |
 | `playerSetsClouds` | Whether a player may turn a level's clouds off from their options. `false` (default): clouds are always drawn. See [Clouds](rendering-settings.md#clouds). |
