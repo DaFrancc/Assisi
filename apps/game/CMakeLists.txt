@@ -934,6 +934,8 @@ assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/mesh.frag" "shaders/me
 # heights; its vertices are placed once more for the prepass and the shadows.
 assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/mesh.frag" "shaders/mesh.frag.terrain.spv"
     ASSISI_TERRAIN)
+assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/mesh.frag" "shaders/mesh.frag.terrain.kept.spv"
+    ASSISI_TERRAIN ASSISI_GROUND_KEPT)
 assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/terrain.vert" "shaders/terrain.vert.depth.spv"
     ASSISI_DEPTH_ONLY)
 assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/terrain.vert" "shaders/terrain.vert.shadow.spv"

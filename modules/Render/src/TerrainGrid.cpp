@@ -78,4 +78,56 @@ void SelectTerrainNodes(const TerrainPlace &place, const TerrainGridView &view, 
         });
 }
 
+TerrainSteepness SteepnessOf(const Geometry::Heightmap &heightmap)
+{
+    const uint32_t last = heightmap.size - 1u;
+    uint32_t across = last / Geometry::kHeightmapBlockQuads;
+    TerrainSteepness steepness;
+    std::vector<float> finest(static_cast<std::size_t>(across) * across, 0.0f);
+    for (uint32_t z = 0; z < last; ++z)
+    {
+        for (uint32_t x = 0; x < last; ++x)
+        {
+            const float here = static_cast<float>(heightmap.At(x, z));
+            const float east = static_cast<float>(heightmap.At(x + 1u, z)) - here;
+            const float south = static_cast<float>(heightmap.At(x, z + 1u)) - here;
+            float &block = finest[static_cast<std::size_t>(z / Geometry::kHeightmapBlockQuads) * across +
+                                  x / Geometry::kHeightmapBlockQuads];
+            block = std::max(block, east * east + south * south);
+        }
+    }
+    for (float &block : finest)
+    {
+        block = std::sqrt(block);
+    }
+    steepness.push_back(std::move(finest));
+    while (across > 1u)
+    {
+        const std::vector<float> &finer = steepness.back();
+        const uint32_t half = across / 2u;
+        std::vector<float> coarser(static_cast<std::size_t>(half) * half, 0.0f);
+        for (std::size_t index = 0; index < finer.size(); ++index)
+        {
+            const std::size_t x = index % across / 2u;
+            const std::size_t z = index / across / 2u;
+            coarser[z * half + x] = std::max(coarser[z * half + x], finer[index]);
+        }
+        steepness.push_back(std::move(coarser));
+        across = half;
+    }
+    return steepness;
+}
+
+float SteepestIn(const TerrainPlace &place, const TerrainSteepness &steepness, const TerrainNode &node)
+{
+    const uint32_t side = Geometry::kHeightmapBlockQuads << node.level;
+    const std::size_t across = (place.heightmap->size - 1u) / side;
+    const std::size_t x = static_cast<uint32_t>(node.corner.x) / side;
+    const std::size_t z = static_cast<uint32_t>(node.corner.y) / side;
+    const double metresPerStep =
+        static_cast<double>(place.heightRange) / static_cast<double>(Geometry::kHeightmapMaxHeight);
+    return static_cast<float>(static_cast<double>(steepness[node.level][z * across + x]) * metresPerStep /
+                              place.spacing);
+}
+
 } // namespace Assisi::Render

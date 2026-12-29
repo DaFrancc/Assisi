@@ -375,3 +375,33 @@ TEST_CASE("Halving heights keeps a slope a slope, and level ground level")
         CHECK(std::abs(static_cast<float>(halved[x]) - middle * kRise) < 0.05f * kRise);
     }
 }
+
+TEST_CASE("A patch knows the steepest ground under it, at every level")
+{
+    constexpr uint32_t kSide = 257u;
+    constexpr uint32_t kPeak = 100u;
+    constexpr uint16_t kHigh = 6000u;
+    const TerrainPlace place = Ground(kSide, 0u, kPeak, kHigh);
+    const TerrainSteepness steepness = SteepnessOf(*place.heightmap);
+    REQUIRE(steepness.size() == place.heightmap->bounds.size());
+
+    // Down from the spike to its neighbours along both sides at once.
+    const double rise = static_cast<double>(kHigh) / static_cast<double>(Geometry::kHeightmapMaxHeight) *
+                        static_cast<double>(kRange) / kSpacing;
+    const float steepest = static_cast<float>(rise * std::sqrt(2.0));
+    for (uint32_t level = 0; level < steepness.size(); ++level)
+    {
+        const int32_t side = static_cast<int32_t>(kPatchQuads << level);
+        for (int32_t z = 0; z + side < static_cast<int32_t>(kSide); z += side)
+        {
+            for (int32_t x = 0; x + side < static_cast<int32_t>(kSide); x += side)
+            {
+                const float found =
+                    SteepestIn(place, steepness, TerrainNode{.corner = glm::ivec2(x, z), .level = level});
+                const int32_t peak = static_cast<int32_t>(kPeak);
+                const bool under = x <= peak && peak < x + side && z <= peak && peak < z + side;
+                CHECK(found == doctest::Approx(under ? steepest : 0.0f));
+            }
+        }
+    }
+}

@@ -8,6 +8,7 @@
 #include <Assisi/ECS/WorldMatrix.hpp>
 #include <Assisi/Geometry/Heightmap.hpp>
 #include <Assisi/Render/AssetCache.hpp>
+#include <Assisi/Render/GroundCache.hpp>
 #include <Assisi/Runtime/GroundMaps.hpp>
 
 #include <cstddef>
@@ -56,6 +57,7 @@ void AddCover(const GroundMaps::Ground &ground, const TerrainAssets &assets, Ren
         assets.groundMaps != nullptr ? assets.groundMaps->CoverOf(ground, *assets.heightmaps) : plain;
     body.groundMap = cover.map;
     body.firstMaterial = static_cast<uint32_t>(frame.materialRows.size());
+    body.plainMaterials = assets.materials != nullptr;
     for (const Core::AssetId &id : cover.materials)
     {
         if (assets.materials == nullptr)
@@ -66,6 +68,14 @@ void AddCover(const GroundMaps::Ground &ground, const TerrainAssets &assets, Ren
         const Render::Material &material = *assets.materials->ResolveMaterial(id);
         frame.materialRows.push_back(material.Id());
         body.materialsVersion = Folded(Folded(body.materialsVersion, material.Id()), material.Constants());
+        const float antiAliasing = Render::SpecularAntiAliasingOf(material.Constants());
+        if (id == cover.materials.front())
+        {
+            body.specularAntiAliasing = antiAliasing;
+        }
+        body.plainMaterials =
+            body.plainMaterials && Render::IsKeepable(material.Constants()) &&
+            antiAliasing == body.specularAntiAliasing;
     }
 }
 
