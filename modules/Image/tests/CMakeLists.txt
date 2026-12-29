@@ -5,6 +5,7 @@ add_executable(Assisi-Image-Tests
   TestCompress.cpp
   TestCookedTexture.cpp
   TestAlphaCoverage.cpp
+  TestGrey16.cpp
 )
 
 Assisi_apply_test_defaults(Assisi-Image-Tests)

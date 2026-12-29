@@ -36,7 +36,7 @@ with how many of them move.
 
 The name in brackets after each pass is what it is called in a profiler capture
 (see [Looking at rendering problems](rendering-debugging.md#the-profiler)).
-Passes 2 to 16 draw the scene, so a capture shows them inside `scene`.
+Passes 2 to 18 draw the scene, so a capture shows them inside `scene`.
 
 ### 1. Clear (`clear-targets`)
 
@@ -79,8 +79,8 @@ only with sky reflections on.
 
 ### 6. Sun shadows (`shadow-cascades`)
 
-Draws the sun's shadow **cascades**: the shadow-casting meshes in each one, as
-seen from the sun. Cascades in which nothing changed are kept from the last
+Draws the sun's shadow **cascades**: the shadow-casting meshes and the ground in
+each one, as seen from the sun. Cascades in which nothing changed are kept from the last
 frame; moving meshes are drawn over a kept cascade on their own. Its cost
 grows with the number of cascades redrawn and the meshes in each. See
 [Shadows](rendering-shadows.md).
@@ -128,7 +128,16 @@ first picks what is in view and at which detail level, timed as
 - **Changed by:** the number of meshes and triangles in view; masked materials,
   which cost more.
 
-### 11. Ambient occlusion (`scene-distance`, `ssao-occlusion`, `ssao-blur`)
+### 11. Ground's depth (`terrain-depth`)
+
+Does the same for the [ground](rendering-terrain.md) of a level with a
+`Terrain`: draws only how far away it is, over what the meshes hide. Its cost
+grows with the number of patches in view, which stays about the same however
+large the map is.
+
+- **Changed by:** `Terrain`; the camera's `fovDegrees` and `farZ`.
+
+### 12. Ambient occlusion (`scene-distance`, `ssao-occlusion`, `ssao-blur`)
 
 Finds the creases and corners on screen from the prepass's depth, and works
 out how much to darken the ambient light in them. Three passes over the whole
@@ -136,7 +145,7 @@ screen. Off by default.
 
 - **Changed by:** the `ambientOcclusion` settings; the resolution.
 
-### 12. Lit pass (`draw-scene`)
+### 13. Lit pass (`draw-scene`)
 
 Draws every solid mesh in view again, this time working out the colour of each pixel:
 it reads the material's maps, adds the light of every directional light and of
@@ -150,7 +159,16 @@ each pixel, and the shadow filter.
   the number of directional lights; the shadow `filter` and contact hardening;
   every material; a `Fog`.
 
-### 13. Sky (`sky`)
+### 14. Ground (`draw-terrain`)
+
+Works out the colour of the [ground](rendering-terrain.md) wherever nothing
+hides it, in the same way as the lit pass. Its cost grows with the screen area
+the ground covers. Only runs when a `Terrain` is in view.
+
+- **Changed by:** `Terrain` and its material; everything that changes the lit
+  pass.
+
+### 15. Sky (`sky`)
 
 Draws the sky into every pixel that nothing else covered. Only in a level with
 a sky, or a foggy level with none, where it fills those pixels with the fog's
@@ -159,7 +177,7 @@ the ground's. Its cost grows with how much sky is on screen.
 
 - **Changed by:** `Skybox`; `Fog`; the resolution.
 
-### 14. Water's waves (`water-waves`)
+### 16. Water's waves (`water-waves`)
 
 Moves the waves of each [`Ocean` and `Lake`](rendering-water.md) in view on to
 this frame's time. Its cost is the same whatever the screen's size, once for
@@ -170,7 +188,7 @@ waves' starting sizes, once.
 - **Changed by:** the number of `Ocean`s and `Lake`s in view; the `water`
   setting.
 
-### 15. Water (`draw-water`)
+### 17. Water (`draw-water`)
 
 Draws the water's surface over the finished scene and sky, before the other
 see-through surfaces, which are usually in front of it. Its cost grows with
@@ -178,7 +196,7 @@ the screen area the water covers.
 
 - **Changed by:** `Ocean`, `Lake`; the resolution and MSAA.
 
-### 16. See-through surfaces (`draw-blended`)
+### 18. See-through surfaces (`draw-blended`)
 
 Draws every surface with a
 [see-through material](rendering-materials.md#see-through-materials) over the
@@ -190,7 +208,7 @@ surface over a pixel.
 - **Changed by:** materials with `Alpha` set to `Blend`; the same lights,
   shadows and fog as the lit pass; the resolution.
 
-### 17. Post-processing (`pp-resolve`, `pp-exposure`, `pp-bloom`, `pp-tonemap`, `overlays`, `pp-overlay-resolve`, `pp-fxaa`, `pp-blit`)
+### 19. Post-processing (`pp-resolve`, `pp-exposure`, `pp-bloom`, `pp-tonemap`, `overlays`, `pp-overlay-resolve`, `pp-fxaa`, `pp-blit`)
 
 Turns the drawn scene into the finished picture. Each step is a pass of its
 own, and only the steps your settings need appear in a capture:
@@ -212,7 +230,7 @@ own, and only the steps your settings need appear in a capture:
 - **Changed by:** the `antiAliasing`, `bloom` and `toneMap` settings; a
   `PostProcessVolume`. See [The level's look](rendering-post-processing.md).
 
-### 18. User interface (`game-ui`)
+### 20. User interface (`game-ui`)
 
 Draws the game's [screens](user-interface.md): menus and HUDs. They are drawn
 after the tone map, so their colours are exactly as you set them. In the editor,
@@ -222,7 +240,7 @@ the editor's own windows are drawn after this.
 
 | You change | Pass |
 |---|---|
-| Resolution, MSAA samples | Lit pass, sky, water, see-through surfaces, prepass, post-processing |
+| Resolution, MSAA samples | Lit pass, ground, sky, water, see-through surfaces, prepass, post-processing |
 | `antiAliasing.mode` | Post-processing, and MSAA's cost in the lit pass |
 | `toneMap` | Post-processing (free) |
 | `bloom` | Post-processing |
@@ -239,6 +257,7 @@ the editor's own windows are drawn after this.
 | A `DirectionalLight` | Lit pass, everywhere; sun shadows if it casts |
 | `Skybox`, `TimeOfDay`, `Sun`, `Moon` | Sky, sky reflections, sun shadows |
 | `Clouds` | Clouds, sky, sky reflections, lit pass |
+| `Terrain` | Ground's depth, ground, sun shadows |
 | `Ocean`, `Lake` | Water's waves, water; and the scene distance, if ambient occlusion is off |
 | `water` | Water's waves, water |
 | `Fog` | Lit pass, sky; and, through the draw distance, everything `Camera.farZ` changes |

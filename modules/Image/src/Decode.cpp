@@ -188,6 +188,47 @@ std::expected<ImageExtent, Core::AssetError> ReadImageExtent(std::span<const std
     return ImageExtent{.width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height)};
 }
 
+std::expected<Grey16Image, Core::AssetError> DecodeGrey16(std::span<const std::byte> bytes, ImageExtent limit) noexcept
+{
+    // Checks the length fits stb's int, too.
+    const std::expected<ImageExtent, Core::AssetError> extent = ReadImageExtent(bytes);
+    if (!extent)
+    {
+        return std::unexpected(extent.error());
+    }
+    if (extent->width > limit.width || extent->height > limit.height)
+    {
+        return std::unexpected(
+            Core::AssetError{Core::AssetErrorCode::TooLarge, "the image has more pixels than the limit allows"});
+    }
+
+    const stbi_uc *const data = reinterpret_cast<const stbi_uc *>(bytes.data());
+    const int length = static_cast<int>(bytes.size());
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    // The header alone says both, so a wrong image is refused undecoded.
+    if (stbi_info_from_memory(data, length, &width, &height, &channels) == 0 || channels != 1 ||
+        stbi_is_16_bit_from_memory(data, length) == 0)
+    {
+        return std::unexpected(
+            Core::AssetError{Core::AssetErrorCode::UnsupportedEncoding, "the image is not 16-bit greyscale"});
+    }
+    stbi_us *const pixels = stbi_load_16_from_memory(data, length, &width, &height, &channels, /*desired_channels=*/ 1);
+    if (pixels == nullptr)
+    {
+        return std::unexpected(
+            Core::AssetError{Core::AssetErrorCode::CorruptAsset, "the image is damaged or cut short"});
+    }
+
+    Grey16Image image;
+    image.width = static_cast<std::uint32_t>(width);
+    image.height = static_cast<std::uint32_t>(height);
+    image.texels.assign(pixels, pixels + static_cast<std::size_t>(image.width) * image.height);
+    stbi_image_free(pixels);
+    return image;
+}
+
 std::expected<DecodedImage, Core::AssetError> DecodeImageFile(const std::filesystem::path &file) noexcept
 {
     int width = 0;

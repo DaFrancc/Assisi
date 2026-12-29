@@ -30,9 +30,17 @@
 #include <Assisi/Render/ShadowDepthRenderer.hpp>
 #include <Assisi/Render/ShadowSettings.hpp>
 #include <Assisi/Render/ShadowView.hpp>
+#include <Assisi/Render/TerrainRenderer.hpp>
 
 namespace Assisi::Render
 {
+
+/// @brief The ground that shades a frame's cascades, and what draws it.
+struct TerrainShadowCaster
+{
+    TerrainRenderer &renderer;
+    const TerrainFrame &frame;
+};
 
 class ShadowPass
 {
@@ -115,8 +123,11 @@ public:
     /// @p plan.movingRedraw[j] (a moving caster for that read slice). A cascade
     /// neither list names keeps both slices as they are, which is only correct
     /// while @p plan.fit carries the matrix they were rasterized with.
+    ///
+    /// @p terrain is drawn into each still layer rebaked, since ground never
+    /// moves; null for a level with none.
     Stats Render(nvrhi::ICommandList *commandList, const SunShadowCadencePlan &plan,
-                 std::span<const ShadowCaster> casters) const;
+                 std::span<const ShadowCaster> casters, const TerrainShadowCaster *terrain) const;
 
     [[nodiscard]] bool IsActive() const { return _active && _pipelines[static_cast<std::uint32_t>(MeshPipeline::Opaque)] != nullptr; }
 

@@ -1,0 +1,59 @@
+{
+  "entities": [
+    {
+      "name": "Camera",
+      "components": {
+        "Camera": {"farZ": 3000, "fovDegrees": 60, "isActive": true, "nearZ": 0.1},
+        "Transform": {"position": [300, 67.2, 20], "rotation": [0.89908, -0.16167, 0.40042, 0.072], "scale": [1, 1, 1]}
+      }
+    },
+    {
+      "name": "Sun",
+      "components": {
+        "DirectionalLight": {"color": [1, 0.95, 0.86], "direction": [0.8, -0.45, -0.2], "intensity": 3},
+        "Skybox": {"preset": 0}
+      }
+    },
+    {
+      "name": "Ground",
+      "components": {
+        "Terrain": {"heightmap": {"guid": "a04a5eb7-5ea0-462a-bcfb-79eded388f95", "path": "heightmaps/terrain_check.png"}, "material": {"guid": "911c776f-cfb3-4d45-969e-c35456627e19", "path": "materials/fog_grass.amat"}, "width": 1024, "lowest": -20, "highest": 140, "textureSize": 4},
+        "Transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}
+      }
+    },
+    {
+      "name": "Block in the sun",
+      "components": {
+        "MeshRenderer": {"materialOverrides": [{"guid": "8c08e9c0-e9fb-4f84-a9ba-7a90223526fd", "path": "materials/checker.amat"}], "mesh": {"guid": "00000000-0000-0000-0000-000000000001", "path": "prim://cube"}},
+        "Transform": {"position": [279, 41.8, 0], "rotation": [1, 0, 0, 0], "scale": [4, 6, 4]}
+      }
+    },
+    {
+      "name": "Block in the shade",
+      "components": {
+        "MeshRenderer": {"materialOverrides": [{"guid": "8c08e9c0-e9fb-4f84-a9ba-7a90223526fd", "path": "materials/checker.amat"}], "mesh": {"guid": "00000000-0000-0000-0000-000000000001", "path": "prim://cube"}},
+        "Transform": {"position": [262, 41, -28], "rotation": [1, 0, 0, 0], "scale": [4, 8, 4]}
+      }
+    },
+    {
+      "name": "Block at the shadow's edge",
+      "components": {
+        "MeshRenderer": {"materialOverrides": [{"guid": "47468be6-0ab9-4642-83f0-42a55ec5c042", "path": "materials/fog_rock.amat"}], "mesh": {"guid": "00000000-0000-0000-0000-000000000001", "path": "prim://cube"}},
+        "Transform": {"position": [285, 40.1, -38], "rotation": [1, 0, 0, 0], "scale": [4, 8, 4]}
+      }
+    },
+    {
+      "name": "Route across the ground",
+      "components": {
+        "CameraLinePath": {"from": [0, 47.7, 250], "lookAlongPath": true, "lookAt": [0, 0, 0], "order": 0, "seconds": 5, "to": [0, 47.7, -100]}
+      }
+    },
+    {
+      "name": "Route above the ground",
+      "components": {
+        "CameraCirclePath": {"center": [0, 0, 0], "height": 250, "lookAt": [0, 20, 0], "order": 1, "radius": 400, "seconds": 5, "startDegrees": 0, "sweepDegrees": 360}
+      }
+    }
+  ],
+  "version": 2
+}

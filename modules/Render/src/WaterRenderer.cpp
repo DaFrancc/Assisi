@@ -21,9 +21,9 @@ namespace
 constexpr uint32_t kWaterGroupSide = 16u;
 constexpr uint32_t kWaterMipGroupSide = 8u;
 
-constexpr uint32_t kPatchVertexSide = kWaterPatchQuads + 1u;
+constexpr uint32_t kPatchVertexSide = kPatchQuads + 1u;
 constexpr uint32_t kIndicesPerQuad = 6u;
-constexpr uint32_t kPatchIndexCount = kWaterPatchQuads * kWaterPatchQuads * kIndicesPerQuad;
+constexpr uint32_t kPatchIndexCount = kPatchQuads * kPatchQuads * kIndicesPerQuad;
 
 /// Where an endless body's rectangle reaches: past any draw distance.
 constexpr float kEndlessBounds = 1.0e9f;
@@ -286,9 +286,9 @@ bool WaterRenderer::CreatePatch()
 {
     std::vector<uint16_t> indices;
     indices.reserve(kPatchIndexCount);
-    for (uint32_t z = 0; z < kWaterPatchQuads; ++z)
+    for (uint32_t z = 0; z < kPatchQuads; ++z)
     {
-        for (uint32_t x = 0; x < kWaterPatchQuads; ++x)
+        for (uint32_t x = 0; x < kPatchQuads; ++x)
         {
             const uint16_t corner = static_cast<uint16_t>(z * kPatchVertexSide + x);
             const uint16_t alongX = static_cast<uint16_t>(corner + 1u);

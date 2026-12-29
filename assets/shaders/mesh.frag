@@ -12,6 +12,9 @@
 #include "mesh/cloud_shadow.glsl"
 #include "mesh/varyings.glsl"
 #include "mesh/frame.glsl"
+#ifdef ASSISI_TERRAIN
+#include "terrain/normal.glsl"
+#endif
 #include "mesh/material.glsl"
 #include "mesh/brdf.glsl"
 #include "mesh/shadow_filters.glsl"

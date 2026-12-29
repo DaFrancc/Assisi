@@ -29,7 +29,9 @@
 #include <Assisi/Render/PostProcessSettings.hpp>
 #include <Assisi/Render/RenderFrame.hpp>
 #include <Assisi/Render/ShadowDiagnostics.hpp>
+#include <Assisi/Render/TerrainRenderer.hpp>
 #include <Assisi/Runtime/ScenePasses.hpp>
+#include <Assisi/Runtime/TerrainGather.hpp>
 
 #include <nvrhi/nvrhi.h>
 
@@ -71,6 +73,10 @@ public:
         nvrhi::IBindingLayout *bindlessLayout = nullptr;
         nvrhi::IDescriptorTable *bindlessTable = nullptr;
         nvrhi::IBuffer *materialTable = nullptr;
+        /// Where ground's materials and heightmaps come from. Must outlive the
+        /// renderer; null leaves ground undrawn.
+        Render::AssetCache *materials = nullptr;
+        Core::AssetStore *assets = nullptr;
     };
 
     /// @brief Bring up clustered lighting and the scene mesh pipeline against the
@@ -292,6 +298,10 @@ public:
     /// patches.
     [[nodiscard]] const Render::WaterFrame &LastWater() const { return _waterFrame; }
 
+    /// @brief The ground the last Render() drew: every Terrain and its patches
+    /// in view.
+    [[nodiscard]] const Render::TerrainFrame &LastTerrain() const { return _terrainFrame; }
+
     /// @brief How finely the clouds are drawn. Applied on the next Render().
     void SetCloudQuality(const Render::CloudQuality &quality);
     [[nodiscard]] const Render::CloudQuality &CloudQuality() const { return _settings.cloudQuality; }
@@ -419,6 +429,11 @@ private:
     /// @brief Redraw every kept cascade and atlas tile on the next frame.
     void ForgetKeptShadows();
 
+    /// @brief Gather the ground @p camera sees and upload what draws it,
+    /// redrawing every kept shadow when any of it moved, came or went.
+    void PrepareTerrain(nvrhi::ICommandList *commandList, const ECS::Scene &scene, const glm::mat4 &viewProjection,
+                        const Camera &camera);
+
     /// @brief Hold the scene distance target and occlusion's targets for
     /// @p frame: the distance while occlusion or @p waterReadsDistance wants it,
     /// occlusion's own while its setting is on. Releases what neither wants,
@@ -489,6 +504,12 @@ private:
     // The water in view this frame, gathered before the passes and kept for
     // its capacity.
     Render::WaterFrame _waterFrame;
+    // The ground this frame, kept for its capacity; where last frame's was, for
+    // the kept shadows; and what it is made of.
+    Render::TerrainFrame _terrainFrame;
+    std::vector<Render::TerrainPlace> _shadowedTerrain;
+    TerrainAssets _terrainAssets;
+    Render::TerrainRenderer _terrainRenderer;
     // See SetViewingCamera.
     ECS::Entity _viewingCamera = ECS::NullEntity;
     // Entities that lost their Transform or MeshRenderer since the last look,

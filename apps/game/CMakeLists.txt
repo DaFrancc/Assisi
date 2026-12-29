@@ -311,11 +311,12 @@ if (ASSISI_BUILD_TESTS)
   endforeach()
 
   # Levels pictured again with 4x multisampling, which only it draws: cutout
-  # edges smoothed by alpha-to-coverage, and water blended into every sample
-  # with its coloured second output. Their accepted pictures are kept apart
+  # edges smoothed by alpha-to-coverage, ground whose lit pass must find its own
+  # depth in every sample, and water blended into every sample with its coloured
+  # second output. Their accepted pictures are kept apart
   # from the default run's, which are named after the same levels.
   file(WRITE "${_gpu_dir}/msaa.json" "{\"antiAliasing\": {\"mode\": \"msaa\", \"msaaSamples\": 4}}\n")
-  foreach (_name IN ITEMS FoliageCheck WaterCheck)
+  foreach (_name IN ITEMS FoliageCheck TerrainCheck WaterCheck)
     add_test(NAME Gpu-${_name}-Msaa
       COMMAND Assisi-GameEditor -l "levels/${_name}.alvl" --no-editor-visuals --vulkan-validation
               --capture ${_gpu_frames} --capture-warmup ${_gpu_warmup_frames} --capture-size ${_gpu_size}
@@ -928,6 +929,15 @@ endforeach()
 # premultiplied blending.
 assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/mesh.frag" "shaders/mesh.frag.blended.spv"
     ASSISI_ALPHA_BLEND)
+
+# Ground from a heightmap is lit as a mesh is, with its normal read from the
+# heights; its vertices are placed once more for the prepass and the shadows.
+assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/mesh.frag" "shaders/mesh.frag.terrain.spv"
+    ASSISI_TERRAIN)
+assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/terrain.vert" "shaders/terrain.vert.depth.spv"
+    ASSISI_DEPTH_ONLY)
+assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/terrain.vert" "shaders/terrain.vert.shadow.spv"
+    ASSISI_SHADOW)
 
 # The shadow depth stage the same way round: the base build reads position only
 # and has no fragment stage, and this one carries the UV and material row that

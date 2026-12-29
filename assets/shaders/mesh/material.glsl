@@ -105,12 +105,19 @@ Surface SampleMaterial()
     s.followSmoothing = (mat.flags.x & kMatFlagShadowsFollowSmoothing) != 0u;
     s.normalMapped    = (mat.flags.x & kMatFlagHasNormalTexture) != 0u;
 
+#ifdef ASSISI_TERRAIN
+    vec3 N = TerrainNormal();
+    // It bends away from the drawn patch as a normal map's does, so light is
+    // kept off it past that patch's horizon in the same way.
+    s.normalMapped = true;
+#else
     // A back face (double-sided pipelines only) faces the viewer with -N.
     vec3 N = normalize(vNormal);
     if (!gl_FrontFacing)
     {
         N = -N;
     }
+#endif
     if ((mat.flags.x & kMatFlagHasNormalTexture) != 0u)
     {
         // Gram-Schmidt the tangent against N, with an arbitrary perpendicular

@@ -16,6 +16,7 @@
 #include <Assisi/Runtime/Blueprint.hpp>
 #include <Assisi/Runtime/SceneRenderer.hpp>
 #include <Assisi/Runtime/SceneSerializer.hpp>
+#include <Assisi/Runtime/TerrainGather.hpp>
 
 #include <cstddef>
 #include <optional>
@@ -115,7 +116,7 @@ Runtime::LevelResult LoadLevelSim(World &world, std::string_view virtualPath)
     return {};
 }
 
-void UpgradeStreamingAssets(ECS::Scene &scene, Render::AssetCache &cache, bool &wereLoading)
+void UpgradeStreamingAssets(ECS::Scene &scene, Render::AssetCache &cache, Core::AssetStore *assets, bool &wereLoading)
 {
     // Re-resolve while loads are pending, and for one frame after the last one
     // finishes so the final result is picked up.
@@ -134,7 +135,8 @@ void UpgradeStreamingAssets(ECS::Scene &scene, Render::AssetCache &cache, bool &
         // False therefore means: the last resolve pass requested nothing that is
         // still in flight. Every mesh is resident or has fallen back, so every
         // slot table existed, so every material was asked for and has settled too.
-        wereLoading = cache.HasPendingLoads();
+        const bool groundLoading = Runtime::TerrainsLoading(scene, assets);
+        wereLoading = cache.HasPendingLoads() || groundLoading;
     }
 }
 

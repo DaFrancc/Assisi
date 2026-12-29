@@ -1,0 +1,10 @@
+{
+  "guid": "a04a5eb7-5ea0-462a-bcfb-79eded388f95",
+  "type": "AssetSidecar",
+  "uses": [
+    {
+      "kind": "heightmap"
+    }
+  ],
+  "version": 1
+}

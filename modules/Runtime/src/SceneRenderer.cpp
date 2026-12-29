@@ -4,6 +4,7 @@
 
 #include <Assisi/Runtime/SkyResolve.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -69,6 +70,13 @@ constexpr const char *kSkyPixelShader = "shaders/sky.frag.spv";
 // on the Moon component: authoring a second moon's texture is a feature nobody
 // has asked for, and a path in a level file is a path that can rot there.
 constexpr const char *kMoonTexture = "textures/moon.jpg";
+
+// Ground from a heightmap: its vertices as lit, as depth alone and into a
+// shadow map, and the scene's pixel shader with the ground's normals.
+constexpr const char *kTerrainVertexShader = "shaders/terrain.vert.spv";
+constexpr const char *kTerrainDepthVertexShader = "shaders/terrain.vert.depth.spv";
+constexpr const char *kTerrainShadowVertexShader = "shaders/terrain.vert.shadow.spv";
+constexpr const char *kTerrainPixelShader = "shaders/mesh.frag.terrain.spv";
 
 // The frame's fog constants, coloured by @p sky when the scene has one and by
 // the fog's own colour when it does not. Off unless @p drawn, but coloured all
@@ -213,6 +221,22 @@ bool SceneRenderer::Initialize(const InitParams &params)
         Core::Log::Warn("SceneRenderer: GPU cull unavailable (mesh_cull compute pipeline failed to build).");
     }
 
+    // Non-fatal: without it a level's ground is not drawn.
+    _terrainAssets = TerrainAssets{.heightmaps = params.assets, .materials = params.materials};
+    if (!_terrainRenderer.Initialize(
+            Render::TerrainRenderer::InitParams{.device = _device,
+                                                .frameLayout = _meshPass.FrameBindingLayout(),
+                                                .bindlessLayout = params.bindlessLayout,
+                                                .bindlessTable = params.bindlessTable,
+                                                .vertexSpvPath = kTerrainVertexShader,
+                                                .depthVertexSpvPath = kTerrainDepthVertexShader,
+                                                .shadowVertexSpvPath = kTerrainShadowVertexShader,
+                                                .pixelSpvPath = kTerrainPixelShader}) ||
+        !_terrainRenderer.RebuildPipelines(params.framebufferInfo))
+    {
+        Core::Log::Warn("SceneRenderer: ground from heightmaps unavailable (its pipelines failed to initialise).");
+    }
+
     // The passes' own pieces; each that fails to start says so and stays off.
     _graph->Initialize(Passes::ScenePassInit{.device = _device,
                                              .shadowDepthRenderer = &_shadowDepthRenderer,
@@ -245,6 +269,10 @@ bool SceneRenderer::OnRenderTargetsChanged(const nvrhi::FramebufferInfo &framebu
     if (!_skyPass.RebuildPipeline(framebufferInfo))
     {
         Core::Log::Warn("SceneRenderer: sky pipeline rebuild failed; sky disabled.");
+    }
+    if (!_terrainRenderer.RebuildPipelines(framebufferInfo))
+    {
+        Core::Log::Warn("SceneRenderer: ground pipeline rebuild failed; ground from heightmaps disabled.");
     }
     _graph->OnTargetsChanged(framebufferInfo);
     return _meshPass.RebuildPipeline(framebufferInfo);
@@ -364,6 +392,8 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
     // appends to, so it belongs to none of them.
     _shadowDepthRenderer.BeginFrame(Math::TranslationOf(cameraInShadow));
 
+    PrepareTerrain(frame.commandList, scene, projection * view, camera);
+
     // The water in view, before the scene's distance is prepared, which it reads.
     _waterFrame.Clear();
     if (_settings.waterEnabled)
@@ -396,6 +426,7 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
                                  .meshCuller = _meshCuller,
                                  .sceneDistancePass = _sceneDistancePass,
                                  .ssaoPass = _ssaoPass,
+                                 .terrainRenderer = _terrainRenderer,
                                  .sceneColor = _sceneColor,
                                  .sceneDepth = _sceneDepth,
                                  .drawStats = _lastDrawStats};
@@ -410,6 +441,7 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
                                         .casterInvalidations = _casterInvalidations,
                                         .water = &_waterFrame,
                                         .waterSeconds = _waterSeconds,
+                                        .terrain = &_terrainFrame,
                                         .occlusion = occlusion,
                                         .fog = fogConstants,
                                         .cameraInShadow = cameraInShadow,
@@ -468,6 +500,8 @@ void SceneRenderer::CountFrame() const
     // Fog volumes on screen, which the lit pass and the sky test per pixel.
     ASSISI_PROFILE_COUNTER("render/fog-volumes", static_cast<double>(_fogVolumeFrame.volumes.size()));
 
+    ASSISI_PROFILE_COUNTER("render/terrain-patches", static_cast<double>(_terrainFrame.nodes.size()));
+
     // The shadow pass on its own tracks, for the same reason: a jump in
     // `shadow-cascades` is explained by one of these or by none of them, and
     // "none of them" is the interesting answer.
@@ -522,6 +556,35 @@ void SceneRenderer::CountFrame() const
     const Render::SkyProbe::Stats &probeStats = _graph->passes.skyProbe.probe.LastStats();
     ASSISI_PROFILE_COUNTER("sky-probe/baked", probeStats.bakedThisFrame ? 1.0 : 0.0);
     ASSISI_PROFILE_COUNTER("sky-probe/age", static_cast<double>(probeStats.ageFrames));
+}
+
+void SceneRenderer::PrepareTerrain(nvrhi::ICommandList *commandList, const ECS::Scene &scene,
+                                   const glm::mat4 &viewProjection, const Camera &camera)
+{
+    ASSISI_PROFILE_SCOPE("terrain-gather");
+    _terrainFrame.Clear();
+    if (_terrainRenderer.IsValid())
+    {
+        const Render::Frustum frustum = Render::Frustum::FromViewProjection(viewProjection);
+        GatherTerrain(scene, _terrainAssets,
+                      TerrainGatherView{.camera = _viewOrigin,
+                                        .frustum = &frustum,
+                                        .drawDistance = camera.farZ,
+                                        .fovDegrees = camera.fovDegrees},
+                      _terrainFrame);
+    }
+    // The kept cascades hold the ground's depth, and nothing else says when it
+    // changes: a heightmap that lands moves no entity.
+    if (!std::ranges::equal(_terrainFrame.bodies, _shadowedTerrain, {}, &Render::TerrainBody::place))
+    {
+        ForgetKeptShadows();
+        _shadowedTerrain.clear();
+        for (const Render::TerrainBody &body : _terrainFrame.bodies)
+        {
+            _shadowedTerrain.push_back(body.place);
+        }
+    }
+    _terrainRenderer.Prepare(commandList, _terrainFrame, _shadowOrigin);
 }
 
 ScreenOcclusion SceneRenderer::PrepareScreenOcclusion(const Render::RenderFrame &frame, bool waterReadsDistance)

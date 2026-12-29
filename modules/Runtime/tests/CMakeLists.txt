@@ -48,6 +48,7 @@ add_executable(Assisi-Runtime-Tests
   TestLightingSystem.cpp
   TestLodSelection.cpp
   TestSkyResolve.cpp
+  TestTerrainGather.cpp
   TestTimeOfDay.cpp
   TestWaterGather.cpp
   TestWindResolve.cpp
@@ -82,6 +83,8 @@ target_sources(Assisi-Runtime-Tests PRIVATE
   $<TARGET_OBJECTS:Assisi-Runtime-TestComponents-Generated>
   # Path holds a Geometry::Spline, whose table Geometry's generated file defines.
   $<TARGET_OBJECTS:Assisi-Geometry-Generated>
+  # A Terrain's heightmap loads through its asset kind.
+  $<TARGET_OBJECTS:Assisi-Geometry-AssetKind>
 )
 
 Assisi_add_doctest_tests(Assisi-Runtime-Tests NAME Runtime)

@@ -2,23 +2,15 @@
 #pragma once
 
 /// @file WaterGrid.hpp
-/// @brief The mesh a water surface is drawn with: one square patch of grid,
-/// drawn many times at doubling sizes, finest around the camera.
-///
-/// Which patches are drawn is a quadtree walk on the CPU each frame. A node is
-/// split into its four children while the camera is nearer it than its
-/// children's range, so the levels fall away in rings with distance and two
-/// neighbours never differ by more than one. Near the outer edge of its range a
-/// patch's odd vertices slide onto their even neighbours, so at the boundary it
-/// has the same vertices as the coarser patch beside it and no crack opens.
-/// That is Strugar's continuous distance-dependent level of detail (CDLOD,
-/// 2010), here over a flat plane.
+/// @brief The patches a water surface is drawn with: PatchGrid's, over a flat
+/// plane.
 ///
 /// Nodes sit on a grid fixed to the water body, so a vertex never slides across
 /// the waves as the camera moves; only a whole patch changes level.
 
 #include <Assisi/Math/GLM.hpp>
 #include <Assisi/Render/Frustum.hpp>
+#include <Assisi/Render/PatchGrid.hpp>
 
 #include <cstdint>
 #include <vector>
@@ -26,25 +18,8 @@
 namespace Assisi::Render
 {
 
-/// @brief Quads along each side of the patch.
-inline constexpr uint32_t kWaterPatchQuads = 32u;
-
 /// @brief Metres between the vertices of the finest level.
 inline constexpr float kWaterFinestSpacing = 0.25f;
-
-/// @brief A level is drawn out to this many of its own node sizes from the
-/// camera.
-///
-/// Where a patch meets a coarser one, the coarser must not have begun to blend.
-/// That edge lies on the finer patch's parent, which is within one parent
-/// diagonal (2√2 node sizes) of the range that split it, so the range r must
-/// satisfy r + 2√2·size ≤ kWaterMorphStart·2r. This is the smallest round
-/// number that does, which keeps the patch count, about thirty a level, down.
-inline constexpr float kWaterRangeScale = 3.75f;
-
-/// @brief A patch starts blending toward the coarser level at this share of
-/// its range, and is wholly the coarser level at the range itself.
-inline constexpr float kWaterMorphStart = 0.9f;
 
 /// @brief The most levels a walk descends.
 inline constexpr uint32_t kMaxWaterLevels = 16u;

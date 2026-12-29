@@ -3,15 +3,12 @@
 // the mesh pass's frame in set 0; and how tall each cascade's waves stand at a
 // point, where the gusts and the distance from the shore change them.
 
+#include "patch_grid.glsl"
 #include "wind/gusts.glsl"
 
-// Must match Render::kWaterFftSize and kWaterCascadeCount, and WaterGrid.hpp's
-// kWaterPatchQuads, kWaterRangeScale and kWaterMorphStart.
+// Must match Render::kWaterFftSize and kWaterCascadeCount.
 const uint  kSurfaceFftSize      = 256u;
 const uint  kSurfaceCascadeCount = 4u;
-const uint  kWaterPatchQuads     = 32u;
-const float kWaterRangeScale     = 3.75;
-const float kWaterMorphStart     = 0.9;
 
 // Mirrors Render::WaterDrawConstants; the member order is the layout.
 layout(set = 1, binding = 256) uniform WaterConstants

@@ -27,6 +27,11 @@
 #include <string>
 #include <string_view>
 
+namespace Assisi::Core
+{
+class AssetStore;
+}
+
 namespace Assisi::Runtime
 {
 // Declared, not included: the definition lives in SceneSerializer.hpp, which
@@ -174,9 +179,11 @@ struct LevelLoadOptions
 /// fallback material becomes the real one.
 ///
 /// @p wereLoading is the caller's persistent flag (start it false); the
-/// function reads and updates it to implement the one-frame tail. Call once
-/// per update tick.
-void UpgradeStreamingAssets(ECS::Scene &scene, Render::AssetCache &cache, bool &wereLoading);
+/// function reads and updates it to implement the one-frame tail. It stays true
+/// while a Terrain waits for its heightmap from @p assets, so a level is not
+/// settled before it has ground; null waits for none. Call once per update
+/// tick.
+void UpgradeStreamingAssets(ECS::Scene &scene, Render::AssetCache &cache, Core::AssetStore *assets, bool &wereLoading);
 
 /// @brief Resolve @p virtualPath and hash it the way every peer must, or nullopt
 /// if it cannot be resolved or read.

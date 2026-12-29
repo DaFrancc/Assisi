@@ -59,6 +59,12 @@ constexpr const char *kWaterPixelShader = "shaders/water.frag.spv";
 constexpr const char *kOcclusionTimer = "ssao-occlusion";
 constexpr const char *kBlurTimer = "ssao-blur";
 
+/// Whether the level holds ground, in view or not.
+bool HasTerrain(const SceneFrame &frame)
+{
+    return frame.terrain != nullptr && !frame.terrain->bodies.empty();
+}
+
 /// Where @p light's shadow is drawn from, measured from @p origin as the
 /// gathered light is: where it is drawn, or, with @p followSteps, where its
 /// Transform chain holds it. That pose changes only when a fixed step or a
@@ -362,7 +368,7 @@ void SunShadowPass::Release()
 }
 
 bool SunShadowPass::Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVertices> /*in*/,
-                           Writes<SunShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector> out)
+                           Writes<SunShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector, TerrainRenderer> out)
 {
     stats = Render::ShadowPass::Stats{};
     fit = Render::CascadeFit{};
@@ -465,7 +471,12 @@ bool SunShadowPass::Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVe
         casters.Gather(frame.scene, out.Get<ShadowCasterMobility>(), &lodSelector);
     }
 
-    stats = shadowPass.Render(rec.CommandList(), plan, casters.Result().casters);
+    std::optional<Render::TerrainShadowCaster> ground;
+    if (HasTerrain(frame))
+    {
+        ground.emplace(Render::TerrainShadowCaster{.renderer = out.Get<TerrainRenderer>(), .frame = *frame.terrain});
+    }
+    stats = shadowPass.Render(rec.CommandList(), plan, casters.Result().casters, ground ? &*ground : nullptr);
 
     // After Render: a reallocation swaps the texture handle, and the mesh pass
     // rebuilds its binding set when it notices.
@@ -711,6 +722,33 @@ void DepthPrepassPass::Record(Recorder &rec, const SceneFrame &frame, const View
                                                      .lodSelector = &out.Get<LodSelector>(),
                                                      .viewerInstance = view.viewerInstance,
                                                      .blendedItems = &out.Get<BlendedDraws>().items});
+}
+
+// --- terrain-depth and draw-terrain -----------------------------------------
+
+bool TerrainDepthPass::Wanted(const SceneFrame &frame) const
+{
+    return HasTerrain(frame) && !frame.terrain->nodes.empty();
+}
+
+void TerrainDepthPass::Record(Recorder &rec, const SceneFrame &frame, const ViewFrame & /*view*/,
+                              Reads<FrameConstants> /*in*/, Writes<SceneDepth, MeshPass, TerrainRenderer> out)
+{
+    out.Get<TerrainRenderer>().DrawDepth(rec.Frame(out.Get<SceneDepth>()), *frame.terrain,
+                                         out.Get<MeshPass>().FrameBindingSet());
+}
+
+bool TerrainPass::Wanted(const SceneFrame &frame) const
+{
+    return HasTerrain(frame) && !frame.terrain->nodes.empty();
+}
+
+void TerrainPass::Record(Recorder &rec, const SceneFrame &frame, const ViewFrame & /*view*/,
+                         Reads<SceneDepth, Occlusion, FrameConstants, LightingSystem> /*in*/,
+                         Writes<SceneColor, MeshPass, TerrainRenderer> out)
+{
+    out.Get<TerrainRenderer>().DrawLit(rec.Frame(out.Get<SceneColor>()), *frame.terrain,
+                                       out.Get<MeshPass>().FrameBindingSet());
 }
 
 // --- scene-distance and ssao ------------------------------------------------

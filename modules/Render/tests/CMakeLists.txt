@@ -28,6 +28,7 @@ add_executable(Assisi-Render-Tests
   TestSceneDepth.cpp
   TestSsao.cpp
   TestTonemap.cpp
+  TestTerrainGrid.cpp
   TestWater.cpp
   TestWaterGrid.cpp
   TestWaterRenderer.cpp
