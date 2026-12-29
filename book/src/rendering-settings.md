@@ -164,6 +164,9 @@ The sun's shadow, under `shadows.sun`:
 | `cadence.enabled` | **Keep Still Cascades** | `true`, `false` | `true` |
 | `cadence.driftTexels` | **Cascade Drift** | 0 to 4 | `0.5` |
 
+- **`cascades`** and **`maxDistance`**: your game can start players with other
+  values than these, with `sunShadowCascades` and `sunShadowDistance` in
+  [`game.json`](game-settings.md#gamejson).
 - **`splitLambda`** sets where the cascades split. `1` makes each cascade a fixed
   number of times longer than the one before it, which keeps every boundary the
   same size; `0` makes them all the same length.

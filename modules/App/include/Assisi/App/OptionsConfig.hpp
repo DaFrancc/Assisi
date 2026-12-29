@@ -158,11 +158,18 @@ struct OptionsConfig
         return config.playerSetsMultiTap && multiTapSeconds ? *multiTapSeconds : config.multiTapSeconds;
     }
 
+    /// @brief What a player who has changed nothing plays with: the engine's
+    /// defaults, with the ones the game sets in @p config over them.
+    [[nodiscard]] static OptionsConfig Defaults(const AppConfig &config);
+
     /// @brief Parse @p text as an options document.
     ///
-    /// Anything the document does not mention keeps its default, and a document
-    /// that will not parse at all yields defaults entire — a file someone
-    /// hand-edited into nonsense costs the settings, never the launch.
+    /// Anything the document does not mention keeps its value in @p defaults, and
+    /// a document that will not parse at all yields @p defaults entire — a file
+    /// someone hand-edited into nonsense costs the settings, never the launch.
+    [[nodiscard]] static OptionsConfig FromJsonText(std::string_view text, const OptionsConfig &defaults);
+
+    /// @brief The same, over the engine's own defaults.
     [[nodiscard]] static OptionsConfig FromJsonText(std::string_view text);
 
     /// @brief Every setting, as an options document, with floats rounded to four
@@ -174,10 +181,10 @@ struct OptionsConfig
     /// @brief Reads options.json from the user root, and writes it back with
     /// every setting in it when it is missing or lacks any.
     ///
-    /// Returns defaults if the file is missing or malformed. A malformed file
+    /// Returns @p defaults if the file is missing or malformed. A malformed file
     /// is left as it is, so a hand edit gone wrong can be put right rather than
     /// being replaced.
-    static OptionsConfig LoadFromJson();
+    static OptionsConfig LoadFromJson(const OptionsConfig &defaults);
 
     /// @brief Writes the current settings to options.json under the user root.
     void SaveToJson() const;

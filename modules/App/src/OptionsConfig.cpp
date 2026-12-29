@@ -204,9 +204,23 @@ void ReadMapped(const nlohmann::json &json, const char *key, T &field, Parse par
     }
 }
 
+OptionsConfig OptionsConfig::Defaults(const AppConfig &config)
+{
+    OptionsConfig defaults;
+    defaults.shadows.sun.cascadeCount = config.sunShadowCascades;
+    defaults.shadows.sun.maxDistance = config.sunShadowDistance;
+    defaults.shadows = Render::Sanitized(defaults.shadows);
+    return defaults;
+}
+
 OptionsConfig OptionsConfig::FromJsonText(std::string_view text)
 {
-    OptionsConfig cfg;
+    return FromJsonText(text, OptionsConfig{});
+}
+
+OptionsConfig OptionsConfig::FromJsonText(std::string_view text, const OptionsConfig &defaults)
+{
+    OptionsConfig cfg = defaults;
 
     try
     {
@@ -433,16 +447,16 @@ OptionsConfig OptionsConfig::FromJsonText(std::string_view text)
     return cfg;
 }
 
-OptionsConfig OptionsConfig::LoadFromJson()
+OptionsConfig OptionsConfig::LoadFromJson(const OptionsConfig &defaults)
 {
     // options.json is per-user writable state, so it lives under the user root
     // (see SaveToJson), not the read-only asset root.
     const std::expected<std::string, Core::AssetError> text = Core::AssetSystem::ReadUserText("options.json");
     if (text && !nlohmann::json::accept(*text))
     {
-        return FromJsonText(*text);
+        return FromJsonText(*text, defaults);
     }
-    const OptionsConfig options = text ? FromJsonText(*text) : OptionsConfig{};
+    const OptionsConfig options = text ? FromJsonText(*text, defaults) : defaults;
 
     // Written back whenever it would read differently, so the file is there to
     // edit, with every setting in it, from the first launch on.
