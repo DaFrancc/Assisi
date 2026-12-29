@@ -13,6 +13,7 @@ add_executable(Assisi-Render-Tests
   TestLocalShadowViews.cpp
   TestMeshSkinner.cpp
   TestPostProcessChain.cpp
+  TestPresentMode.cpp
   TestShadowAtlas.cpp
   TestShadowCadence.cpp
   TestShadowCascades.cpp
@@ -28,6 +29,7 @@ add_executable(Assisi-Render-Tests
   TestSceneDepth.cpp
   TestSsao.cpp
   TestTonemap.cpp
+  TestTerrainGrid.cpp
   TestWater.cpp
   TestWaterGrid.cpp
   TestWaterRenderer.cpp

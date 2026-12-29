@@ -3,6 +3,7 @@
 #include <Assisi/Runtime/AssetResolve.hpp>
 
 #include <Assisi/Runtime/SkinnedMeshPose.hpp>
+#include <Assisi/Runtime/TerrainComponents.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -90,6 +91,13 @@ void ResolveSceneAssets(ECS::Scene &scene, Render::AssetCache &cache)
     for (const ECS::Entity entity : changed)
     {
         ResolveMeshRendererAssets(*scene.GetMut<MeshRenderer>(entity), cache, scene.Get<SurfaceTexture>(entity));
+    }
+
+    // Asked for here so they load with the level's other materials; the frame
+    // looks each up again as it draws.
+    for (auto [entity, terrain] : scene.Query<Terrain>())
+    {
+        (void)cache.ResolveMaterial(terrain.material);
     }
 
     // Bound here as well as before each evaluation, so a freshly loaded skinned

@@ -9,6 +9,7 @@ add_executable(Assisi-Geometry-Tests
   TestCookedMesh.cpp
   TestMeshBounds.cpp
   TestDefaultMeshes.cpp
+  TestHeightmap.cpp
   TestMeshImporter.cpp
   TestSkinImport.cpp
   TestPose.cpp
@@ -44,8 +45,11 @@ target_include_directories(Assisi-Geometry-Tests PRIVATE
 # MaterialData's AssetTypeRegistry registration lives in the generated OBJECT
 # library; force its TU into the test link (OBJECT libs are otherwise only
 # pulled in on demand) so DeserializeMaterial/SerializeMaterial find the meta.
+# The asset kinds and their cook steps likewise.
 target_sources(Assisi-Geometry-Tests PRIVATE
   $<TARGET_OBJECTS:Assisi-Geometry-Generated>
+  $<TARGET_OBJECTS:Assisi-Geometry-AssetKind>
+  $<TARGET_OBJECTS:Assisi-Geometry-AssetCook>
 )
 
 Assisi_add_doctest_tests(Assisi-Geometry-Tests NAME Geometry)

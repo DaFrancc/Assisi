@@ -52,6 +52,24 @@ namespace Assisi::Image
                                                                           ColorSpace colorSpace,
                                                                           float alphaCutoff) noexcept;
 
+/// @brief A single-channel image with 16 bits a pixel, in rows from top to
+///        bottom: what a heightmap is painted in.
+struct Grey16Image
+{
+    std::vector<std::uint16_t> texels;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
+/// @brief Decode the 16-bit greyscale PNG held in @p bytes, every value exactly
+///        as stored.
+///
+/// @return the image; UnsupportedEncoding when it has colour, transparency or
+///         only 8 bits a pixel, whose 256 steps would turn a hillside into
+///         terraces; TooLarge past @p limit; CorruptAsset when it is damaged.
+[[nodiscard]] std::expected<Grey16Image, Core::AssetError> DecodeGrey16(std::span<const std::byte> bytes,
+                                                                        ImageExtent limit) noexcept;
+
 /// @brief The size of the image file held in @p bytes, read from its header
 /// without decoding a pixel.
 ///

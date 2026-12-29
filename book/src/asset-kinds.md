@@ -117,9 +117,10 @@ using Assisi::Core::AssetFormat;
 - **The name is the kind's identity.** It is what sidecars write, so two kinds
   cannot share one, and it cannot be the name of one of the engine's own kinds.
 - **Extensions are matched exactly.** `.WAV` is not `.wav`.
-- **`preferred` says what new files get.** Several kinds may read one format. A
-  heightmap kind would read `.png` without preferring it, so new `.png` files
-  stay textures and a designer marks the heightmaps with "Use as".
+- **`preferred` says what new files get.** Several kinds may read one format. The
+  engine's `heightmap` kind reads `.png` without preferring it, so new `.png`
+  files stay textures and a designer marks the
+  [heightmaps](rendering-terrain.md) with "Use as".
 - **Errors are `AssetError`s.** Every kind reports failure the same way, so
   whatever loads an asset can tell what happened without knowing its kind. Map
   your decoder's errors onto a code: `CorruptAsset` for a file whose contents are

@@ -955,6 +955,7 @@ bool VulkanContext::CreateSwapchainResources(uint32_t width, uint32_t height)
     }
 
     _swapchain = newSwapchain;
+    _presentMode = createInfo.presentMode;
     _swapchainFormat = chosenFormat.format;
     _swapchainExtent = extent;
 
@@ -1085,49 +1086,48 @@ void VulkanContext::Resize(uint32_t width, uint32_t height)
     (void)CreateSwapchainResources(width, height);
 }
 
-VkPresentModeKHR VulkanContext::ChoosePresentMode()
+VkPresentModeKHR PresentModeFor(bool vsync, std::span<const VkPresentModeKHR> offered)
 {
-    // FIFO (vsync) is the only present mode the spec guarantees is available, so
-    // it needs no capability query.
-    if (_vsyncEnabled)
+    if (!vsync)
     {
-        return VK_PRESENT_MODE_FIFO_KHR;
+        for (const VkPresentModeKHR wanted : {VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR})
+        {
+            if (std::ranges::contains(offered, wanted))
+            {
+                return wanted;
+            }
+        }
     }
+    return VK_PRESENT_MODE_FIFO_KHR;
+}
 
+VkPresentModeKHR VulkanContext::ChoosePresentMode() const
+{
     uint32_t count = 0;
     VKD.vkGetPhysicalDeviceSurfacePresentModesKHR(_physicalDevice, _surface, &count, nullptr);
     std::vector<VkPresentModeKHR> modes(count);
     VKD.vkGetPhysicalDeviceSurfacePresentModesKHR(_physicalDevice, _surface, &count, modes.data());
-
-    for (VkPresentModeKHR mode : modes)
-    {
-        if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR)
-        {
-            return mode;
-        }
-    }
-
-    Core::Log::Warn("VulkanContext: IMMEDIATE present mode unsupported; vsync-off falls back to FIFO.");
-    // Record the fallback so IsVSyncEnabled() reports what the swapchain
-    // actually does — pacing decisions read this flag.
-    _vsyncEnabled = true;
-    return VK_PRESENT_MODE_FIFO_KHR;
+    return PresentModeFor(_vsyncRequested, modes);
 }
 
 void VulkanContext::SetVSync(bool enabled)
 {
-    if (_vsyncEnabled == enabled || _device == VK_NULL_HANDLE)
+    if (_vsyncRequested == enabled || _device == VK_NULL_HANDLE)
     {
         return;
     }
 
-    _vsyncEnabled = enabled;
+    _vsyncRequested = enabled;
     VKD.vkDeviceWaitIdle(_device);
 
     // Recreate at the current extent with the new present mode. Benign on failure,
     // same as Resize(): either the old swapchain survives (early failure) or we end
     // up in a consistent no-swapchain state (late failure) that a resize recovers.
     (void)CreateSwapchainResources(_swapchainExtent.width, _swapchainExtent.height);
+    if (!enabled && IsVSyncEnabled())
+    {
+        Core::Log::Warn("VulkanContext: this display cannot present without vsync, so vsync stays on.");
+    }
 }
 
 std::optional<RenderFrame> VulkanContext::BeginFrame()

@@ -32,7 +32,8 @@ namespace Assisi::Runtime
 void ResolveMeshRendererAssets(MeshRenderer &meshRenderer, Render::AssetCache &cache,
                                const SurfaceTexture *shown = nullptr);
 
-/// @brief ResolveMeshRendererAssets over every MeshRenderer in @p scene.
+/// @brief ResolveMeshRendererAssets over every MeshRenderer in @p scene, and
+/// the material of every Terrain asked for.
 ///
 /// The whole-scene pass used after the scene's entities were replaced
 /// wholesale (level load, play-session restore) and by the streaming upgrade

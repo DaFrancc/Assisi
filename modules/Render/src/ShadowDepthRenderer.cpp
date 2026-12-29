@@ -69,6 +69,22 @@ void ApplyDepthBias(nvrhi::RasterState &state, float slopeBias, float slopeBiasC
 }
 } // namespace
 
+nvrhi::RenderState ShadowRenderState(float slopeBias, float slopeBiasClamp, ShadowProjection projection)
+{
+    nvrhi::RenderState state;
+    // Same winding convention as the mesh pass: the Vulkan backend flips the
+    // viewport, which flips the winding the rasterizer perceives.
+    state.rasterState.frontCounterClockwise = true;
+    state.rasterState.depthClipEnable = true;
+    // Vulkan stops clipping against the near and far planes while clamping, so
+    // this one flag is the whole of pancaking. See CreatePipeline's declaration.
+    state.rasterState.depthClampEnable = projection == ShadowProjection::Orthographic;
+    ApplyDepthBias(state.rasterState, slopeBias, slopeBiasClamp);
+    state.depthStencilState.depthTestEnable = true;
+    state.depthStencilState.depthWriteEnable = true;
+    return state;
+}
+
 void ShadowDrawList::Clear()
 {
     instances.clear();
@@ -432,6 +448,7 @@ nvrhi::GraphicsPipelineHandle ShadowDepthRenderer::CreatePipeline(nvrhi::IFrameb
         pipelineDesc.addBindingLayout(_bindingLayout);
     }
 
+    pipelineDesc.renderState = ShadowRenderState(slopeBias, slopeBiasClamp, projection);
     // The material's own answer to whether the geometry has an inside, which is
     // the same question the mesh pass asks of the same flag.
     //
@@ -448,16 +465,6 @@ nvrhi::GraphicsPipelineHandle ShadowDepthRenderer::CreatePipeline(nvrhi::IFrameb
     // have, and a double-sided plane with no alpha keeps a cull that erases it.
     pipelineDesc.renderState.rasterState.cullMode =
         MeshPipelineIsDoubleSided(pipeline) ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
-    // Same winding convention as the mesh pass: the Vulkan backend flips the
-    // viewport, which flips the winding the rasterizer perceives.
-    pipelineDesc.renderState.rasterState.frontCounterClockwise = true;
-    pipelineDesc.renderState.rasterState.depthClipEnable = true;
-    // Vulkan stops clipping against the near and far planes while clamping, so
-    // this one flag is the whole of pancaking. See the declaration.
-    pipelineDesc.renderState.rasterState.depthClampEnable = projection == ShadowProjection::Orthographic;
-    ApplyDepthBias(pipelineDesc.renderState.rasterState, slopeBias, slopeBiasClamp);
-    pipelineDesc.renderState.depthStencilState.depthTestEnable = true;
-    pipelineDesc.renderState.depthStencilState.depthWriteEnable = true;
 
     nvrhi::GraphicsPipelineHandle handle = _device->createGraphicsPipeline(pipelineDesc,
                                                                            prototype->getFramebufferInfo());

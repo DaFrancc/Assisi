@@ -31,8 +31,6 @@ layout(location = 7) out float vRippleScale;
 // Each cascade's first copy's amplitude; the second's is √(1 − a²).
 layout(location = 8) out vec4  vFirstCopy;
 
-const uint kPatchVertices = kWaterPatchQuads + 1u;
-
 // A cascade fades out of the geometry between these mips of it: a vertex that
 // coarse cannot show its waves, and reading them anyway makes the mesh crawl.
 const float kDisplacementFadeStartLod = 2.0;
@@ -45,14 +43,13 @@ void main()
 {
     WaterNode node    = waterNodes[gl_InstanceIndex];
     uvec2     index   = uvec2(uint(gl_VertexIndex) % kPatchVertices, uint(gl_VertexIndex) / kPatchVertices);
-    float     spacing = node.size / float(kWaterPatchQuads);
+    float     spacing = node.size / float(kPatchQuads);
     vec2      local   = node.corner + vec2(index) * spacing;
 
     // Measured with the camera's height, as the walk that chose the patch was.
     float height   = uWater.surface.x;
     float distance = length(vec3(local.x, height, local.y));
-    float range    = kWaterRangeScale * node.size;
-    float morph    = clamp((distance - range * kWaterMorphStart) / (range * (1.0 - kWaterMorphStart)), 0.0, 1.0);
+    float morph    = PatchMorph(distance, kPatchRangeScale * node.size);
     // Odd vertices slide onto their even neighbours, which leaves exactly the
     // coarser level's vertices at the patch's outer range.
     local -= vec2(index & 1u) * spacing * morph;

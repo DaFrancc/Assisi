@@ -174,6 +174,12 @@ struct ShadowInstanceData
 };
 static_assert(sizeof(ShadowInstanceData) == 80, "ShadowInstanceData must match the shader's std430 array stride.");
 
+/// @brief How anything is rasterized into a shadow map: the winding, the depth
+/// test and write, the bias and, for an orthographic view, the clamp that
+/// flattens a caster upstream onto the near plane. Which faces are culled is
+/// the caller's to set. See ShadowDepthRenderer::CreatePipeline.
+[[nodiscard]] nvrhi::RenderState ShadowRenderState(float slopeBias, float slopeBiasClamp, ShadowProjection projection);
+
 /// @brief One view and the target it draws into.
 struct ShadowDepthTarget
 {

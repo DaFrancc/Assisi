@@ -32,6 +32,8 @@
 #include <Assisi/Render/SkyProbe.hpp>
 #include <Assisi/Render/SsaoPass.hpp>
 #include <Assisi/Render/SsaoSettings.hpp>
+#include <Assisi/Render/TerrainGrid.hpp>
+#include <Assisi/Render/TerrainRenderer.hpp>
 #include <Assisi/Render/WaterFrame.hpp>
 #include <Assisi/Render/WaterRenderer.hpp>
 #include <Assisi/Runtime/Components.hpp>
@@ -65,6 +67,7 @@ using Render::ShadowCasterMobility;
 using Render::ShadowDepthRenderer;
 using Render::SkyPass;
 using Render::SsaoPass;
+using Render::TerrainRenderer;
 using Render::Writes;
 
 /// @brief The knobs the scene is drawn with, as its owner was last told them.
@@ -105,6 +108,8 @@ struct SceneFrame
     /// clock.
     const Render::WaterFrame *water = nullptr;
     double waterSeconds = 0.0;
+    /// The level's ground, already uploaded.
+    const Render::TerrainFrame *terrain = nullptr;
     ScreenOcclusion occlusion;
     Render::FogConstants fog;
     /// The camera measured from the shadow origin.
@@ -161,6 +166,7 @@ struct SceneImports
     MeshCuller &meshCuller;
     SceneDistancePass &sceneDistancePass;
     SsaoPass &ssaoPass;
+    TerrainRenderer &terrainRenderer;
     SceneColor &sceneColor;
     SceneDepth &sceneDepth;
     DrawStats &drawStats;
@@ -230,7 +236,7 @@ struct SunShadowPass
     bool Wanted(const SceneFrame &frame) const;
     void Release();
     bool Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVertices> in,
-                Writes<SunShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector> out);
+                Writes<SunShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector, TerrainRenderer> out);
 
     Render::ShadowPass shadowPass;
     /// The fit the mesh pass samples with, kept because it borrows it.
@@ -303,6 +309,16 @@ struct DepthPrepassPass
     Render::CullTableBuilder cullTables;
 };
 
+/// @brief Draws the depth of the ground in view, after the meshes that hide
+/// some of it.
+APASS(name = "terrain-depth", after = "depth-prepass")
+struct TerrainDepthPass
+{
+    bool Wanted(const SceneFrame &frame) const;
+    void Record(Recorder &rec, const SceneFrame &frame, const ViewFrame &view, Reads<FrameConstants> in,
+                Writes<SceneDepth, MeshPass, TerrainRenderer> out);
+};
+
 /// @brief Turns the prepass's depth into a distance per pixel.
 APASS(name = "scene-distance")
 struct DistancePass
@@ -329,6 +345,16 @@ struct LitPass
     void Record(Recorder &rec, const SceneFrame &frame, const ViewFrame &view,
                 Reads<OpaqueDraws, SceneDepth, Occlusion, FrameConstants, LightingSystem> in,
                 Writes<SceneColor, MeshPass, DrawStats> out);
+};
+
+/// @brief Shades the ground that nothing hides.
+APASS(name = "draw-terrain", after = "draw-scene", before = "sky")
+struct TerrainPass
+{
+    bool Wanted(const SceneFrame &frame) const;
+    void Record(Recorder &rec, const SceneFrame &frame, const ViewFrame &view,
+                Reads<SceneDepth, Occlusion, FrameConstants, LightingSystem> in,
+                Writes<SceneColor, MeshPass, TerrainRenderer> out);
 };
 
 /// @brief Draws the sky into every pixel nothing covered; in a foggy level with

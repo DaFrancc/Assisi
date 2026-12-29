@@ -26,10 +26,11 @@
 namespace Assisi::Geometry
 {
 
-/// @brief Version of the mesh payload's layout, separate from the blob envelope's.
+/// @brief Version of the mesh payload's layout and of what the importer puts in
+/// it, separate from the blob envelope's.
 ///
 /// Part of the mesh cooker's cache key, so bumping it re-cooks every mesh.
-inline constexpr std::uint8_t kMeshPayloadVersion = 4;
+inline constexpr std::uint8_t kMeshPayloadVersion = 5;
 
 /// @brief A cooked mesh, read back.
 struct CookedMesh

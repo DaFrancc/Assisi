@@ -28,7 +28,7 @@ namespace Assisi::App
 enum class FrameSyncMode : std::uint8_t
 {
     VSync,    ///< FIFO present mode — frame rate locked to the display refresh; fpsLimit is ignored.
-    FpsLimit, ///< IMMEDIATE present mode — frame rate governed by OptionsConfig::fpsLimit.
+    FpsLimit, ///< No wait for the display — frame rate governed by OptionsConfig::fpsLimit.
 };
 
 /// @brief User preferences loaded from and saved to options.json under the user root.

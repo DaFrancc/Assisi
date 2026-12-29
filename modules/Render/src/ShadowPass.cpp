@@ -308,7 +308,7 @@ ShadowPipelines ShadowPass::PipelineSet() const
 }
 
 ShadowPass::Stats ShadowPass::Render(nvrhi::ICommandList *commandList, const SunShadowCadencePlan &plan,
-                                     std::span<const ShadowCaster> casters) const
+                                     std::span<const ShadowCaster> casters, const TerrainShadowCaster *terrain) const
 {
     Stats stats;
     const CascadeFit &fit = plan.fit;
@@ -376,6 +376,12 @@ ShadowPass::Stats ShadowPass::Render(nvrhi::ICommandList *commandList, const Sun
         if (!_scratchTargets.empty())
         {
             still = _depthRenderer->Render(commandList, PipelineSet(), _scratchTargets, _stillCasters);
+        }
+        if (terrain != nullptr)
+        {
+            terrain->renderer.DrawShadows(
+                commandList, terrain->frame, _scratchTargets,
+                TerrainRenderer::ShadowBias{.slope = _settings.slopeBias, .slopeClamp = SlopeBiasClampNdc(_settings)});
         }
     }
     // Read back by the index each cascade was *submitted* at, then filed under

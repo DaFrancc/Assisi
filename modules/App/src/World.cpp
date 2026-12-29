@@ -14,6 +14,7 @@
 #include <Assisi/Runtime/Components.hpp>
 #include <Assisi/Runtime/SceneRenderer.hpp>
 #include <Assisi/Runtime/SceneSerializer.hpp>
+#include <Assisi/Runtime/TerrainGather.hpp>
 
 #include <algorithm>
 #include <vector>
@@ -650,7 +651,7 @@ void WorldManager::PumpPendingLoad()
     }
     else
     {
-        App::UpgradeStreamingAssets(world.scene, *_services.cache, world.streamingPending);
+        App::UpgradeStreamingAssets(world.scene, *_services.cache, _services.assets, world.streamingPending);
     }
 
     // Progress across the streams. Cache-wide count, but during a preload the
@@ -667,8 +668,10 @@ void WorldManager::PumpPendingLoad()
     }
 
     // Ready only when every stream has landed — no pop-in after the swap.
-    if (!_services.cache->HasPendingLoads())
+    if (!_services.cache->HasPendingLoads() && !Runtime::TerrainsLoading(world.scene, _services.assets))
+    {
         _pending->ready = true;
+    }
 }
 
 bool WorldManager::PendingLoadReady() const

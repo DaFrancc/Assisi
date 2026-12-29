@@ -10,6 +10,7 @@ target_sources(Assisi-Geometry
     "include/Assisi/Geometry/MaterialData.hpp"
     "include/Assisi/Geometry/MaterialChannels.hpp"
     "include/Assisi/Geometry/DefaultMeshes.hpp"
+    "include/Assisi/Geometry/Heightmap.hpp"
     "include/Assisi/Geometry/MeshValidate.hpp"
     "include/Assisi/Geometry/MaterialFile.hpp"
     "include/Assisi/Geometry/AnimationClip.hpp"
@@ -26,6 +27,7 @@ target_sources(Assisi-Geometry
     "src/BlendSpace.cpp"
     "src/CollisionData.cpp"
     "src/CookedMesh.cpp"
+    "src/Heightmap.cpp"
     "src/MeshValidate.cpp"
     "src/Pose.cpp"
     "src/MaterialFile.cpp"
@@ -62,6 +64,7 @@ target_sources(Assisi-GeometryImport
     "include/Assisi/Geometry/MeshImporter.hpp"
     "include/Assisi/Geometry/AssetImport.hpp"
     "include/Assisi/Geometry/AnimationImport.hpp"
+    "include/Assisi/Geometry/HeightmapImport.hpp"
     "include/Assisi/Geometry/SmoothingCheck.hpp"
   PRIVATE
     "src/AnimationCooking.cpp"
@@ -70,6 +73,7 @@ target_sources(Assisi-GeometryImport
     "src/GltfAnimation.hpp"
     "src/GltfSource.cpp"
     "src/GltfSource.hpp"
+    "src/HeightmapImport.cpp"
     "src/MeshImporter.cpp"
     "src/AssetImport.cpp"
     "src/SmoothingCheck.cpp"
@@ -82,16 +86,19 @@ target_link_libraries(Assisi-GeometryImport
     # fastgltf is an implementation detail of the glTF backend; it must not leak
     # to this library's consumers, so it is linked PRIVATE.
     fastgltf::fastgltf
+    # Reading the image a heightmap is painted in.
+    Assisi::ImageImport
 )
 
 add_library(Assisi::GeometryImport ALIAS Assisi-GeometryImport)
 
-# The animation and blend space kinds load in every build; cooking a clip file
-# parses glTF, so the cook steps link the import library a shipped game never does.
+# The animation, blend space and heightmap kinds load in every build; cooking a
+# clip file parses glTF and a heightmap decodes an image, so the cook steps link
+# the import library a shipped game never does.
 assisi_asset_kind(
   TARGET      Assisi-Geometry
-  LOAD        src/AnimationKind.cpp src/BlendSpaceKind.cpp
-  COOK        src/AnimationCook.cpp src/BlendSpaceCook.cpp
+  LOAD        src/AnimationKind.cpp src/BlendSpaceKind.cpp src/HeightmapKind.cpp
+  COOK        src/AnimationCook.cpp src/BlendSpaceCook.cpp src/HeightmapCook.cpp
   COOK_TARGET Assisi-GeometryImport
 )
 

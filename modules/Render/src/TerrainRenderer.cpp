@@ -1,0 +1,518 @@
+/* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
+
+#include <Assisi/Render/TerrainRenderer.hpp>
+
+#include <Assisi/Core/Logger.hpp>
+#include <Assisi/Render/GpuMarker.hpp>
+#include <Assisi/Render/RenderSystem.hpp>
+#include <Assisi/Render/SceneDepth.hpp>
+#include <Assisi/Render/ShaderModule.hpp>
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <limits>
+#include <utility>
+
+namespace Assisi::Render
+{
+namespace
+{
+
+constexpr uint32_t kPatchVertexSide = kPatchQuads + 1u;
+constexpr uint32_t kIndicesPerQuad = 6u;
+constexpr uint32_t kPatchIndexCount = kPatchQuads * kPatchQuads * kIndicesPerQuad;
+
+/// A buffer grows by this factor, so a growing view reallocates rarely.
+constexpr size_t kBufferGrowth = 2u;
+constexpr size_t kMinBufferElements = 256u;
+
+/// How many of three neighbouring heights one of the next mip averages.
+constexpr size_t kHalvingTaps = 3u;
+
+/// The slots terrain/ground.glsl and terrain/normal.glsl read from.
+enum class TerrainSlot : uint32_t
+{
+    Terrains,
+    Heights,
+    Nodes,
+};
+constexpr uint32_t kSamplerSlot = 0u;
+
+static_assert(sizeof(TerrainConstants) == 80u, "Must match terrain/ground.glsl's Terrain.");
+static_assert(sizeof(TerrainNode) == 16u, "Must match terrain/ground.glsl's TerrainNode.");
+
+/// The weights of the three heights the next mip's height @p index covers,
+/// halving @p size of them.
+std::array<float, kHalvingTaps> HalvingWeights(uint32_t index, uint32_t size)
+{
+    if ((size & 1u) == 0u)
+    {
+        return {0.5f, 0.5f, 0.0f};
+    }
+    const float half = static_cast<float>(size / 2u);
+    const float whole = static_cast<float>(size);
+    const float place = static_cast<float>(index);
+    return {(half - place) / whole, half / whole, (place + 1.0f) / whole};
+}
+
+nvrhi::IndexBufferBinding PatchIndexBinding(nvrhi::IBuffer *indices)
+{
+    return nvrhi::IndexBufferBinding{.buffer = indices, .format = nvrhi::Format::R16_UINT, .offset = 0u};
+}
+
+void DrawPatches(nvrhi::ICommandList *commandList, uint32_t firstNode, uint32_t nodeCount)
+{
+    nvrhi::DrawArguments draw;
+    draw.vertexCount = kPatchIndexCount;
+    draw.instanceCount = nodeCount;
+    draw.startInstanceLocation = firstNode;
+    commandList->drawIndexed(draw);
+}
+
+} // namespace
+
+TerrainConstants MakeTerrainConstants(const TerrainBody &body, const TerrainFrame &frame, glm::dvec3 shadowOrigin)
+{
+    const TerrainPlace &place = body.place;
+    const glm::dvec3 camera = frame.camera - place.corner;
+    const glm::dvec2 over(camera.x, camera.z);
+    const glm::dvec2 eye = glm::floor(over / place.spacing);
+    const double repeats = 1.0 / static_cast<double>(body.textureSize);
+
+    TerrainConstants constants;
+    constants.eye = glm::ivec4(glm::ivec2(eye), static_cast<int32_t>(place.heightmap->size) - 1,
+                               static_cast<int32_t>(body.materialRow));
+    constants.grid = glm::vec4(glm::vec2(eye * place.spacing - over), static_cast<float>(place.spacing),
+                               frame.rangeScale * kTerrainMorphEnd);
+    constants.heights = glm::vec4(static_cast<float>(-camera.y), place.heightRange,
+                                  static_cast<float>(HeightAboveTerrain(place, frame.camera)), 0.0f);
+    // Only where in a repeat the camera is: the whole ones before it would
+    // cost the precision its textures are read with.
+    constants.texturing = glm::vec4(glm::vec2(glm::fract(over * repeats)), static_cast<float>(repeats), 0.0f);
+    constants.shadow = glm::vec4(glm::vec3(frame.camera - shadowOrigin), kPatchRangeScale * kTerrainMorphEnd);
+    return constants;
+}
+
+std::vector<uint16_t> HalveHeights(std::span<const uint16_t> heights, uint32_t size)
+{
+    const uint32_t half = size / 2u;
+    // The last height of an even count has no third to read, and takes none of it.
+    const uint32_t last = size - 1u;
+    std::vector<std::array<float, kHalvingTaps>> weights(half);
+    for (uint32_t index = 0; index < half; ++index)
+    {
+        weights[index] = HalvingWeights(index, size);
+    }
+    std::vector<uint16_t> halved(static_cast<size_t>(half) * half);
+    for (uint32_t z = 0; z < half; ++z)
+    {
+        for (uint32_t x = 0; x < half; ++x)
+        {
+            float sum = 0.0f;
+            for (uint32_t tapZ = 0; tapZ < kHalvingTaps; ++tapZ)
+            {
+                const size_t row = static_cast<size_t>(std::min(z * 2u + tapZ, last)) * size;
+                float across = 0.0f;
+                for (uint32_t tapX = 0; tapX < kHalvingTaps; ++tapX)
+                {
+                    across += weights[x][tapX] * static_cast<float>(heights[row + std::min(x * 2u + tapX, last)]);
+                }
+                sum += weights[z][tapZ] * across;
+            }
+            halved[static_cast<size_t>(z) * half + x] = static_cast<uint16_t>(std::lround(sum));
+        }
+    }
+    return halved;
+}
+
+bool TerrainRenderer::Initialize(const InitParams &params)
+{
+    using nvrhi::BindingLayoutItem;
+    _device = params.device;
+    _frameLayout = params.frameLayout;
+    _bindlessLayout = params.bindlessLayout;
+    _bindlessTable = params.bindlessTable;
+    if (_device == nullptr || _frameLayout == nullptr || _bindlessLayout == nullptr || _bindlessTable == nullptr)
+    {
+        return false;
+    }
+
+    _vertexShader = LoadSpirvShader(_device, params.vertexSpvPath, nvrhi::ShaderType::Vertex);
+    _depthVertexShader = LoadSpirvShader(_device, params.depthVertexSpvPath, nvrhi::ShaderType::Vertex);
+    _shadowVertexShader = LoadSpirvShader(_device, params.shadowVertexSpvPath, nvrhi::ShaderType::Vertex);
+    _pixelShader = LoadSpirvShader(_device, params.pixelSpvPath, nvrhi::ShaderType::Pixel);
+    if (_vertexShader == nullptr || _depthVertexShader == nullptr || _shadowVertexShader == nullptr ||
+        _pixelShader == nullptr)
+    {
+        Core::Log::Error("TerrainRenderer: the ground's shaders failed to load.");
+        return false;
+    }
+
+    nvrhi::BindingLayoutDesc viewLayout;
+    viewLayout.visibility = nvrhi::ShaderType::Vertex | nvrhi::ShaderType::Pixel;
+    viewLayout.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(TerrainSlot::Terrains)));
+    viewLayout.addItem(BindingLayoutItem::Texture_SRV(std::to_underlying(TerrainSlot::Heights)));
+    viewLayout.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(TerrainSlot::Nodes)));
+    viewLayout.addItem(BindingLayoutItem::Sampler(kSamplerSlot));
+    _viewLayout = _device->createBindingLayout(viewLayout);
+
+    nvrhi::BindingLayoutDesc shadowLayout;
+    shadowLayout.visibility = nvrhi::ShaderType::Vertex;
+    shadowLayout.addItem(BindingLayoutItem::PushConstants(0, sizeof(glm::mat4)));
+    shadowLayout.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(TerrainSlot::Terrains)));
+    shadowLayout.addItem(BindingLayoutItem::Texture_SRV(std::to_underlying(TerrainSlot::Heights)));
+    shadowLayout.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(TerrainSlot::Nodes)));
+    _shadowLayout = _device->createBindingLayout(shadowLayout);
+
+    // Clamped, so the ground's edge does not take the far side's heights.
+    nvrhi::SamplerDesc samplerDesc;
+    samplerDesc.setAllFilters(true);
+    samplerDesc.setAllAddressModes(nvrhi::SamplerAddressMode::ClampToEdge);
+    if (const Vulkan::VulkanContext *context = RenderSystem::GetVulkanContext())
+    {
+        samplerDesc.maxAnisotropy = std::min(context->GetMaxAnisotropy(), kTerrainAnisotropy);
+    }
+    _sampler = _device->createSampler(samplerDesc);
+
+    if (_viewLayout == nullptr || _shadowLayout == nullptr || _sampler == nullptr || !CreatePatch())
+    {
+        Core::Log::Error("TerrainRenderer: the ground's layouts, sampler or index buffer failed to create.");
+        return false;
+    }
+    return true;
+}
+
+bool TerrainRenderer::RebuildPipelines(const nvrhi::FramebufferInfo &framebufferInfo)
+{
+    if (_device == nullptr || _viewLayout == nullptr)
+    {
+        return false;
+    }
+    nvrhi::GraphicsPipelineDesc desc;
+    desc.primType = nvrhi::PrimitiveType::TriangleList;
+    desc.addBindingLayout(_frameLayout);    // set 0: the mesh pass's frame
+    desc.addBindingLayout(_bindlessLayout); // set 1: the material textures
+    desc.addBindingLayout(_viewLayout);     // set 2: the ground's own
+    // Wound counter-clockwise seen from above, the engine's front.
+    desc.renderState.rasterState.frontCounterClockwise = true;
+    desc.renderState.rasterState.cullMode = nvrhi::RasterCullMode::Back;
+    desc.renderState.depthStencilState.depthTestEnable = true;
+
+    // Depth alone, then each pixel shaded once for the ground the depth kept
+    // there: the two passes MeshPass draws solid meshes in, on its terms.
+    desc.VS = _depthVertexShader;
+    desc.renderState.depthStencilState.depthWriteEnable = true;
+    desc.renderState.depthStencilState.depthFunc = kSceneDepthNearer;
+    desc.renderState.blendState.targets[0].colorWriteMask = static_cast<nvrhi::ColorMask>(0);
+    _depthPipeline = _device->createGraphicsPipeline(desc, framebufferInfo);
+
+    desc.VS = _vertexShader;
+    desc.PS = _pixelShader;
+    desc.renderState.depthStencilState.depthWriteEnable = false;
+    desc.renderState.depthStencilState.depthFunc = kSceneDepthNearerOrSame;
+    desc.renderState.blendState.targets[0].colorWriteMask = nvrhi::ColorMask::All;
+    _litPipeline = _device->createGraphicsPipeline(desc, framebufferInfo);
+
+    if (_depthPipeline == nullptr || _litPipeline == nullptr)
+    {
+        Core::Log::Error("TerrainRenderer: the ground's pipelines failed to build.");
+        _depthPipeline = nullptr;
+        _litPipeline = nullptr;
+        return false;
+    }
+    return true;
+}
+
+bool TerrainRenderer::CreatePatch()
+{
+    std::vector<uint16_t> indices;
+    indices.reserve(kPatchIndexCount);
+    for (uint32_t z = 0; z < kPatchQuads; ++z)
+    {
+        for (uint32_t x = 0; x < kPatchQuads; ++x)
+        {
+            const uint16_t corner = static_cast<uint16_t>(z * kPatchVertexSide + x);
+            const uint16_t alongX = static_cast<uint16_t>(corner + 1u);
+            const uint16_t alongZ = static_cast<uint16_t>(corner + kPatchVertexSide);
+            const uint16_t across = static_cast<uint16_t>(alongZ + 1u);
+            // Counter-clockwise seen from above, split from the north-west
+            // corner to the south-east.
+            indices.insert(indices.end(), {corner, alongZ, across, corner, across, alongX});
+        }
+    }
+
+    nvrhi::BufferDesc desc;
+    desc.byteSize = indices.size() * sizeof(uint16_t);
+    desc.isIndexBuffer = true;
+    desc.debugName = "TerrainRenderer::PatchIndices";
+    desc.initialState = nvrhi::ResourceStates::IndexBuffer;
+    desc.keepInitialState = true;
+    _patchIndices = _device->createBuffer(desc);
+    if (_patchIndices == nullptr)
+    {
+        return false;
+    }
+    nvrhi::CommandListHandle upload = _device->createCommandList();
+    upload->open();
+    upload->writeBuffer(_patchIndices, indices.data(), desc.byteSize);
+    upload->close();
+    _device->executeCommandList(upload);
+    return true;
+}
+
+bool TerrainRenderer::Upload(nvrhi::ICommandList *commandList, GrowingBuffer &target, std::span<const std::byte> bytes,
+                             size_t stride)
+{
+    if (bytes.empty())
+    {
+        return target.buffer != nullptr;
+    }
+    const size_t count = bytes.size() / stride;
+    if (target.buffer == nullptr || count > target.capacity)
+    {
+        const size_t capacity = std::max({count, target.capacity * kBufferGrowth, kMinBufferElements});
+        nvrhi::BufferDesc desc;
+        desc.byteSize = capacity * stride;
+        desc.structStride = static_cast<uint32_t>(stride);
+        desc.debugName = "TerrainRenderer::Structured";
+        desc.initialState = nvrhi::ResourceStates::ShaderResource;
+        desc.keepInitialState = true;
+        target.buffer = _device->createBuffer(desc);
+        target.capacity = target.buffer != nullptr ? capacity : 0u;
+        // Every set names the buffer it replaced.
+        for (Ground &ground : _grounds)
+        {
+            ground.viewSet = nullptr;
+            ground.shadowSet = nullptr;
+        }
+        if (target.buffer == nullptr)
+        {
+            Core::Log::Warn("TerrainRenderer: a buffer for {} patches failed to allocate.", count);
+            return false;
+        }
+    }
+    commandList->writeBuffer(target.buffer, bytes.data(), bytes.size());
+    return true;
+}
+
+nvrhi::TextureHandle TerrainRenderer::CreateTexture(nvrhi::ICommandList *commandList,
+                                                    const Geometry::Heightmap &heightmap) const
+{
+    nvrhi::TextureDesc desc;
+    desc.width = heightmap.size;
+    desc.height = heightmap.size;
+    desc.mipLevels = static_cast<uint32_t>(std::bit_width(heightmap.size));
+    desc.format = nvrhi::Format::R16_UNORM;
+    desc.initialState = nvrhi::ResourceStates::ShaderResource;
+    desc.keepInitialState = true;
+    desc.debugName = "TerrainRenderer::Heights";
+    nvrhi::TextureHandle texture = _device->createTexture(desc);
+    if (texture == nullptr)
+    {
+        Core::Log::Error("TerrainRenderer: a {0} by {0} heightmap failed to allocate.", heightmap.size);
+        return nullptr;
+    }
+    commandList->writeTexture(texture, 0, 0, heightmap.heights.data(), heightmap.size * sizeof(uint16_t));
+    std::vector<uint16_t> coarser;
+    std::span<const uint16_t> finer = heightmap.heights;
+    uint32_t size = heightmap.size;
+    for (uint32_t mip = 1; mip < desc.mipLevels; ++mip)
+    {
+        std::vector<uint16_t> halved = HalveHeights(finer, size);
+        coarser = std::move(halved);
+        finer = coarser;
+        size /= 2u;
+        commandList->writeTexture(texture, 0, mip, coarser.data(), size * sizeof(uint16_t));
+    }
+    return texture;
+}
+
+TerrainRenderer::Ground *TerrainRenderer::FindGround(const Geometry::Heightmap *heightmap)
+{
+    const std::vector<Ground>::iterator found = std::ranges::find_if(
+        _grounds, [heightmap](const Ground &ground) { return ground.heightmap.get() == heightmap; });
+    return found != _grounds.end() ? &*found : nullptr;
+}
+
+void TerrainRenderer::Prepare(nvrhi::ICommandList *commandList, const TerrainFrame &frame, glm::dvec3 shadowOrigin)
+{
+    std::erase_if(_grounds,
+                  [&frame](const Ground &ground)
+                  {
+                      return std::ranges::none_of(frame.bodies, [&ground](const TerrainBody &body)
+                                                  { return body.place.heightmap == ground.heightmap; });
+                  });
+    if (frame.bodies.empty() || !IsValid())
+    {
+        return;
+    }
+    _shadowOrigin = shadowOrigin;
+    _constantsScratch.clear();
+    for (const TerrainBody &body : frame.bodies)
+    {
+        _constantsScratch.push_back(MakeTerrainConstants(body, frame, shadowOrigin));
+        if (FindGround(body.place.heightmap.get()) == nullptr)
+        {
+            // Kept without a texture if it fails, which then draws nothing,
+            // so it is not tried again every frame.
+            _grounds.push_back(Ground{.heightmap = body.place.heightmap,
+                                      .texture = CreateTexture(commandList, *body.place.heightmap),
+                                      .viewSet = nullptr,
+                                      .shadowSet = nullptr});
+        }
+    }
+    (void)Upload(commandList, _constants, std::as_bytes(std::span(_constantsScratch)), sizeof(TerrainConstants));
+    (void)Upload(commandList, _nodes, std::as_bytes(std::span(frame.nodes)), sizeof(TerrainNode));
+}
+
+void TerrainRenderer::DrawDepth(const RenderFrame &target, const TerrainFrame &frame, nvrhi::IBindingSet *frameBindings)
+{
+    DrawView(target, frame, frameBindings, _depthPipeline);
+}
+
+void TerrainRenderer::DrawLit(const RenderFrame &target, const TerrainFrame &frame, nvrhi::IBindingSet *frameBindings)
+{
+    DrawView(target, frame, frameBindings, _litPipeline);
+}
+
+void TerrainRenderer::DrawView(const RenderFrame &target, const TerrainFrame &frame, nvrhi::IBindingSet *frameBindings,
+                               nvrhi::IGraphicsPipeline *pipeline)
+{
+    using nvrhi::BindingSetItem;
+    if (pipeline == nullptr || frameBindings == nullptr || _constants.buffer == nullptr || _nodes.buffer == nullptr)
+    {
+        return;
+    }
+    for (const TerrainBody &body : frame.bodies)
+    {
+        Ground *ground = FindGround(body.place.heightmap.get());
+        if (body.nodeCount == 0u || ground == nullptr || ground->texture == nullptr)
+        {
+            continue;
+        }
+        if (ground->viewSet == nullptr)
+        {
+            nvrhi::BindingSetDesc set;
+            set.addItem(BindingSetItem::StructuredBuffer_SRV(std::to_underlying(TerrainSlot::Terrains), _constants.buffer));
+            set.addItem(BindingSetItem::Texture_SRV(std::to_underlying(TerrainSlot::Heights), ground->texture));
+            set.addItem(BindingSetItem::StructuredBuffer_SRV(std::to_underlying(TerrainSlot::Nodes), _nodes.buffer));
+            set.addItem(BindingSetItem::Sampler(kSamplerSlot, _sampler));
+            ground->viewSet = _device->createBindingSet(set, _viewLayout);
+            if (ground->viewSet == nullptr)
+            {
+                continue;
+            }
+        }
+        nvrhi::GraphicsState state;
+        state.pipeline = pipeline;
+        state.framebuffer = target.framebuffer;
+        state.addBindingSet(frameBindings);
+        state.addBindingSet(_bindlessTable);
+        state.addBindingSet(ground->viewSet);
+        state.indexBuffer = PatchIndexBinding(_patchIndices);
+        state.viewport.addViewportAndScissorRect(
+            nvrhi::Viewport(static_cast<float>(target.width), static_cast<float>(target.height)));
+        target.commandList->setGraphicsState(state);
+        DrawPatches(target.commandList, body.firstNode, body.nodeCount);
+    }
+}
+
+bool TerrainRenderer::EnsureShadowPipeline(const nvrhi::FramebufferInfo &info, ShadowBias bias)
+{
+    if (_shadowPipeline != nullptr && _shadowInfo == info && _shadowBias == bias)
+    {
+        return true;
+    }
+    nvrhi::GraphicsPipelineDesc desc;
+    desc.primType = nvrhi::PrimitiveType::TriangleList;
+    desc.VS = _shadowVertexShader;
+    desc.addBindingLayout(_shadowLayout);
+    desc.renderState = ShadowRenderState(bias.slope, bias.slopeClamp, ShadowProjection::Orthographic);
+    desc.renderState.rasterState.cullMode = nvrhi::RasterCullMode::Back;
+    _shadowPipeline = _device->createGraphicsPipeline(desc, info);
+    if (_shadowPipeline == nullptr)
+    {
+        Core::Log::Error("TerrainRenderer: the shadow pipeline failed to build.");
+        return false;
+    }
+    _shadowInfo = info;
+    _shadowBias = bias;
+    return true;
+}
+
+void TerrainRenderer::GatherShadowNodes(const TerrainFrame &frame, std::span<const ShadowDepthTarget> targets)
+{
+    _shadowScratch.clear();
+    _shadowRuns.clear();
+    for (const ShadowDepthTarget &target : targets)
+    {
+        // Open toward the sun, as for any caster: a ridge between the sun and
+        // the cascade shades it however far off it stands.
+        const Frustum frustum = Frustum::FromViewProjection(target.view.viewProjection).WithoutNearPlane();
+        for (uint32_t index = 0; index < frame.bodies.size(); ++index)
+        {
+            // At the detail an unzoomed view draws, whatever the camera's lens,
+            // so a kept cascade stays right when the player raises a scope.
+            const uint32_t first = static_cast<uint32_t>(_shadowScratch.size());
+            SelectTerrainNodes(frame.bodies[index].place,
+                               TerrainGridView{.camera = frame.camera,
+                                               .frustumOrigin = _shadowOrigin,
+                                               .frustum = &frustum,
+                                               .drawDistance = std::numeric_limits<float>::max()},
+                               index, _shadowScratch);
+            _shadowRuns.push_back(ShadowRun{
+                    .firstNode = first, .nodeCount = static_cast<uint32_t>(_shadowScratch.size()) - first});
+        }
+    }
+}
+
+void TerrainRenderer::DrawShadows(nvrhi::ICommandList *commandList, const TerrainFrame &frame,
+                                  std::span<const ShadowDepthTarget> targets, ShadowBias bias)
+{
+    using nvrhi::BindingSetItem;
+    if (targets.empty() || frame.bodies.empty() || _constants.buffer == nullptr ||
+        !EnsureShadowPipeline(targets.front().framebuffer->getFramebufferInfo(), bias))
+    {
+        return;
+    }
+    GatherShadowNodes(frame, targets);
+    if (_shadowScratch.empty() ||
+        !Upload(commandList, _shadowNodes, std::as_bytes(std::span(_shadowScratch)), sizeof(TerrainNode)))
+    {
+        return;
+    }
+    for (size_t run = 0; run < _shadowRuns.size(); ++run)
+    {
+        const ShadowDepthTarget &target = targets[run / frame.bodies.size()];
+        Ground *ground = FindGround(frame.bodies[run % frame.bodies.size()].place.heightmap.get());
+        if (_shadowRuns[run].nodeCount == 0u || ground == nullptr || ground->texture == nullptr)
+        {
+            continue;
+        }
+        if (ground->shadowSet == nullptr)
+        {
+            nvrhi::BindingSetDesc set;
+            set.addItem(BindingSetItem::PushConstants(0, sizeof(glm::mat4)));
+            set.addItem(BindingSetItem::StructuredBuffer_SRV(std::to_underlying(TerrainSlot::Terrains), _constants.buffer));
+            set.addItem(BindingSetItem::Texture_SRV(std::to_underlying(TerrainSlot::Heights), ground->texture));
+            set.addItem(BindingSetItem::StructuredBuffer_SRV(std::to_underlying(TerrainSlot::Nodes), _shadowNodes.buffer));
+            ground->shadowSet = _device->createBindingSet(set, _shadowLayout);
+            if (ground->shadowSet == nullptr)
+            {
+                continue;
+            }
+        }
+        nvrhi::GraphicsState state;
+        state.pipeline = _shadowPipeline;
+        state.framebuffer = target.framebuffer;
+        state.addBindingSet(ground->shadowSet);
+        state.indexBuffer = PatchIndexBinding(_patchIndices);
+        state.viewport.addViewportAndScissorRect(ShadowViewViewport(target.view));
+        commandList->setGraphicsState(state);
+        commandList->setPushConstants(&target.view.viewProjection, sizeof(glm::mat4));
+        DrawPatches(commandList, _shadowRuns[run].firstNode, _shadowRuns[run].nodeCount);
+    }
+}
+
+} // namespace Assisi::Render
