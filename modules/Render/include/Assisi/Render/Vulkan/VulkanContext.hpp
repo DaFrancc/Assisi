@@ -47,6 +47,13 @@ enum class Validation
     Required,
 };
 
+/// @brief The present mode to use, of the ones a surface has @p offered.
+///
+/// Without vsync that is IMMEDIATE, or else MAILBOX, which also never waits for
+/// the display but shows only whole frames; some Wayland desktops offer only the
+/// second. FIFO, which every surface has, when neither is offered.
+[[nodiscard]] VkPresentModeKHR PresentModeFor(bool vsync, std::span<const VkPresentModeKHR> offered);
+
 /// @brief Owns the Vulkan instance/device/swapchain and the NVRHI device wrapping them.
 ///
 /// Move-only; there is only ever meant to be one of these per window. Construct via
@@ -87,15 +94,15 @@ public:
     /// at the new framebuffer size. Waits for the device to go idle first.
     void Resize(uint32_t width, uint32_t height);
 
-    /// @brief Selects vsync (FIFO) or no-vsync (IMMEDIATE) presentation, recreating
-    /// the swapchain at its current extent. No-op if already in the requested state.
-    /// If the device doesn't support IMMEDIATE, no-vsync falls back to FIFO (a warning
-    /// is logged) — so IsVSyncEnabled() may report true even after SetVSync(false).
+    /// @brief Asks for presentation with or without vsync, recreating the swapchain
+    /// at its current extent. No-op when asked for the same as last time, so it can
+    /// be called every frame. A surface that cannot present without vsync keeps it,
+    /// with a warning, and IsVSyncEnabled() goes on reporting true.
     /// Waits for the device to go idle first.
     void SetVSync(bool enabled);
 
     /// @brief Whether the swapchain is currently presenting with vsync (FIFO).
-    [[nodiscard]] bool IsVSyncEnabled() const { return _vsyncEnabled; }
+    [[nodiscard]] bool IsVSyncEnabled() const { return _presentMode == VK_PRESENT_MODE_FIFO_KHR; }
 
     /// @brief GPU execution time of the most recently completed frame, in
     /// milliseconds, from a timer query spanning the whole command list. 0 until
@@ -227,11 +234,8 @@ private:
     /// and a later Resize() can retry cleanly.
     void ResetToNoSwapchain();
 
-    /// @brief The present mode CreateSwapchainResources() should use for the current
-    /// vsync state: FIFO when vsync is on (always supported), otherwise IMMEDIATE if
-    /// the device offers it, falling back to FIFO. The fallback writes _vsyncEnabled
-    /// back to true so IsVSyncEnabled() reports the mode actually in use.
-    [[nodiscard]] VkPresentModeKHR ChoosePresentMode();
+    /// @brief The present mode for what SetVSync last asked, of those the surface has.
+    [[nodiscard]] VkPresentModeKHR ChoosePresentMode() const;
 
     /// Installs the validation debug messenger; no-op while nothing validates.
     void CreateDebugMessenger();
@@ -246,7 +250,10 @@ private:
     VkSwapchainKHR _swapchain = VK_NULL_HANDLE;
     VkFormat _swapchainFormat = VK_FORMAT_UNDEFINED;
     VkFormat _depthFormat = VK_FORMAT_UNDEFINED;
-    bool _vsyncEnabled = true; // FIFO by default; see ChoosePresentMode()
+    VkPresentModeKHR _presentMode = VK_PRESENT_MODE_FIFO_KHR; // the swapchain's own
+    // What was asked for, which the surface may not have been able to give. Kept
+    // apart from _presentMode so that asking again is not taken for a change.
+    bool _vsyncRequested = true;
     // Set when acquire/present reports VK_ERROR_OUT_OF_DATE_KHR. The window resize
     // callback only fires on a dimension change, so a *same-size* stale event
     // (display-mode / refresh-rate change, monitor hot-plug, compositor restart)

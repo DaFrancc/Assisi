@@ -13,6 +13,7 @@ add_executable(Assisi-Render-Tests
   TestLocalShadowViews.cpp
   TestMeshSkinner.cpp
   TestPostProcessChain.cpp
+  TestPresentMode.cpp
   TestShadowAtlas.cpp
   TestShadowCadence.cpp
   TestShadowCascades.cpp

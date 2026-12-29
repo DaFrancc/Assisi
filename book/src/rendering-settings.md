@@ -415,7 +415,8 @@ choice. It is closed unless you open it: set `playerSetsWater` to `true` in
   ignored.
 - **`"fpsLimit"`** draws as fast as `fpsLimit` allows, or as fast as it can with
   `-1`. A frame can then be shown partway through the display's refresh, which
-  shows as a horizontal tear.
+  shows as a horizontal tear, except on a desktop that only shows whole frames. A
+  display that cannot go without VSync keeps it, and the log says so.
 - **`snap`** is explained in [Game settings](game-settings.md).
 
 ## What to turn down first
