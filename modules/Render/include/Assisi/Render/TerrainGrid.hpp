@@ -10,6 +10,7 @@
 /// below. A square's lowest and highest point only decide whether it is in
 /// view.
 
+#include <Assisi/Geometry/GroundRules.hpp>
 #include <Assisi/Geometry/Heightmap.hpp>
 #include <Assisi/Math/GLM.hpp>
 #include <Assisi/Render/Frustum.hpp>
@@ -75,10 +76,14 @@ struct TerrainGridView
 struct TerrainBody
 {
     TerrainPlace place;
-    /// Metres the material's textures cover before they repeat.
+    /// Which of its materials is where, or null when the first covers it all.
+    std::shared_ptr<const Geometry::GroundMap> groundMap{};
+    /// Changes whenever what its materials look like does.
+    uint64_t materialsVersion = 0u;
+    /// Metres a material's textures cover before they repeat.
     float textureSize = 1.0f;
-    /// The material's row in the material table.
-    uint32_t materialRow = 0u;
+    /// Where its materials start in the frame's materialRows.
+    uint32_t firstMaterial = 0u;
     uint32_t firstNode = 0u;
     uint32_t nodeCount = 0u;
 };
@@ -90,6 +95,8 @@ struct TerrainFrame
     /// camera still casts shadows into view.
     std::vector<TerrainBody> bodies;
     std::vector<TerrainNode> nodes;
+    /// The row in the material table of each material of each terrain.
+    std::vector<uint32_t> materialRows;
     glm::dvec3 camera{0.0};
     /// The camera's TerrainRangeScale.
     float rangeScale = kPatchRangeScale;
@@ -98,6 +105,7 @@ struct TerrainFrame
     {
         bodies.clear();
         nodes.clear();
+        materialRows.clear();
     }
 };
 

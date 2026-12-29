@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "type": "MaterialData",
+  "BaseColorFactor": [
+    1,
+    1,
+    1,
+    1.0
+  ],
+  "BaseColorTexture": {
+    "guid": "1773d73a-6278-4001-a3dc-39dd25f1c647",
+    "path": "textures/ground_grass.png"
+  },
+  "MetallicFactor": 0.0,
+  "RoughnessFactor": 0.95,
+  "NormalScale": 1.0,
+  "OcclusionStrength": 1.0,
+  "EmissiveFactor": [
+    0.0,
+    0.0,
+    0.0
+  ]
+}

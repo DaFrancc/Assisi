@@ -1,0 +1,63 @@
+{
+  "entities": [
+    {
+      "name": "Camera",
+      "components": {
+        "Camera": {"farZ":3000,"fovDegrees":60,"isActive":true,"nearZ":0.1},
+        "Transform": {"position":[60,34,60],"rotation":[0.9936,-0.11206,-0.01419,-0.0016],"scale":[1,1,1]}
+      }
+    },
+    {
+      "name": "Sun",
+      "components": {
+        "DirectionalLight": {"color":[1,0.95,0.86],"direction":[0.5,-0.7,-0.35],"intensity":3},
+        "Skybox": {"preset":0}
+      }
+    },
+    {
+      "name": "Ground",
+      "components": {
+        "Collider": {"friction":0.8,"shape":6},
+        "Terrain": {
+          "heightmap": {"guid":"a04a5eb7-5ea0-462a-bcfb-79eded388f95","path":"heightmaps/terrain_check.png"},
+          "material": {"guid":"a16b48f6-caec-481f-afd2-9c4662523a77","path":"materials/ground_grass.amat"},
+          "steepMaterial": {"guid":"18196c71-e013-4c7d-944b-16da06c85756","path":"materials/ground_rock.amat"},
+          "areaMap": {"guid":"95f03be4-a7eb-40cb-a772-628b211ad797","path":"masks/ground_check_areas.png"},
+          "areas": [
+            {"flatMaterial":{"guid":"799145fa-1229-4a2d-8bb3-e1d47b99ba84","path":"materials/ground_dirt.amat"},"steepMaterial":{"guid":"18196c71-e013-4c7d-944b-16da06c85756","path":"materials/ground_rock.amat"},"layers":[],"changes":[],"grey":100,"edge":0}
+          ],
+          "borders": [
+            {"flatMaterial":{"guid":"81a979ac-1cf7-4b64-ba11-e5c75471c11e","path":"materials/ground_mud.amat"},"steepMaterial":{"guid":"18196c71-e013-4c7d-944b-16da06c85756","path":"materials/ground_rock.amat"},"layers":[],"changes":[],"stripWidth":14,"firstGrey":0,"secondGrey":100,"edge":1}
+          ],
+          "paint": [
+            {"mask":{"guid":"444751ab-49a8-49ef-adea-48c1c1401c75","path":"masks/ground_check_path.png"},"material":{"guid":"8052e47c-5162-4020-bbf6-ad1eea8d50df","path":"materials/ground_gravel.amat"}}
+          ],
+          "layers": [
+            {"material":{"guid":"772f1b82-d40c-465d-a29d-e3397f0c3c96","path":"materials/ground_snow.amat"},"minSlope":0,"maxSlope":50,"slopeFade":10,"minHeight":85,"maxHeight":100000,"heightFade":12}
+          ],
+          "changes": [],
+          "width": 1024,
+          "lowest": -20,
+          "highest": 140,
+          "textureSize": 4,
+          "materialSpacing": 1.5,
+          "edge": 0
+        },
+        "Transform": {"position":[0,0,0],"rotation":[1,0,0,0],"scale":[1,1,1]}
+      }
+    },
+    {
+      "name": "Route across the ground",
+      "components": {
+        "CameraLinePath": {"from":[-60,45,250],"lookAlongPath":true,"lookAt":[0,0,0],"order":0,"seconds":5,"to":[40,45,-100]}
+      }
+    },
+    {
+      "name": "Route above the ground",
+      "components": {
+        "CameraCirclePath": {"center":[0,0,0],"height":250,"lookAt":[0,20,0],"order":1,"radius":400,"seconds":5,"startDegrees":0,"sweepDegrees":360}
+      }
+    }
+  ],
+  "version": 2
+}

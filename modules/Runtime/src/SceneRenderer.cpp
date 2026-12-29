@@ -77,6 +77,8 @@ constexpr const char *kTerrainVertexShader = "shaders/terrain.vert.spv";
 constexpr const char *kTerrainDepthVertexShader = "shaders/terrain.vert.depth.spv";
 constexpr const char *kTerrainShadowVertexShader = "shaders/terrain.vert.shadow.spv";
 constexpr const char *kTerrainPixelShader = "shaders/mesh.frag.terrain.spv";
+constexpr const char *kTerrainPictureShader = "shaders/terrain_picture.comp.spv";
+constexpr const char *kTerrainPictureMipShader = "shaders/terrain_picture.comp.mip.spv";
 
 // The frame's fog constants, coloured by @p sky when the scene has one and by
 // the fog's own colour when it does not. Off unless @p drawn, but coloured all
@@ -222,16 +224,21 @@ bool SceneRenderer::Initialize(const InitParams &params)
     }
 
     // Non-fatal: without it a level's ground is not drawn.
-    _terrainAssets = TerrainAssets{.heightmaps = params.assets, .materials = params.materials};
+    _groundMaps.Initialize(params.jobs);
+    _terrainAssets =
+        TerrainAssets{.heightmaps = params.assets, .materials = params.materials, .groundMaps = &_groundMaps};
     if (!_terrainRenderer.Initialize(
             Render::TerrainRenderer::InitParams{.device = _device,
                                                 .frameLayout = _meshPass.FrameBindingLayout(),
                                                 .bindlessLayout = params.bindlessLayout,
                                                 .bindlessTable = params.bindlessTable,
+                                                .materialTable = params.materialTable,
                                                 .vertexSpvPath = kTerrainVertexShader,
                                                 .depthVertexSpvPath = kTerrainDepthVertexShader,
                                                 .shadowVertexSpvPath = kTerrainShadowVertexShader,
-                                                .pixelSpvPath = kTerrainPixelShader}) ||
+                                                .pixelSpvPath = kTerrainPixelShader,
+                                                .pictureSpvPath = kTerrainPictureShader,
+                                                .pictureMipSpvPath = kTerrainPictureMipShader}) ||
         !_terrainRenderer.RebuildPipelines(params.framebufferInfo))
     {
         Core::Log::Warn("SceneRenderer: ground from heightmaps unavailable (its pipelines failed to initialise).");
@@ -563,6 +570,7 @@ void SceneRenderer::PrepareTerrain(nvrhi::ICommandList *commandList, const ECS::
 {
     ASSISI_PROFILE_SCOPE("terrain-gather");
     _terrainFrame.Clear();
+    _groundMaps.DropUnused();
     if (_terrainRenderer.IsValid())
     {
         const Render::Frustum frustum = Render::Frustum::FromViewProjection(viewProjection);

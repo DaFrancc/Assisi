@@ -89,16 +89,102 @@ hidden while you play.
 While you drag a number in the inspector with solid ground selected, the lines
 stay as they were and catch up when you let go.
 
+## Cover it with several materials
+
+Start with a few picks. They already give grass on the flat, rock on the slopes
+and a different ground in each part of the map. Change single numbers later, only
+where the result isn't what you want.
+
+`levels/GroundCheck.alvl` uses everything below. Open it to see each part at work.
+
+### Step 1: Pick a steep material
+
+Set `steepMaterial` on the `Terrain`, such as to rock. The ground turns from
+`material` to it where it is steeper than about 35 degrees.
+
+### Step 2: Mark the areas
+
+An **area** is a part of the map with its own ground, such as a forest or a
+swamp. A picture says where each one is:
+
+1. Paint a square, greyscale, 8-bit `.png` of the map seen from above, north at
+   the top. Fill each area with one grey of its own, such as 0 for the meadow and
+   100 for the swamp. Use a hard brush: a soft one leaves other greys between two
+   areas.
+2. Put it under `assets/`, right-click it in the asset browser, choose **Use as**,
+   then **ground mask**.
+3. Set the `Terrain`'s `areaMap` to it.
+4. Under `areas`, press **+ Add**. Set `grey` to the area's grey, and
+   `flatMaterial` and `steepMaterial` to what covers it. Leave `steepMaterial`
+   empty to cover its slopes as its flat ground.
+
+A grey with no entry in `areas` is covered by the `Terrain`'s own materials.
+
+### Step 3: Pick how areas meet
+
+Each area has an `edge`, and so does the `Terrain` for the ground outside them:
+
+| `edge` | How it turns into the area beside it |
+|---|---|
+| `Soft` | Mixed over several metres, along a ragged line. |
+| `Hard` | At once, along a nearly straight line. |
+| `Wide` | Slowly, over tens of metres. |
+
+Where two areas meet, the harder of their two edges is used.
+
+### Step 4: Change what you don't like
+
+The ground updates as you change each of these:
+
+- **A number.** Open `changes` on the `Terrain`, an area or a border. It lists the
+  slope where the steep material starts, how gradually it does, and how wide and
+  how ragged the edge is. Grey numbers follow your picks. Drag one to set it
+  yourself: it then stays as you set it, whatever you pick. **Reset** makes it
+  follow the picks again.
+- **One more material,** such as snow on the high ground. Add it to `layers` and
+  set the heights and slopes it lies between. The `Terrain`'s own layers cover
+  the areas that have no materials of their own; the others have their own
+  `layers`.
+- **One border.** Add it to `borders` with the greys of its two areas, and it
+  replaces what their own edges say. Give it a `stripWidth` and a `flatMaterial`
+  to lay a strip between them, such as mud around a lake.
+- **A path, or anything else drawn by hand.** Paint another greyscale picture,
+  white where the material goes, black where it doesn't and grey where it only
+  partly covers. Make it a **ground mask** too, then add it to `paint` with its
+  material. Paint lies over everything else, and later entries over earlier ones.
+
+### Choose textures for ground
+
+- **1024 pixels is enough** for a texture that covers 4 metres.
+- **Give rough ground an occlusion map.** Where two materials meet, the high parts
+  of one stand out of the other, such as stones out of sand. The heights come from
+  the occlusion map, or from how bright the colour is when there is none.
+- **Avoid one striking detail.** The engine evens out large light and dark patches
+  with distance, so repeats don't show in rows. Near the camera, a single white
+  stone still appears once in every repeat.
+
 ## `Terrain` fields
 
 | Field | Meaning |
 |---|---|
 | `heightmap` | The heightmap. Nothing is drawn without one. |
-| `material` | What covers the ground. Its textures repeat across all of it, their top to the north. |
+| `material` | What covers the ground, or its flatter parts when there is a `steepMaterial`. |
+| `steepMaterial` | What covers steep ground. Without one, slopes look as flat ground does. |
+| `areaMap` | The ground mask whose greys say which area each spot is in. |
+| `areas` | What covers each area. |
+| `borders` | Where two areas meet in a way of their own. |
+| `paint` | Materials painted by hand, each with its mask. |
+| `layers` | More materials, each between two slopes and two heights. |
+| `changes` | The numbers set by hand. |
+| `edge` | How ground outside every area turns into an area beside it. |
 | `width` | Metres along each side. |
 | `lowest` | Where black is, in metres above the entity. |
 | `highest` | Where white is, in metres above the entity. |
-| `textureSize` | Metres the material's textures cover before they repeat. |
+| `textureSize` | Metres the materials' textures cover before they repeat. |
+| `materialSpacing` | Metres between the points that remember which material is where. See [What ground costs](#what-ground-costs). |
+
+Textures lie with their top to the north. On steep ground they are laid from the
+side instead, so they don't stretch down a cliff.
 
 A level can have several `Terrain`s. They don't blend into each other: where two
 meet, their edges must be at the same heights.
@@ -135,14 +221,22 @@ the [camera](rendering-camera.md) is all it takes.
 The light on the ground is worked out from the whole heightmap at every distance,
 so far hills keep their shape however coarse their patches are.
 
-A level isn't ready to play until its heightmaps have loaded, so nobody sees it
-without its ground.
+Which materials cover the ground is worked out once, when the level loads, and
+again in the editor when you change something. The result is a grid of points,
+each remembering the two strongest materials there and how they mix. Far away, the
+engine draws one small picture of the whole ground's colours instead of the
+materials, and fades from one to the other.
+
+A level isn't ready to play until its heightmaps and materials are ready, so nobody
+sees it without its ground.
 
 ## Limits
 
 - **Solid ground is slow to change.** Changing the heightmap, width or heights
   while playing builds it again, which freezes a large map for a moment.
-- **One material covers all of it.**
+- **At most 256 materials cover one `Terrain`.** The rest are left out, and the
+  log says so.
+- **Two materials mix at any spot.** Where three meet, the weakest is left out.
 - **It has no holes.** A cave's mouth has to be a model that hides the ground.
 - **It casts shadows from the sun only,** not from spot and point lights.
 - **It is seen from above.** From underneath, the ground is not drawn.
@@ -155,21 +249,37 @@ and is drawn into the [sun's shadows](rendering-shadows.md). The cost grows with
 how much of the screen the ground covers, and hardly at all with how large the
 map is. A level without a `Terrain` pays nothing.
 
-Measured on an AMD RX 9070 XT with the
+Measured on an AMD RX 9070 XT, with the camera standing still a few metres above
+the ground and the
 [benchmark's settings](rendering-debugging.md#benchmarking-a-level-along-a-camera-route)
-(1080p, 8× MSAA, Ultra shadows), in milliseconds of each frame:
+(1080p, 8× MSAA, Ultra shadows). Each number is the two ground passes together, in
+milliseconds of each frame:
 
 | | Hills 1 km wide | Mountains 6 km wide |
 |---|---|---|
-| The two ground passes, standing still | 0.26 | 0.37 |
-| The two ground passes, flying low at 70 metres a second | 0.25 | 0.33 |
-| All of the sun's shadows, flying low | 0.04 | 0.05 |
-| The whole frame, flying low | 0.59 | 0.66 |
+| One material | 0.66 | 0.60 |
+| Several materials, areas, a border and paint | 0.79 | 0.68 |
 
-A game at 60 frames a second has 16.7 milliseconds for each. The 6 kilometre map
-has 36 times the ground of the other and costs a tenth of a millisecond more,
-partly because its mountains fill more of the view. Standing still costs nothing
-for shadows, which are kept from one frame to the next.
+The mountains are the average of four places. A game at 60 frames a second has 16.7
+milliseconds for each frame. At most two materials are drawn at any spot, so what
+costs more is how much of the screen is a border between two, not how many the map
+has. Ground in the sun's
+shadows adds about 0.05 milliseconds while the camera moves, and nothing while it
+stands still.
 
-A heightmap also takes graphics memory: about 3 megabytes at 1025 pixels, 45 at
-4097 and 180 at 8193.
+A heightmap takes graphics memory: about 3 megabytes at 1025 pixels, 45 at 4097
+and 180 at 8193. Ground of several materials also remembers which is where, once in
+graphics memory and once in ordinary memory. How much depends on
+`materialSpacing`. On a map 6 kilometres wide:
+
+| `materialSpacing` | Each copy | Work when the level loads |
+|---|---|---|
+| `1.5` | 67 megabytes | 0.11 seconds |
+| `3` | 17 megabytes | 0.06 seconds |
+
+Use `3` on a map that large. Borders are a little softer up close, and it draws
+just as fast. A map 1 kilometre wide takes about 1 megabyte at `1.5`.
+
+The picture of far ground adds up to 22 megabytes of graphics memory. Each
+material's textures are loaded once, however much ground they cover, and only those
+the `Terrain` uses are loaded.

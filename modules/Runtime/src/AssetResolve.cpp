@@ -4,6 +4,7 @@
 #include <Assisi/Runtime/AssetResolve.hpp>
 
 #include <Assisi/Runtime/SkinnedMeshPose.hpp>
+#include <Assisi/Runtime/TerrainRules.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -97,7 +98,10 @@ void ResolveSceneAssets(ECS::Scene &scene, Render::AssetCache &cache)
     // looks each up again as it draws.
     for (auto [entity, terrain] : scene.Query<ECS::Terrain>())
     {
-        (void)cache.ResolveMaterial(terrain.material);
+        for (const Core::AssetId &material : TerrainSetupOf(terrain).materials)
+        {
+            (void)cache.ResolveMaterial(material);
+        }
     }
 
     // Bound here as well as before each evaluation, so a freshly loaded skinned

@@ -1,0 +1,10 @@
+{
+  "guid": "35c62814-078a-42ad-9a74-b6d3be9b3a1a",
+  "type": "AssetSidecar",
+  "uses": [
+    {
+      "kind": "texture"
+    }
+  ],
+  "version": 1
+}

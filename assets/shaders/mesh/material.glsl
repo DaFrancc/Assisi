@@ -66,6 +66,23 @@ struct Surface
     float alpha;           // base colour alpha; read by the ASSISI_ALPHA_BLEND build
 };
 
+// Geometric specular antialiasing: widen roughness by the normal's variance
+// across the pixel, by at most @p most; zero leaves it as it is. Call outside
+// any branch that can differ within a quad.
+Surface WidenRoughness(Surface s, float most)
+{
+    vec3  dNdx     = dFdx(s.normal);
+    vec3  dNdy     = dFdy(s.normal);
+    float variance = kSpecAaScreenSpaceVariance * (dot(dNdx, dNdx) + dot(dNdy, dNdy));
+    float kernel   = min(2.0 * variance, most);
+    float a        = s.roughness * s.roughness;
+    s.roughness    = sqrt(sqrt(clamp(a * a + kernel, 0.0, 1.0)));
+    return s;
+}
+
+#ifdef ASSISI_TERRAIN
+#include "terrain/surface.glsl"
+#else
 Surface SampleMaterial()
 {
     Surface s;
@@ -105,19 +122,12 @@ Surface SampleMaterial()
     s.followSmoothing = (mat.flags.x & kMatFlagShadowsFollowSmoothing) != 0u;
     s.normalMapped    = (mat.flags.x & kMatFlagHasNormalTexture) != 0u;
 
-#ifdef ASSISI_TERRAIN
-    vec3 N = TerrainNormal();
-    // It bends away from the drawn patch as a normal map's does, so light is
-    // kept off it past that patch's horizon in the same way.
-    s.normalMapped = true;
-#else
     // A back face (double-sided pipelines only) faces the viewer with -N.
     vec3 N = normalize(vNormal);
     if (!gl_FrontFacing)
     {
         N = -N;
     }
-#endif
     if ((mat.flags.x & kMatFlagHasNormalTexture) != 0u)
     {
         // Gram-Schmidt the tangent against N, with an arbitrary perpendicular
@@ -147,18 +157,12 @@ Surface SampleMaterial()
         s.normal = N;
     }
 
-    // Geometric specular antialiasing: widen roughness by the normal's variance
-    // across the pixel, capped by the material's clamp. Derivatives are safe in
-    // this branch because the flag is uniform across a quad.
+    // Safe in this branch because the flag is uniform across a quad.
     if ((mat.flags.x & kMatFlagSpecularAntiAliasing) != 0u)
     {
-        vec3  dNdx     = dFdx(s.normal);
-        vec3  dNdy     = dFdy(s.normal);
-        float variance = kSpecAaScreenSpaceVariance * (dot(dNdx, dNdx) + dot(dNdy, dNdy));
-        float kernel   = min(2.0 * variance, mat.metalRoughOcclusion.w);
-        float a        = s.roughness * s.roughness;
-        s.roughness    = sqrt(sqrt(clamp(a * a + kernel, 0.0, 1.0)));
+        s = WidenRoughness(s, mat.metalRoughOcclusion.w);
     }
 
     return s;
 }
+#endif

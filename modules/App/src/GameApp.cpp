@@ -491,7 +491,8 @@ bool GameApp::SetupRenderer()
                                      .bindlessTable = _assetCache.BindlessTable(),
                                      .materialTable = _assetCache.MaterialTableBuffer(),
                                      .materials = &_assetCache,
-                                     .assets = &GetAssets()}))
+                                     .assets = &GetAssets(),
+                                     .jobs = &Jobs()}))
     {
         Core::Log::Error("Game: the scene render path failed to build; there is nothing to draw with.");
         return false;
@@ -665,7 +666,7 @@ void GameApp::OnUpdate(float dt)
                 {
                     return;
                 }
-                UpgradeStreamingAssets(world.scene, _assetCache, &GetAssets(), world.streamingPending);
+                UpgradeStreamingAssets(world.scene, _assetCache, _sceneRenderer.get(), world.streamingPending);
 
                 // Immediately after the upgrade, so the flag being read is the one
                 // that pass just wrote. A world whose assets have all settled runs

@@ -1,0 +1,103 @@
+#version 450
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+
+// The picture of a whole ground that is drawn of it far away: each texel the
+// average colour of the materials there, and in alpha how rough they are.
+//
+// ASSISI_MIP builds the step that makes each smaller mip from the one above.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+// Mirrors Render::TerrainPictureConstants.
+layout(push_constant) uniform PictureConstants
+{
+    uint  size;         // the mip written, in texels along a side
+    uint  firstRow;     // where the ground's materials start
+    float metres;       // along a side of the ground
+    uint  unused;
+} pc;
+
+layout(binding = 384, rgba8) uniform writeonly image2D uPicture;
+
+#ifdef ASSISI_MIP
+layout(binding = 0) uniform texture2D uAbove;
+
+vec4 TexelAt(ivec2 texel)
+{
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        vec4 above = texelFetch(uAbove, texel * 2 + ivec2(i & 1, i >> 1), 0);
+        sum += vec4(above.rgb * above.rgb, above.a);
+    }
+    return sum * 0.25;
+}
+#else
+// The leading members of mesh/material.glsl's MaterialRow, and room for the
+// rest.
+struct MaterialRow
+{
+    vec4  baseColorFactor;
+    vec4  emissiveFactorNormalScale;
+    vec4  metalRoughOcclusion;
+    vec4  specularColorIor;
+    vec4  openPbrParams;
+    uvec4 flags;
+    uvec4 texIndices;
+    uvec4 texIndicesEmissive;
+};
+
+layout(binding = 0) uniform utexture2D uGroundPoints;
+layout(std430, binding = 1) readonly buffer GroundRows { uint groundRows[]; };
+layout(std430, binding = 2) readonly buffer Materials { MaterialRow materials[]; };
+layout(binding = 3) uniform texture2D uGroundNoise;
+layout(binding = 128) uniform sampler uSampler;
+layout(set = 1, binding = 0) uniform texture2D uTextures[];
+
+#define GROUND_NOISE_SAMPLER uSampler
+#include "terrain/cover.glsl"
+
+// Past any texture's last mip, which holds its average.
+const float kAverageMip = 16.0;
+// Looks along each side of a texel, since a texel may cover several points.
+const int kLooks = 2;
+
+vec4 AverageOf(uint material)
+{
+    MaterialRow mat   = materials[groundRows[pc.firstRow + material]];
+    vec3  color     = textureLod(sampler2D(uTextures[nonuniformEXT(mat.texIndices.x)], uSampler), vec2(0.5),
+                                 kAverageMip).rgb;
+    float roughness = textureLod(sampler2D(uTextures[nonuniformEXT(mat.texIndices.z)], uSampler), vec2(0.5),
+                                 kAverageMip).g;
+    return vec4(color * mat.baseColorFactor.rgb * mat.openPbrParams.x, roughness * mat.metalRoughOcclusion.y);
+}
+
+vec4 TexelAt(ivec2 texel)
+{
+    vec2 points = vec2(textureSize(uGroundPoints, 0) - 1);
+    vec4 sum    = vec4(0.0);
+    for (int i = 0; i < kLooks * kLooks; ++i)
+    {
+        vec2      along = (vec2(texel) + (vec2(i % kLooks, i / kLooks) + 0.5) / float(kLooks)) / float(pc.size);
+        GroundMix both  = GroundMixAt(GroundBend(along * points));
+        sum += mix(AverageOf(both.first), AverageOf(both.second), ShownShare(2.0 * both.share - 1.0, 0.0));
+    }
+    sum /= float(kLooks * kLooks);
+    vec2 place = (vec2(texel) + 0.5) / float(pc.size) * pc.metres;
+    return vec4(sum.rgb * GroundShade(place), sum.a);
+}
+#endif
+
+void main()
+{
+    if (any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(pc.size))))
+    {
+        return;
+    }
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    vec4  value = clamp(TexelAt(texel), 0.0, 1.0);
+    // Square-rooted, which keeps dark ground from banding in eight bits.
+    imageStore(uPicture, texel, vec4(sqrt(value.rgb), value.a));
+}

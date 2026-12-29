@@ -31,6 +31,7 @@
 #include <Assisi/Editor/InspectorFieldChrome.hpp>
 #include <Assisi/Editor/ListEdit.hpp>
 #include <Assisi/Editor/SplineFields.hpp>
+#include <Assisi/Editor/TerrainFields.hpp>
 #include <Assisi/Runtime/Blueprint.hpp>
 #include <Assisi/NetSync/NetComponents.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
@@ -42,6 +43,7 @@
 #include <Assisi/Runtime/Naming.hpp>
 #include <Assisi/Runtime/SceneRenderer.hpp>
 #include <Assisi/Runtime/SkyComponents.hpp>
+#include <Assisi/Runtime/TerrainRules.hpp>
 #include <Assisi/Runtime/TimeOfDay.hpp>
 #include <Assisi/Runtime/WaterComponents.hpp>
 
@@ -50,6 +52,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cctype>
 #include <cfloat>
@@ -826,6 +829,79 @@ void SettlePresetFields(void *component, Assisi::Core::Reflect::ComponentId id, 
     }
 }
 
+/// How the Inspector shows each of a Terrain's numbers.
+struct TerrainNumberRow
+{
+    const char *label;
+    float most;
+    Assisi::ECS::TerrainValue what;
+};
+
+constexpr float kMostTerrainEdge = 1000.f;
+constexpr float kTerrainNumberDrag = 0.1f;
+
+constexpr std::array<TerrainNumberRow, static_cast<std::size_t>(Assisi::ECS::TerrainValue::Count_)> kTerrainNumbers{{
+    {"steep from (degrees)", Assisi::ECS::kSteepestTerrain, Assisi::ECS::TerrainValue::SteepFrom},
+    {"steep fade (degrees)", Assisi::ECS::kSteepestTerrain, Assisi::ECS::TerrainValue::SteepFade},
+    {"edge width (metres)", kMostTerrainEdge, Assisi::ECS::TerrainValue::EdgeWidth},
+    {"edge wander (metres)", kMostTerrainEdge, Assisi::ECS::TerrainValue::EdgeWander},
+}};
+
+/// @brief Draws one of a Terrain's numbers: grey while it follows the picks, and
+/// with a button to follow them again once it is set by hand.
+bool EditTerrainNumber(const Assisi::Editor::TerrainNumbers &numbers, const TerrainNumberRow &row)
+{
+    const bool changed = Assisi::Editor::IsTerrainValueChanged(*numbers.changes, row.what);
+    float value = Assisi::Runtime::TerrainValueOf(row.what, numbers.edge, *numbers.changes);
+    if (!changed)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    }
+    bool edited =
+        ImGui::DragFloat(row.label, &value, kTerrainNumberDrag, 0.f, row.most, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+    if (!changed)
+    {
+        ImGui::PopStyleColor();
+    }
+    if (edited)
+    {
+        Assisi::Editor::ChangeTerrainValue(*numbers.changes, row.what, value);
+    }
+    if (changed)
+    {
+        ImGui::SameLine();
+        ImGui::PushID(row.label);
+        if (ImGui::SmallButton("Reset"))
+        {
+            Assisi::Editor::ResetTerrainValue(*numbers.changes, row.what);
+            edited = true;
+        }
+        ImGui::PopID();
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Follow the materials and edge picked");
+        }
+    }
+    return edited;
+}
+
+/// @brief Draws a Terrain's numbers in place of the list of changes to them.
+bool EditTerrainNumbers(const Assisi::Editor::TerrainNumbers &numbers, const char *name)
+{
+    const std::string label = Core::Format("{} ({})###{}", name, numbers.changes->size(), name);
+    if (!ImGui::TreeNode(label.c_str()))
+    {
+        return false;
+    }
+    bool edited = false;
+    for (const TerrainNumberRow &row : kTerrainNumbers)
+    {
+        edited |= EditTerrainNumber(numbers, row);
+    }
+    ImGui::TreePop();
+    return edited;
+}
+
 } // namespace
 
 bool EditorApp::EditStructFields(void *object, const Assisi::Core::Reflect::StructSpec &spec,
@@ -878,6 +954,11 @@ bool EditorApp::EditStructFields(void *object, const Assisi::Core::Reflect::Stru
             break;
         case FieldType::Vector:
         case FieldType::Array:
+            if (const std::optional<TerrainNumbers> numbers = TerrainNumbersIn(object, spec.fields, field))
+            {
+                edited = EditTerrainNumbers(*numbers, field.name.c_str());
+                break;
+            }
             edited = EditListField(fp, field, pool);
             break;
         case FieldType::AssetId:
@@ -1285,6 +1366,11 @@ bool EditorApp::EditComponentFields(void *mut, const Assisi::Core::Reflect::Comp
             break;
         case FieldType::Vector:
         case FieldType::Array:
+            if (const std::optional<TerrainNumbers> numbers = TerrainNumbersIn(mut, meta.fields, field))
+            {
+                edited = EditTerrainNumbers(*numbers, field.name.c_str());
+                break;
+            }
             edited = EditListField(fp, field, FindStringPool(mut, meta.fields));
             break;
         case FieldType::Struct:

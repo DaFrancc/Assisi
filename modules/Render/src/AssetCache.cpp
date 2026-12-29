@@ -170,7 +170,8 @@ void AssetCache::Initialize(nvrhi::IDevice *device, Core::JobSystem *jobs, Image
     // sampled images only; another descriptor type here needs its own
     // descriptorBinding*UpdateAfterBind feature enabled in VulkanContext.
     nvrhi::BindlessLayoutDesc bindlessDesc;
-    bindlessDesc.visibility = nvrhi::ShaderType::Pixel;
+    // Compute as well as pixel: the picture of far ground is painted from them.
+    bindlessDesc.visibility = nvrhi::ShaderType::Pixel | nvrhi::ShaderType::Compute;
     bindlessDesc.firstSlot = 0;
     bindlessDesc.maxCapacity = kBindlessCapacity;
     bindlessDesc.addRegisterSpace(nvrhi::BindingLayoutItem::Texture_SRV(0));

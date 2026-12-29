@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "type": "MaterialData",
+  "BaseColorFactor": [
+    1,
+    1,
+    1,
+    1.0
+  ],
+  "BaseColorTexture": {
+    "guid": "35c62814-078a-42ad-9a74-b6d3be9b3a1a",
+    "path": "textures/ground_rock.png"
+  },
+  "MetallicFactor": 0.0,
+  "RoughnessFactor": 0.85,
+  "NormalScale": 1.0,
+  "OcclusionTexture": {
+    "guid": "d1c2e69c-66e9-48d1-ac9c-541448d1089c",
+    "path": "textures/ground_rock_occlusion.png"
+  },
+  "OcclusionStrength": 1.0,
+  "EmissiveFactor": [
+    0.0,
+    0.0,
+    0.0
+  ]
+}

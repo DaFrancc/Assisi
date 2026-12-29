@@ -1,0 +1,10 @@
+{
+  "guid": "444751ab-49a8-49ef-adea-48c1c1401c75",
+  "type": "AssetSidecar",
+  "uses": [
+    {
+      "kind": "ground mask"
+    }
+  ],
+  "version": 1
+}
