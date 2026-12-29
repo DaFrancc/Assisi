@@ -22,7 +22,8 @@ namespace Assisi::Geometry
 ///
 /// Uses Lengyel's method: derives tangent/bitangent from edge positions and UV
 /// deltas, accumulates per triangle, then orthogonalises each vertex tangent
-/// against its normal (Gram-Schmidt) and stores the bitangent handedness in w.
+/// against its normal (Gram-Schmidt) and stores the bitangent handedness in w,
+/// with the sign a glTF file's own tangents have.
 ///
 /// @pre @p mesh must have valid Positions, Normals, TextureCoordinates, and
 ///      a triangle-list index buffer (Indices.size() % 3 == 0).
@@ -101,8 +102,9 @@ inline void ComputeTangents(MeshData &mesh)
             tangent          = glm::normalize(axis - glm::dot(axis, n) * n);
         }
 
-        // Bitangent handedness: +1 if right-handed, -1 if mirrored
-        const float w = (glm::dot(glm::cross(n, t), tan2[i]) < 0.0f) ? -1.0f : 1.0f;
+        // As glTF has it: cross(normal, tangent) * w points up the image, and
+        // tan2 follows v, which runs down it. So w is 1, or -1 if mirrored.
+        const float w = (glm::dot(glm::cross(n, t), tan2[i]) > 0.0f) ? -1.0f : 1.0f;
 
         mesh.Vertices[i].Tangent = glm::vec4(tangent, w);
     }

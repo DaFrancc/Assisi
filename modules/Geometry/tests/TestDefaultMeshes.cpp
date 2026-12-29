@@ -281,6 +281,41 @@ TEST_CASE("CreateUnitQuadMesh: one face toward +Z, its texture upright and unmir
     CheckTangentFrame(mesh);
 }
 
+// A normal map's green is up the image, and the shader takes up to be
+// cross(normal, tangent) * w, as glTF does. The other sign lights every bump in
+// the map as a dent.
+TEST_CASE("Computed tangents point a normal map's green up the image, mirrored or not")
+{
+    MeshData mesh = CreateUnitCubeMesh();
+    float expectedSign = 1.0f;
+    for (const bool mirrored : {false, true})
+    {
+        CAPTURE(mirrored);
+        if (mirrored)
+        {
+            for (Vertex &vertex : mesh.Vertices)
+            {
+                vertex.TextureCoordinates.x = 1.0f - vertex.TextureCoordinates.x;
+            }
+            Assisi::Geometry::ComputeTangents(mesh);
+            expectedSign = -1.0f;
+        }
+        for (std::size_t first = 0; first < mesh.Vertices.size(); first += 4)
+        {
+            CAPTURE(first);
+            const Vertex &vertex = mesh.Vertices[first];
+            const glm::vec3 e1 = mesh.Vertices[first + 1].Position - vertex.Position;
+            const glm::vec3 e2 = mesh.Vertices[first + 2].Position - vertex.Position;
+            const glm::vec2 duv1 = mesh.Vertices[first + 1].TextureCoordinates - vertex.TextureCoordinates;
+            const glm::vec2 duv2 = mesh.Vertices[first + 2].TextureCoordinates - vertex.TextureCoordinates;
+            const glm::vec3 downTheImage = (duv1.x * e2 - duv2.x * e1) / (duv1.x * duv2.y - duv2.x * duv1.y);
+            const glm::vec3 green = glm::cross(vertex.Normal, glm::vec3(vertex.Tangent)) * vertex.Tangent.w;
+            CHECK(glm::dot(green, downTheImage) == doctest::Approx(-1.0f));
+            CHECK(vertex.Tangent.w == expectedSign);
+        }
+    }
+}
+
 TEST_CASE("CreateUnitSphereMesh: every vertex carries a usable tangent frame")
 {
     CheckTangentFrame(CreateUnitSphereMesh());
