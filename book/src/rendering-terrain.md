@@ -249,21 +249,37 @@ and is drawn into the [sun's shadows](rendering-shadows.md). The cost grows with
 how much of the screen the ground covers, and hardly at all with how large the
 map is. A level without a `Terrain` pays nothing.
 
-Measured on an AMD RX 9070 XT with the
+Measured on an AMD RX 9070 XT, with the camera standing still a few metres above
+the ground and the
 [benchmark's settings](rendering-debugging.md#benchmarking-a-level-along-a-camera-route)
-(1080p, 8× MSAA, Ultra shadows), in milliseconds of each frame:
+(1080p, 8× MSAA, Ultra shadows). Each number is the two ground passes together, in
+milliseconds of each frame:
 
 | | Hills 1 km wide | Mountains 6 km wide |
 |---|---|---|
-| The two ground passes, standing still | 0.26 | 0.37 |
-| The two ground passes, flying low at 70 metres a second | 0.25 | 0.33 |
-| All of the sun's shadows, flying low | 0.04 | 0.05 |
-| The whole frame, flying low | 0.59 | 0.66 |
+| One material | 0.72 | 0.65 |
+| Several materials, areas, a border and paint | 0.87 | 0.73 |
 
-A game at 60 frames a second has 16.7 milliseconds for each. The 6 kilometre map
-has 36 times the ground of the other and costs a tenth of a millisecond more,
-partly because its mountains fill more of the view. Standing still costs nothing
-for shadows, which are kept from one frame to the next.
+The mountains are the average of four places. A game at 60 frames a second has 16.7
+milliseconds for each frame. At most two materials are drawn at any spot, so what
+costs more is how much of the screen is a border between two, not how many the map
+has. Ground in the sun's
+shadows adds about 0.05 milliseconds while the camera moves, and nothing while it
+stands still.
 
-A heightmap also takes graphics memory: about 3 megabytes at 1025 pixels, 45 at
-4097 and 180 at 8193.
+A heightmap takes graphics memory: about 3 megabytes at 1025 pixels, 45 at 4097
+and 180 at 8193. Ground of several materials also remembers which is where, once in
+graphics memory and once in ordinary memory. How much depends on
+`materialSpacing`. On a map 6 kilometres wide:
+
+| `materialSpacing` | Each copy | Work when the level loads |
+|---|---|---|
+| `1.5` | 67 megabytes | 0.11 seconds |
+| `3` | 17 megabytes | 0.06 seconds |
+
+Use `3` on a map that large. Borders are a little softer up close, and it draws
+just as fast. A map 1 kilometre wide takes about 1 megabyte at `1.5`.
+
+The picture of far ground adds up to 22 megabytes of graphics memory. Each
+material's textures are loaded once, however much ground they cover, and only those
+the `Terrain` uses are loaded.

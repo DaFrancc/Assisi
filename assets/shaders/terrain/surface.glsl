@@ -134,8 +134,9 @@ vec3 AlongSurface(vec3 direction, vec3 N)
 }
 
 // What one material looks like here, and its bump: how far it stands above its
-// own average.
-Surface SampleGroundMaterial(uint row, GroundLay lay, vec3 N, out float bump)
+// own average, which is only worked out where @p mixed says another material is
+// there to stand out of.
+Surface SampleGroundMaterial(uint row, GroundLay lay, vec3 N, bool mixed, out float bump)
 {
     MaterialRow mat = materials[row];
     bool hasOcclusion = (mat.flags.x & kMatFlagHasOcclusion) != 0u;
@@ -144,6 +145,7 @@ Surface SampleGroundMaterial(uint row, GroundLay lay, vec3 N, out float bump)
     // its average, that is all there is to read.
     bool readColor     = lay.patchScale > 1.0 || lay.evened < 1.0;
     bool readOrm       = lay.evened < 1.0;
+    bool readAverage   = mixed || lay.evened > 0.0;
     bool readOcclusion = hasOcclusion && (lay.bumps > 0.0 || lay.evened < 1.0);
     bool readNormal    = (mat.flags.x & kMatFlagHasNormalTexture) != 0u && lay.bumps > 0.0;
 
@@ -192,7 +194,8 @@ Surface SampleGroundMaterial(uint row, GroundLay lay, vec3 N, out float bump)
         normal +=
             (AlongSurface(way.right, N) * bent.x + AlongSurface(way.up, N) * bent.y + N * straight) * way.share;
     }
-    vec3 average = AverageOf(mat.texIndices.x).rgb;
+    // Where there is no average nothing is evened out, and no bump is used.
+    vec3 average = readAverage ? AverageOf(mat.texIndices.x).rgb : vec3(0.0);
     color = readColor ? max((color - patches * lay.evened) / total + average * lay.evened, vec3(0.0)) : average;
     if (lay.evened > 0.0)
     {
@@ -207,7 +210,7 @@ Surface SampleGroundMaterial(uint row, GroundLay lay, vec3 N, out float bump)
     bump = dot(color - average, kLuminance);
     if (hasOcclusion)
     {
-        float averageOcclusion = AverageOf(mat.texIndices.w).r;
+        float averageOcclusion = readAverage ? AverageOf(mat.texIndices.w).r : 1.0;
         occlusion = readOcclusion ? occlusion / total : averageOcclusion;
         bump      = occlusion - averageOcclusion;
         // Occlusion is all patches, and shows the repeats as they do.
@@ -270,13 +273,13 @@ Surface GroundUpClose(Terrain ground, GroundLay lay, vec2 place, vec3 N, out flo
     }
     uint    firstRow = groundRows[base + both.first];
     float   firstBump;
-    Surface surface  = SampleGroundMaterial(firstRow, lay, N, firstBump);
+    Surface surface  = SampleGroundMaterial(firstRow, lay, N, both.share > 0.0, firstBump);
     vec4    firstPbr = materials[firstRow].metalRoughOcclusion;
     antiAliasing = (materials[firstRow].flags.x & kMatFlagSpecularAntiAliasing) != 0u ? firstPbr.w : 0.0;
     if (both.share > 0.0)
     {
         float   secondBump;
-        Surface second = SampleGroundMaterial(groundRows[base + both.second], lay, N, secondBump);
+        Surface second = SampleGroundMaterial(groundRows[base + both.second], lay, N, true, secondBump);
         surface = MixSurfaces(surface, second, BumpedShare(both.share, firstBump, secondBump, lay.bumps));
     }
     surface.albedo *= GroundShade(place);

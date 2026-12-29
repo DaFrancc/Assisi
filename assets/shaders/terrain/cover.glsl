@@ -9,10 +9,9 @@
 
 const float kGroundShareMax = 255.0;
 
-// The wavelengths of the changes of shade, in metres. None is a multiple of
-// another, so together they do not repeat.
-const vec3 kShadeWavelengths = vec3(11.0, 37.0, 131.0);
-const vec3 kShadeStrengths   = vec3(0.06, 0.07, 0.08);
+// The wavelengths of the changes of shade, in metres, and how strong each is.
+const vec2 kShadeWavelengths = vec2(19.0, 113.0);
+const vec2 kShadeStrengths   = vec2(0.08, 0.1);
 // How far the shade leans to warm and to cool.
 const float kShadeWarmth     = 0.35;
 
@@ -51,8 +50,7 @@ vec2 SmoothNoise(vec2 at)
 vec3 GroundShade(vec2 place)
 {
     vec2 shade = SmoothNoise(place / kShadeWavelengths.x) * kShadeStrengths.x +
-                 SmoothNoise(place / kShadeWavelengths.y) * kShadeStrengths.y +
-                 SmoothNoise(place / kShadeWavelengths.z) * kShadeStrengths.z;
+                 SmoothNoise(place / kShadeWavelengths.y) * kShadeStrengths.y;
     float warmth = shade.y * kShadeWarmth;
     return vec3(1.0 + shade.x) * vec3(1.0 + warmth, 1.0, 1.0 - warmth);
 }
@@ -65,16 +63,48 @@ struct GroundMix
     float share; // how much of the two is the second
 };
 
-// How many different materials four points can name.
-const int kMostNear = 8;
+// The materials four points name, their firsts and their seconds, and how much
+// there is of each.
+struct NearMaterials
+{
+    uvec4 firsts;
+    uvec4 seconds;
+    vec4  ofFirsts;
+    vec4  ofSeconds;
+};
+
+// How much of all four points is of material @p name.
+float AmountOf(uint name, NearMaterials near)
+{
+    return dot(near.ofFirsts, vec4(equal(near.firsts, uvec4(name)))) +
+           dot(near.ofSeconds, vec4(equal(near.seconds, uvec4(name))));
+}
+
+// The material there is most of.
+uint MostOf(NearMaterials near)
+{
+    vec4  most  = max(near.ofFirsts, near.ofSeconds);
+    uvec4 names = mix(near.firsts, near.seconds, greaterThan(near.ofSeconds, near.ofFirsts));
+    uint  left  = most.x >= most.y ? names.x : names.y;
+    uint  right = most.z >= most.w ? names.z : names.w;
+    return max(most.x, most.y) >= max(most.z, most.w) ? left : right;
+}
+
+// @p near with none of material @p name.
+NearMaterials Without(uint name, NearMaterials near)
+{
+    near.ofFirsts *= vec4(notEqual(near.firsts, uvec4(name)));
+    near.ofSeconds *= vec4(notEqual(near.seconds, uvec4(name)));
+    return near;
+}
 
 // The mix at @p at, counted along the points.
 GroundMix GroundMixAt(vec2 at)
 {
-    vec2  last  = vec2(textureSize(uGroundPoints, 0) - 1);
+    vec2  last   = vec2(textureSize(uGroundPoints, 0) - 1);
     vec2  within = clamp(at, vec2(0.0), last);
-    ivec2 low   = ivec2(min(floor(within), last - 1.0));
-    vec2  part  = within - vec2(low);
+    ivec2 low    = ivec2(min(floor(within), last - 1.0));
+    vec2  part   = within - vec2(low);
     uvec4 nw = texelFetch(uGroundPoints, low, 0);
     uvec4 ne = texelFetch(uGroundPoints, low + ivec2(1, 0), 0);
     uvec4 sw = texelFetch(uGroundPoints, low + ivec2(0, 1), 0);
@@ -86,49 +116,33 @@ GroundMix GroundMixAt(vec2 at)
         return GroundMix(nw.x, nw.x, 0.0);
     }
 
-    vec4 near    = vec4((1.0 - part.x) * (1.0 - part.y), part.x * (1.0 - part.y), (1.0 - part.x) * part.y,
-                        part.x * part.y);
-    vec4 seconds = vec4(nw.z, ne.z, sw.z, se.z) / kGroundShareMax;
-    uint names[kMostNear]    = uint[](nw.x, ne.x, sw.x, se.x, nw.y, ne.y, sw.y, se.y);
-    float amounts[kMostNear] = float[](near.x * (1.0 - seconds.x), near.y * (1.0 - seconds.y),
-                                       near.z * (1.0 - seconds.z), near.w * (1.0 - seconds.w),
-                                       near.x * seconds.x, near.y * seconds.y,
-                                       near.z * seconds.z, near.w * seconds.w);
-    // Everything of one material counted where it is first named, and the three
-    // there is most of kept.
-    uvec2 best    = uvec2(nw.x);
-    vec3  most    = vec3(0.0);
-    for (int i = 0; i < kMostNear; ++i)
-    {
-        float amount = amounts[i];
-        for (int j = i + 1; j < kMostNear; ++j)
-        {
-            if (names[j] == names[i])
-            {
-                amount += amounts[j];
-                amounts[j] = 0.0;
-            }
-        }
-        if (amount > most.x)
-        {
-            most = vec3(amount, most.xy);
-            best = uvec2(names[i], best.x);
-        }
-        else if (amount > most.y)
-        {
-            most.yz = vec2(amount, most.y);
-            best.y  = names[i];
-        }
-        else if (amount > most.z)
-        {
-            most.z = amount;
-        }
-    }
+    vec4 shares = vec4((1.0 - part.x) * (1.0 - part.y), part.x * (1.0 - part.y), (1.0 - part.x) * part.y,
+                       part.x * part.y);
+    vec4 second = vec4(nw.z, ne.z, sw.z, se.z) / kGroundShareMax;
+    NearMaterials points = NearMaterials(uvec4(nw.x, ne.x, sw.x, se.x), uvec4(nw.y, ne.y, sw.y, se.y),
+                                         shares * (1.0 - second), shares * second);
+    // Everything of one material counted together, under each of its names. In
+    // vectors, not a loop over an array: this runs for every pixel of a border,
+    // and the loop cost more than drawing both materials.
+    NearMaterials near = points;
+    near.ofFirsts  = vec4(AmountOf(points.firsts.x, points), AmountOf(points.firsts.y, points),
+                          AmountOf(points.firsts.z, points), AmountOf(points.firsts.w, points));
+    near.ofSeconds = vec4(AmountOf(points.seconds.x, points), AmountOf(points.seconds.y, points),
+                          AmountOf(points.seconds.z, points), AmountOf(points.seconds.w, points));
+
+    uint          first  = MostOf(near);
+    NearMaterials others = Without(first, near);
+    uint          next   = MostOf(others);
+    NearMaterials rest   = Without(next, others);
+    vec4          thirds = max(rest.ofFirsts, rest.ofSeconds);
+    float         third  = max(max(thirds.x, thirds.y), max(thirds.z, thirds.w));
+
     // Both are counted above the third, so as it overtakes the second and takes
     // its place there is none of either, and nothing jumps.
-    vec2  above = most.xy - most.z;
-    float both  = above.x + above.y;
-    return GroundMix(best.x, best.y, both > 0.0 ? above.y / both : 0.0);
+    float aboveFirst = AmountOf(first, points) - third;
+    float aboveNext  = max(AmountOf(next, Without(first, points)) - third, 0.0);
+    float both       = aboveFirst + aboveNext;
+    return GroundMix(first, next, both > 0.0 ? aboveNext / both : 0.0);
 }
 
 // How narrow the mix of two materials is drawn, against how wide it is: up
