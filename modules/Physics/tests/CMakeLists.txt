@@ -23,6 +23,7 @@ add_executable(Assisi-Physics-Tests
   TestParentedBodies.cpp
   TestPhysicsWriteback.cpp
   TestRigidBody.cpp
+  TestTerrain.cpp
   TestTransformPush.cpp
   TestTriggers.cpp
   TestWorldQueries.cpp

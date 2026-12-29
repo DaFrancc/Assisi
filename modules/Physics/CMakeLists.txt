@@ -20,6 +20,7 @@ target_sources(Assisi-Physics
     "src/PhysicsParts.cpp"
     "src/PhysicsQueries.cpp"
     "src/PhysicsReconcile.cpp"
+    "src/PhysicsTerrain.cpp"
     "src/PhysicsCharacters.cpp"
     "src/PhysicsWriteback.cpp"
 )

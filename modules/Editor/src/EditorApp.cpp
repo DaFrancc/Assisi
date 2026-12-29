@@ -1094,7 +1094,10 @@ void EditorApp::OnRender(Assisi::Render::RenderFrame &frame)
         // instead, so a body added, moved, edited or deleted while editing is
         // where picking and every other cast expects it.
         ASSISI_PROFILE_SCOPE("physics-reconcile");
-        _physics->Reconcile();
+        if (!IsEditingGround())
+        {
+            _physics->Reconcile();
+        }
     }
 
     // Must stay between the writeback above and Render()'s propagation: a bodied

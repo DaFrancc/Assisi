@@ -12,11 +12,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -27,6 +31,8 @@
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/ECS/Scene.hpp>
 #include <Assisi/ECS/Transform.hpp>
+#include <Assisi/Geometry/Heightmap.hpp>
+#include <Assisi/Physics/CollisionSource.hpp>
 #include <Assisi/Physics/PhysicsComponents.hpp>
 #include <Assisi/Runtime/Blueprint.hpp>
 
@@ -38,6 +44,26 @@ namespace
 /// Two seconds of simulation: long enough for anything dropped to land.
 constexpr int32_t kSteps = 120;
 constexpr float kStep = 1.f / 60.f;
+
+/// Stands in for the files a level's collision comes from: any heightmap is level
+/// ground of the smallest size, since these cases ask only whether it gets a body.
+class LevelGroundSource final : public Physics::CollisionSource
+{
+public:
+    std::optional<Geometry::CollisionModel> Load(Core::AssetId id) const override
+    {
+        return Physics::NoCollisionAssets().Load(id);
+    }
+
+    std::optional<Geometry::Heightmap> LoadHeightmap(Core::AssetId) const override
+    {
+        constexpr std::size_t kSide = Geometry::kMinHeightmapSize;
+        std::expected<Geometry::Heightmap, Core::AssetError> level =
+            Geometry::MakeHeightmap(std::vector<uint16_t>(kSide * kSide), Geometry::kMinHeightmapSize);
+        REQUIRE(level.has_value());
+        return *std::move(level);
+    }
+};
 
 template <typename Vector> bool Finite(const Vector &value)
 {
@@ -128,6 +154,7 @@ TEST_CASE("Every shipped level loads, builds its bodies and simulates")
     REQUIRE(Core::AssetSystem::SetRoot(root).has_value());
     Runtime::ClearBlueprintCache();
 
+    const LevelGroundSource collision;
     int32_t levels = 0;
     for (const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator(root / "levels"))
     {
@@ -139,7 +166,7 @@ TEST_CASE("Every shipped level loads, builds its bodies and simulates")
         CAPTURE(virtualPath);
         ++levels;
 
-        App::World world{Assisi::Physics::NoCollisionAssets()};
+        App::World world{collision};
         REQUIRE(App::LoadLevelSim(world, virtualPath));
 
         // A piece or a follower answers through its owner's body; HasBody is

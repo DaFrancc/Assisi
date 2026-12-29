@@ -17,12 +17,12 @@
 #include <Assisi/Core/JobSystem.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/ECS/Scene.hpp>
+#include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/ECS/Transform.hpp>
 #include <Assisi/Geometry/Heightmap.hpp>
 #include <Assisi/Math/GLM.hpp>
 #include <Assisi/Render/Frustum.hpp>
 #include <Assisi/Render/TerrainGrid.hpp>
-#include <Assisi/Runtime/TerrainComponents.hpp>
 #include <Assisi/Runtime/TerrainGather.hpp>
 
 #include <cmath>
@@ -35,8 +35,8 @@
 #include <vector>
 
 using namespace Assisi;
+using Assisi::ECS::Terrain;
 using Assisi::ECS::Transform;
-using Assisi::Runtime::Terrain;
 
 namespace
 {

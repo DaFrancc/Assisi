@@ -13,6 +13,7 @@ target_sources(Assisi-ECS
     "include/Assisi/ECS/RenderOffset.hpp"
     "include/Assisi/ECS/Scene.hpp"
     "include/Assisi/ECS/SparseSet.hpp"
+    "include/Assisi/ECS/Terrain.hpp"
     "include/Assisi/ECS/Transform.hpp"
     "include/Assisi/ECS/TransformPose.hpp"
     "include/Assisi/ECS/WorldMatrix.hpp"
@@ -21,6 +22,7 @@ target_sources(Assisi-ECS
     "src/Hierarchy.cpp"
     "src/Registry.cpp"
     "src/Scene.cpp"
+    "src/Terrain.cpp"
     "src/TransformLanes.cpp"
     "src/TransformPose.cpp"
 )
@@ -39,7 +41,7 @@ target_link_libraries(Assisi-ECS
 # Transform, Parent and BlueprintMember are reflected components; their
 # registration is generated here rather than in Runtime so that renderer-free
 # consumers get them without linking Runtime/Render — Physics for Transform and
-# Parent, NetSync for all three.
+# Parent, NetSync for all three. Terrain is here for Physics too.
 assisi_reflect(
   TARGET Assisi-ECS
   HEADERS
@@ -47,6 +49,7 @@ assisi_reflect(
     include/Assisi/ECS/Hierarchy.hpp
     include/Assisi/ECS/ParentFrame.hpp
     include/Assisi/ECS/RenderOffset.hpp
+    include/Assisi/ECS/Terrain.hpp
     include/Assisi/ECS/Transform.hpp
     include/Assisi/ECS/WorldMatrix.hpp
 )

@@ -62,17 +62,20 @@ private:
     const Core::AssetProvider *_provider;
 };
 
-/// @brief Collision models read from cooked meshes, which carry them.
+/// @brief Collision models read from cooked meshes, which carry them, and
+///        cooked heightmaps.
 ///
 /// Has nothing to read until Read() names the package: the worlds that read
 /// through it are made before the package is mounted.
 class CookedCollisionSource final : public Physics::CollisionSource
 {
 public:
-    /// @param provider serves the cooked meshes by id. Must outlive this source.
+    /// @param provider serves the cooked assets by id. Must outlive this source.
     void Read(const Core::AssetProvider &provider) noexcept { _provider = &provider; }
 
     [[nodiscard]] std::optional<Geometry::CollisionModel> Load(Core::AssetId id) const override;
+
+    [[nodiscard]] std::optional<Geometry::Heightmap> LoadHeightmap(Core::AssetId id) const override;
 
 private:
     const Core::AssetProvider *_provider = nullptr;

@@ -2,7 +2,7 @@
 
 A **heightmap** is a greyscale picture of the ground seen from above. Each pixel
 says how high the ground is there: black is the lowest point, white the highest.
-A `Terrain` component, in `<Assisi/Runtime/TerrainComponents.hpp>`, turns one
+A `Terrain` component, in `<Assisi/ECS/Terrain.hpp>`, turns one
 into ground.
 
 Use one for hills, valleys and plains, from a garden to a map several
@@ -69,6 +69,26 @@ kilometre wide needs about 1025 pixels; one 6 kilometres wide, 4097.
 The ground is centred on its entity. Moving the entity moves it; turning or
 scaling the entity does nothing.
 
+### Step 4: Make it solid
+
+So far the ground is only drawn, and everything falls through it. To let
+characters and objects stand on it:
+
+1. Add a `Collider` to the same entity.
+2. Set its `shape` to `Terrain`.
+
+The collider takes its heights and size from the `Terrain` beside it, so there is
+nothing else to set, and changing the `Terrain` changes both. `friction` and
+`restitution` work as on any [collider](physics.md#collider-fields).
+
+The editor draws green lines over solid ground, around the point you are looking
+at. They show the shape that objects stand on. If you don't see them, press
+**F11** and tick **Editor Overlays** in the **Rendering** section. They are
+hidden while you play.
+
+While you drag a number in the inspector with solid ground selected, the lines
+stay as they were and catch up when you let go.
+
 ## `Terrain` fields
 
 | Field | Meaning |
@@ -82,6 +102,23 @@ scaling the entity does nothing.
 
 A level can have several `Terrain`s. They don't blend into each other: where two
 meet, their edges must be at the same heights.
+
+## Solid ground
+
+- **It never moves.** Don't add a `RigidBody` or a `Character` to the ground's
+  entity or to one of its parents. The engine logs an error and leaves the ground
+  out of physics.
+- **Objects rest on the ground as it is drawn up close.** Far away the ground is
+  drawn more coarsely, so an object in the distance can look slightly sunk or
+  raised.
+- **A dedicated server has the same ground.** It reads the heightmap without a
+  graphics card.
+- **It is only a surface.** Something placed under the ground falls away from it.
+
+It costs loading time and memory, on top of what drawing takes. A map 6
+kilometres wide with 4097 pixels adds about 0.6 seconds to loading and 39
+megabytes of memory. Moving one character over its hills takes 0.1 to 0.2
+milliseconds a step. Both were measured in a shipped build on a desktop PC.
 
 ## How it is drawn
 
@@ -103,8 +140,8 @@ without its ground.
 
 ## Limits
 
-- **Nothing can stand on it yet.** The ground is only drawn; bodies fall through
-  it.
+- **Solid ground is slow to change.** Changing the heightmap, width or heights
+  while playing builds it again, which freezes a large map for a moment.
 - **One material covers all of it.**
 - **It has no holes.** A cave's mouth has to be a model that hides the ground.
 - **It casts shadows from the sun only,** not from spot and point lights.

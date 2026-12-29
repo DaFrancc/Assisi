@@ -70,7 +70,8 @@ Things to know when modelling the pieces:
 |---|---|
 | A moving object without dents: a barrel, a rock | `Convex`, with no collision pieces in the model. |
 | A moving object with dents or gaps: a chair, a mug, a table | `Convex`, with collision pieces in the model. |
-| Level geometry that never moves, or that your code moves: terrain, buildings, a lift | `Mesh`. |
+| Level geometry that never moves, or that your code moves: cliffs, buildings, a lift | `Mesh`. |
+| Ground made from a heightmap | `Terrain`; see [Ground from a heightmap](rendering-terrain.md#step-4-make-it-solid). |
 
 A `Mesh` cannot be used on a dynamic body: a surface of triangles has no inside,
 so the engine cannot work out how it falls and tumbles. If you try, the engine

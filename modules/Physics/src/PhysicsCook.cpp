@@ -58,6 +58,12 @@ public:
                         id.ToString());
         return std::nullopt;
     }
+
+    std::optional<Geometry::Heightmap> LoadHeightmap(Core::AssetId id) const override
+    {
+        Core::Log::Warn("PhysicsWorld: heightmap {} cannot be read - this host loads none.", id.ToString());
+        return std::nullopt;
+    }
 };
 
 JPH::Vec3 ToJoltPoint(const glm::vec3 &point)
@@ -493,6 +499,7 @@ void PhysicsWorld::InvalidateCollisionAssets()
     _impl->models.clear();
     _impl->cooked.clear();
     _impl->outlines.clear();
+    _impl->terrains.clear();
     Rebuild();
 }
 
