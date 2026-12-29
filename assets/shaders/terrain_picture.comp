@@ -52,9 +52,11 @@ struct MaterialRow
 layout(binding = 0) uniform utexture2D uGroundPoints;
 layout(std430, binding = 1) readonly buffer GroundRows { uint groundRows[]; };
 layout(std430, binding = 2) readonly buffer Materials { MaterialRow materials[]; };
+layout(binding = 3) uniform texture2D uGroundNoise;
 layout(binding = 128) uniform sampler uSampler;
 layout(set = 1, binding = 0) uniform texture2D uTextures[];
 
+#define GROUND_NOISE_SAMPLER uSampler
 #include "terrain/cover.glsl"
 
 // Past any texture's last mip, which holds its average.

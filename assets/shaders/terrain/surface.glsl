@@ -8,7 +8,9 @@
 layout(set = TERRAIN_SET, binding = 3) uniform utexture2D uGroundPoints;
 layout(std430, set = TERRAIN_SET, binding = 4) readonly buffer GroundRows { uint groundRows[]; };
 layout(set = TERRAIN_SET, binding = 5) uniform texture2D uGroundPicture;
+layout(set = TERRAIN_SET, binding = 6) uniform texture2D uGroundNoise;
 
+#define GROUND_NOISE_SAMPLER uMaterialSampler
 #include "terrain/cover.glsl"
 
 // How level the ground is, as its normal's height, where textures start to be

@@ -315,13 +315,17 @@ class MaterialShares
             }
         }
         _present.clear();
-        if (secondShare <= 0.0f)
+        if (secondShare > 0.0f)
+        {
+            point.secondShare =
+                static_cast<uint8_t>(std::lround(secondShare / (firstShare + secondShare) * kStoredShareMax));
+        }
+        // Too little of a material to store is none of it. Naming it all the
+        // same would have the shader weigh a material that never shows.
+        if (point.secondShare == 0u)
         {
             point.second = point.first;
-            return point;
         }
-        point.secondShare =
-            static_cast<uint8_t>(std::lround(secondShare / (firstShare + secondShare) * kStoredShareMax));
         return point;
     }
 

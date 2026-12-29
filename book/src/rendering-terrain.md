@@ -257,8 +257,8 @@ milliseconds of each frame:
 
 | | Hills 1 km wide | Mountains 6 km wide |
 |---|---|---|
-| One material | 0.72 | 0.65 |
-| Several materials, areas, a border and paint | 0.87 | 0.73 |
+| One material | 0.66 | 0.60 |
+| Several materials, areas, a border and paint | 0.79 | 0.68 |
 
 The mountains are the average of four places. A game at 60 frames a second has 16.7
 milliseconds for each frame. At most two materials are drawn at any spot, so what

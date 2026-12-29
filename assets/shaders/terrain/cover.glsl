@@ -5,7 +5,9 @@
 //
 // The including shader declares uGroundPoints, the texture of a
 // Geometry::GroundMap: x and y name a point's two materials, and z says how
-// much of the second there is, of 255.
+// much of the second there is, of 255. It also declares uGroundNoise, the
+// texture of Render::MakeGroundNoise, and defines GROUND_NOISE_SAMPLER as a
+// sampler that repeats.
 
 const float kGroundShareMax = 255.0;
 
@@ -20,29 +22,13 @@ const float kShadeWarmth     = 0.35;
 const vec2 kBendReach  = vec2(0.42, 0.2);
 const vec2 kBendLength = vec2(1.7, 0.6);
 
-const uint  kHashX     = 0x8DA6B343u;
-const uint  kHashZ     = 0xD8163841u;
-const uint  kHashMix   = 0x5BD1E995u;
-const uint  kHashShift = 15u;
-const float kHashRange = 65535.0;
+// Mirrors Render::kGroundNoiseCells.
+const float kNoiseCells = 32.0;
 
-// Two values from -1 to 1, the same every time for a lattice point.
-vec2 LatticeValues(ivec2 at)
-{
-    uint hash = uint(at.x) * kHashX ^ uint(at.y) * kHashZ;
-    hash = (hash ^ (hash >> kHashShift)) * kHashMix;
-    hash ^= hash >> kHashShift;
-    return vec2(hash & 0xFFFFu, hash >> 16) / kHashRange * 2.0 - 1.0;
-}
-
-// Two smooth fields of hills and hollows from -1 to 1.
+// Two smooth fields of hills and hollows from -1 to 1, each about one across.
 vec2 SmoothNoise(vec2 at)
 {
-    ivec2 low   = ivec2(floor(at));
-    vec2  part  = at - vec2(low);
-    vec2  eased = part * part * (3.0 - 2.0 * part);
-    return mix(mix(LatticeValues(low), LatticeValues(low + ivec2(1, 0)), eased.x),
-               mix(LatticeValues(low + ivec2(0, 1)), LatticeValues(low + ivec2(1, 1)), eased.x), eased.y);
+    return textureLod(sampler2D(uGroundNoise, GROUND_NOISE_SAMPLER), at / kNoiseCells, 0.0).rg;
 }
 
 // What the ground's colour is multiplied by at @p place, in metres from its
@@ -78,6 +64,12 @@ float AmountOf(uint name, NearMaterials near)
 {
     return dot(near.ofFirsts, vec4(equal(near.firsts, uvec4(name)))) +
            dot(near.ofSeconds, vec4(equal(near.seconds, uvec4(name))));
+}
+
+// Which of @p names are @p one or @p other.
+bvec4 OneOf(uint one, uint other, uvec4 names)
+{
+    return lessThanEqual(min(names ^ one, names ^ other), uvec4(0u));
 }
 
 // The material there is most of.
@@ -121,6 +113,17 @@ GroundMix GroundMixAt(vec2 at)
     vec4 second = vec4(nw.z, ne.z, sw.z, se.z) / kGroundShareMax;
     NearMaterials points = NearMaterials(uvec4(nw.x, ne.x, sw.x, se.x), uvec4(nw.y, ne.y, sw.y, se.y),
                                          shares * (1.0 - second), shares * second);
+    // Two materials all round, which most borders are: nothing to rank.
+    uvec4 lower  = min(points.firsts, points.seconds);
+    uvec4 higher = max(points.firsts, points.seconds);
+    uint  lowest   = min(min(lower.x, lower.y), min(lower.z, lower.w));
+    uint  highest  = max(max(higher.x, higher.y), max(higher.z, higher.w));
+    if (all(OneOf(lowest, highest, points.firsts)) && all(OneOf(lowest, highest, points.seconds)))
+    {
+        float ofHighest = AmountOf(highest, points);
+        return ofHighest > 0.5 ? GroundMix(highest, lowest, 1.0 - ofHighest) : GroundMix(lowest, highest, ofHighest);
+    }
+
     // Everything of one material counted together, under each of its names. In
     // vectors, not a loop over an array: this runs for every pixel of a border,
     // and the loop cost more than drawing both materials.

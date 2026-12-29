@@ -30,7 +30,7 @@ namespace Assisi::Render
 {
 
 /// @brief How much longer than wide a pixel's footprint on the ground may be
-/// before its slopes blur across it. Must match terrain/normal.glsl's.
+/// before the picture of far ground blurs across it.
 inline constexpr float kTerrainAnisotropy = 4.0f;
 
 /// @brief The share of a level's range by whose end its patches have wholly
@@ -212,6 +212,7 @@ private:
     nvrhi::BufferHandle _patchIndices;
     nvrhi::TextureHandle _plainPoints;
     nvrhi::TextureHandle _plainPicture;
+    nvrhi::TextureHandle _noise;
     TerrainPainter _painter;
 
     GrowingBuffer _constants;

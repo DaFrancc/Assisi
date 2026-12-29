@@ -339,6 +339,19 @@ TEST_CASE("A point with three materials keeps the two there is most of, in propo
     CHECK(static_cast<float>(point.secondShare) / 255.0f == doctest::Approx(1.0f / 3.0f).epsilon(0.02));
 }
 
+TEST_CASE("A trace too faint to store leaves its point one material")
+{
+    // The faintest paint there is, over a rule that is itself a quarter there.
+    const GroundRange quarter{.low = 0.25f, .fade = 1.0f};
+    GroundInputs inputs = Inputs(Ramp(0.0f), {GroundRule{.region = 0u, .material = kGrass},
+                                              GroundRule{.height = quarter, .mask = 0u, .material = kRock}});
+    inputs.masks = {Halves(1u, 1u)};
+    const GroundPoint point = Built(inputs).At(kMiddle, kMiddle);
+    CHECK(point.first == kGrass);
+    CHECK(point.second == kGrass);
+    CHECK(point.secondShare == 0u);
+}
+
 TEST_CASE("Ground is the same worked out by many threads as by one")
 {
     Core::JobSystem jobs(3u);

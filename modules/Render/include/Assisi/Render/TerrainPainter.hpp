@@ -46,6 +46,8 @@ class TerrainPainter
         nvrhi::IBindingLayout *bindlessLayout = nullptr;
         nvrhi::IDescriptorTable *bindlessTable = nullptr;
         nvrhi::IBuffer *materialTable = nullptr;
+        /// CreateGroundNoise's, the one the ground up close is drawn with.
+        nvrhi::ITexture *noise = nullptr;
         std::string pictureSpvPath;
         std::string mipSpvPath;
     };
@@ -76,6 +78,7 @@ class TerrainPainter
     nvrhi::IDevice *_device = nullptr;
     nvrhi::IDescriptorTable *_bindlessTable = nullptr;
     nvrhi::IBuffer *_materialTable = nullptr;
+    nvrhi::ITexture *_noise = nullptr;
     nvrhi::BindingLayoutHandle _layout;
     nvrhi::ComputePipelineHandle _pipeline;
     nvrhi::SamplerHandle _sampler;

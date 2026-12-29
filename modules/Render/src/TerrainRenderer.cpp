@@ -4,6 +4,7 @@
 
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/Render/GpuMarker.hpp>
+#include <Assisi/Render/GroundNoise.hpp>
 #include <Assisi/Render/RenderSystem.hpp>
 #include <Assisi/Render/SceneDepth.hpp>
 #include <Assisi/Render/ShaderModule.hpp>
@@ -39,6 +40,7 @@ enum class TerrainSlot : uint32_t
     GroundPoints,
     MaterialRows,
     Picture,
+    Noise,
 };
 constexpr uint32_t kSamplerSlot = 0u;
 
@@ -165,6 +167,7 @@ bool TerrainRenderer::Initialize(const InitParams &params)
     viewLayout.addItem(BindingLayoutItem::Texture_SRV(std::to_underlying(TerrainSlot::GroundPoints)));
     viewLayout.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(TerrainSlot::MaterialRows)));
     viewLayout.addItem(BindingLayoutItem::Texture_SRV(std::to_underlying(TerrainSlot::Picture)));
+    viewLayout.addItem(BindingLayoutItem::Texture_SRV(std::to_underlying(TerrainSlot::Noise)));
     viewLayout.addItem(BindingLayoutItem::Sampler(kSamplerSlot));
     _viewLayout = _device->createBindingLayout(viewLayout);
 
@@ -185,17 +188,19 @@ bool TerrainRenderer::Initialize(const InitParams &params)
         samplerDesc.maxAnisotropy = std::min(context->GetMaxAnisotropy(), kTerrainAnisotropy);
     }
     _sampler = _device->createSampler(samplerDesc);
+    _noise = CreateGroundNoise(_device);
 
-    if (_viewLayout == nullptr || _shadowLayout == nullptr || _sampler == nullptr || !CreatePatch() ||
-        !CreatePlainCover())
+    if (_viewLayout == nullptr || _shadowLayout == nullptr || _sampler == nullptr || _noise == nullptr ||
+        !CreatePatch() || !CreatePlainCover())
     {
-        Core::Log::Error("TerrainRenderer: the ground's layouts, sampler or index buffer failed to create.");
+        Core::Log::Error("TerrainRenderer: the ground's layouts, sampler, noise or index buffer failed to create.");
         return false;
     }
     if (!_painter.Initialize(TerrainPainter::InitParams{.device = _device,
                                                         .bindlessLayout = _bindlessLayout,
                                                         .bindlessTable = _bindlessTable,
                                                         .materialTable = params.materialTable,
+                                                        .noise = _noise,
                                                         .pictureSpvPath = params.pictureSpvPath,
                                                         .mipSpvPath = params.pictureMipSpvPath}))
     {
@@ -516,6 +521,7 @@ nvrhi::IBindingSet *TerrainRenderer::ViewSetFor(const TerrainBody &body)
         BindingSetItem::StructuredBuffer_SRV(std::to_underlying(TerrainSlot::MaterialRows), _materialRows.buffer));
     set.addItem(BindingSetItem::Texture_SRV(std::to_underlying(TerrainSlot::Picture),
                                             pictured ? cover->picture : _plainPicture));
+    set.addItem(BindingSetItem::Texture_SRV(std::to_underlying(TerrainSlot::Noise), _noise));
     set.addItem(BindingSetItem::Sampler(kSamplerSlot, _sampler));
     return _views
         .emplace_back(View{.heightmap = body.place.heightmap.get(),

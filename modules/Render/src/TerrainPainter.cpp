@@ -24,6 +24,7 @@ enum class PictureSlot : uint32_t
     Points,
     Rows,
     Materials,
+    Noise,
 };
 constexpr uint32_t kSamplerSlot = 0u;
 constexpr uint32_t kPictureSlot = 0u;
@@ -55,8 +56,9 @@ bool TerrainPainter::Initialize(const InitParams &params)
     _device = params.device;
     _bindlessTable = params.bindlessTable;
     _materialTable = params.materialTable;
+    _noise = params.noise;
     if (_device == nullptr || params.bindlessLayout == nullptr || _bindlessTable == nullptr ||
-        _materialTable == nullptr)
+        _materialTable == nullptr || _noise == nullptr)
     {
         return false;
     }
@@ -70,11 +72,13 @@ bool TerrainPainter::Initialize(const InitParams &params)
     layout.addItem(BindingLayoutItem::Texture_SRV(std::to_underlying(PictureSlot::Points)));
     layout.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(PictureSlot::Rows)));
     layout.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(PictureSlot::Materials)));
+    layout.addItem(BindingLayoutItem::Texture_SRV(std::to_underlying(PictureSlot::Noise)));
     layout.addItem(BindingLayoutItem::Sampler(kSamplerSlot));
     _layout = _device->createBindingLayout(layout);
 
     nvrhi::SamplerDesc samplerDesc;
     samplerDesc.setAllFilters(true);
+    samplerDesc.setAllAddressModes(nvrhi::SamplerAddressMode::Wrap);
     _sampler = _device->createSampler(samplerDesc);
 
     const nvrhi::ShaderHandle shader =
@@ -130,6 +134,7 @@ bool TerrainPainter::Paint(nvrhi::ICommandList *commandList, nvrhi::ITexture *pi
     set.addItem(BindingSetItem::Texture_SRV(std::to_underlying(PictureSlot::Points), source.points));
     set.addItem(BindingSetItem::StructuredBuffer_SRV(std::to_underlying(PictureSlot::Rows), source.rows));
     set.addItem(BindingSetItem::StructuredBuffer_SRV(std::to_underlying(PictureSlot::Materials), _materialTable));
+    set.addItem(BindingSetItem::Texture_SRV(std::to_underlying(PictureSlot::Noise), _noise));
     set.addItem(BindingSetItem::Sampler(kSamplerSlot, _sampler));
     const nvrhi::BindingSetHandle bindings = _device->createBindingSet(set, _layout);
     if (bindings == nullptr)
