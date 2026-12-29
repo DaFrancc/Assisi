@@ -24,6 +24,7 @@ add_executable(Assisi-Editor-Tests
   TestSplineEdit.cpp
   TestSplineFields.cpp
   TestSystemSearch.cpp
+  TestTerrainFields.cpp
   TestThickLines.cpp
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/ColliderBlueprint.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/ColliderPose.cpp"
@@ -43,6 +44,7 @@ add_executable(Assisi-Editor-Tests
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/SplineEdit.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/SplineFields.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/SystemSearch.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/TerrainFields.cpp"
 )
 
 Assisi_apply_test_defaults(Assisi-Editor-Tests)
