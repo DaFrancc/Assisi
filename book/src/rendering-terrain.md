@@ -227,6 +227,22 @@ each remembering the two strongest materials there and how they mix. Far away, t
 engine draws one small picture of the whole ground's colours instead of the
 materials, and fades from one to the other.
 
+Near the camera, the materials are mixed once and kept, not mixed again in every
+frame. The engine keeps ten square pictures of the ground around the camera. The
+finest shows 4 millimetres in each pixel and reaches about 4 metres from you. Each
+of the others covers twice the width of the one before with half the detail, and
+the coarsest reaches 2 kilometres. As you move, only the strips of ground that come
+into reach are painted. Turning around paints nothing.
+
+Two kinds of ground are not kept, and are mixed in every frame, which looks the
+same and costs more:
+
+- **Slopes steeper than 45 degrees.** The pictures are taken from above, where a
+  cliff is too thin to show.
+- **All of a `Terrain` that uses an unusual material:** one that glows, or changes
+  `BaseDiffuseRoughness`, `SpecularWeight`, `SpecularColor` or `SpecularIor`, or
+  whose specular anti-aliasing differs from the others'.
+
 A level isn't ready to play until its heightmaps and materials are ready, so nobody
 sees it without its ground.
 
@@ -257,15 +273,21 @@ milliseconds of each frame:
 
 | | Hills 1 km wide | Mountains 6 km wide |
 |---|---|---|
-| One material | 0.66 | 0.60 |
-| Several materials, areas, a border and paint | 0.79 | 0.68 |
+| One material | 0.56 | 0.54 |
+| Several materials, areas, a border and paint | 0.58 | 0.55 |
 
 The mountains are the average of four places. A game at 60 frames a second has 16.7
-milliseconds for each frame. At most two materials are drawn at any spot, so what
-costs more is how much of the screen is a border between two, not how many the map
-has. Ground in the sun's
-shadows adds about 0.05 milliseconds while the camera moves, and nothing while it
-stands still.
+milliseconds for each frame. Several materials cost hardly more than one, because
+they are mixed once and kept (see [How it is drawn](#how-it-is-drawn)). Where they
+can't be kept, the same views take up to 0.82.
+
+Painting the ground that comes into reach adds to that while the camera moves: about
+0.1 milliseconds a frame at a run, at 60 frames a second. When a level starts, or
+the camera jumps far away, everything is painted again, which adds about 1
+millisecond to each of the next 5 frames.
+
+Ground in the sun's shadows adds about 0.05 milliseconds while the camera moves, and
+nothing while it stands still.
 
 A heightmap takes graphics memory: about 3 megabytes at 1025 pixels, 45 at 4097
 and 180 at 8193. Ground of several materials also remembers which is where, once in
@@ -279,6 +301,9 @@ graphics memory and once in ordinary memory. How much depends on
 
 Use `3` on a map that large. Borders are a little softer up close, and it draws
 just as fast. A map 1 kilometre wide takes about 1 megabyte at `1.5`.
+
+The kept ground near the camera takes 92 megabytes of graphics memory, whatever the
+size of the map. A level whose ground can't be kept doesn't take it.
 
 The picture of far ground adds up to 22 megabytes of graphics memory. Each
 material's textures are loaded once, however much ground they cover, and only those

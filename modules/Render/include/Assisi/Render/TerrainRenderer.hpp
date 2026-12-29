@@ -11,6 +11,7 @@
 /// reads each vertex's height from the texture.
 
 #include <Assisi/Math/GLM.hpp>
+#include <Assisi/Render/GroundCache.hpp>
 #include <Assisi/Render/RenderFrame.hpp>
 #include <Assisi/Render/ShadowDepthRenderer.hpp>
 #include <Assisi/Render/TerrainGrid.hpp>
@@ -47,6 +48,7 @@ struct TerrainConstants
     glm::vec4 texturing{0.0f};
     glm::vec4 shadow{0.0f};
     glm::vec4 cover{0.0f};
+    glm::vec4 kept{0.0f};
 };
 
 /// @brief What @p body is drawn with, seen from @p frame's camera and with
@@ -79,8 +81,11 @@ public:
         std::string depthVertexSpvPath;
         std::string shadowVertexSpvPath;
         std::string pixelSpvPath;
+        /// The same, for patches wholly drawn from kept ground.
+        std::string keptPixelSpvPath;
         std::string pictureSpvPath;
         std::string pictureMipSpvPath;
+        std::string cacheSpvPath;
     };
 
     /// @brief The bias a shadow map's own pipelines draw with.
@@ -129,6 +134,7 @@ private:
         std::shared_ptr<const Geometry::Heightmap> heightmap;
         nvrhi::TextureHandle texture;
         nvrhi::BindingSetHandle shadowSet;
+        TerrainSteepness steepness;
     };
 
     /// @brief A ground map's texture, and the picture painted from it.
@@ -158,8 +164,8 @@ private:
         size_t capacity = 0u;
     };
 
-    /// @brief Where one shadow view's patches of one terrain are.
-    struct ShadowRun
+    /// @brief Some of one terrain's patches, one after another.
+    struct PatchRun
     {
         uint32_t firstNode = 0u;
         uint32_t nodeCount = 0u;
@@ -173,6 +179,14 @@ private:
     /// @brief Uploads @p body's ground map if it is new, and paints its picture
     /// if that is out of date.
     void PrepareCover(nvrhi::ICommandList *commandList, const TerrainBody &body);
+    /// @brief Keeps the ground the camera is over painted around it.
+    void PrepareCache(nvrhi::ICommandList *commandList, const TerrainFrame &frame);
+    /// @brief Uploads the patches in view, each terrain's with those that need
+    /// its materials blended first.
+    void PrepareNodes(nvrhi::ICommandList *commandList, const TerrainFrame &frame);
+    /// @brief Whether all of @p node can be drawn from the ground kept of
+    /// @p body, which is the one the camera is over.
+    [[nodiscard]] bool IsKept(const TerrainBody &body, const TerrainFrame &frame, const TerrainNode &node);
     /// @brief Writes @p bytes to @p target, growing it first if they do not
     /// fit, which drops every binding set. False if it failed to grow.
     [[nodiscard]] bool Upload(nvrhi::ICommandList *commandList, GrowingBuffer &target,
@@ -185,8 +199,10 @@ private:
     [[nodiscard]] Cover *FindCover(const Geometry::GroundMap *map);
     /// @brief The set that draws @p body, made if there is none yet, or null.
     [[nodiscard]] nvrhi::IBindingSet *ViewSetFor(const TerrainBody &body);
+    /// @brief Draws the patches of each terrain that need blending with
+    /// @p blending, and the others with @p kept.
     void DrawView(const RenderFrame &target, const TerrainFrame &frame, nvrhi::IBindingSet *frameBindings,
-                  nvrhi::IGraphicsPipeline *pipeline);
+                  nvrhi::IGraphicsPipeline *blending, nvrhi::IGraphicsPipeline *kept);
     /// @brief Builds the shadow pipeline for @p info and @p bias if it is not
     /// already.
     [[nodiscard]] bool EnsureShadowPipeline(const nvrhi::FramebufferInfo &info, ShadowBias bias);
@@ -203,30 +219,38 @@ private:
     nvrhi::ShaderHandle _depthVertexShader;
     nvrhi::ShaderHandle _shadowVertexShader;
     nvrhi::ShaderHandle _pixelShader;
+    nvrhi::ShaderHandle _keptPixelShader;
     nvrhi::BindingLayoutHandle _viewLayout;
     nvrhi::BindingLayoutHandle _shadowLayout;
     nvrhi::GraphicsPipelineHandle _depthPipeline;
     nvrhi::GraphicsPipelineHandle _litPipeline;
+    nvrhi::GraphicsPipelineHandle _keptPipeline;
     nvrhi::GraphicsPipelineHandle _shadowPipeline;
     nvrhi::SamplerHandle _sampler;
     nvrhi::BufferHandle _patchIndices;
     nvrhi::TextureHandle _plainPoints;
     nvrhi::TextureHandle _plainPicture;
+    nvrhi::TextureHandle _plainCache;
     nvrhi::TextureHandle _noise;
     TerrainPainter _painter;
+    GroundCache _cache;
 
     GrowingBuffer _constants;
     GrowingBuffer _nodes;
     GrowingBuffer _shadowNodes;
     GrowingBuffer _materialRows;
+    GrowingBuffer _cacheLevels;
     std::vector<Ground> _grounds;
     std::vector<Cover> _covers;
     std::vector<View> _views;
 
     // Kept for their capacity.
     std::vector<TerrainConstants> _constantsScratch;
+    std::vector<TerrainNode> _nodesScratch;
     std::vector<TerrainNode> _shadowScratch;
-    std::vector<ShadowRun> _shadowRuns;
+    std::vector<PatchRun> _shadowRuns;
+    /// How many of each terrain's patches need its materials blended.
+    std::vector<uint32_t> _blendedCounts;
 
     glm::dvec3 _shadowOrigin{0.0};
     nvrhi::FramebufferInfo _shadowInfo;

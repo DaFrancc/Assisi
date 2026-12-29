@@ -86,6 +86,12 @@ struct TerrainBody
     uint32_t firstMaterial = 0u;
     uint32_t firstNode = 0u;
     uint32_t nodeCount = 0u;
+    /// The most its materials' roughness is widened by to steady their glints.
+    float specularAntiAliasing = 0.0f;
+    /// Whether nothing about its materials is out of the ordinary, so that the
+    /// ground may be kept painted: none glows or tints its shine, and all
+    /// steady their glints alike.
+    bool plainMaterials = false;
 };
 
 /// @brief All the ground one frame draws.
@@ -112,6 +118,16 @@ struct TerrainFrame
 /// @brief How many of its sides away a level is drawn, seen with a vertical
 /// field of view of @p fovDegrees.
 [[nodiscard]] float TerrainRangeScale(float fovDegrees);
+
+/// @brief How steep the ground gets within each block of a heightmap, block for
+/// block as Geometry::Heightmap::bounds: the most stored steps it rises from one
+/// height to the next.
+using TerrainSteepness = std::vector<std::vector<float>>;
+[[nodiscard]] TerrainSteepness SteepnessOf(const Geometry::Heightmap &heightmap);
+
+/// @brief The most the ground under @p node rises for each metre along it.
+/// @pre @p steepness is of @p place's heightmap.
+[[nodiscard]] float SteepestIn(const TerrainPlace &place, const TerrainSteepness &steepness, const TerrainNode &node);
 
 /// @brief How far @p camera is above the highest the ground at @p place can
 /// reach, in metres; zero anywhere lower.

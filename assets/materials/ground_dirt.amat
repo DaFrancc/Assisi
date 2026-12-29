@@ -13,6 +13,10 @@
   },
   "MetallicFactor": 0.0,
   "RoughnessFactor": 0.95,
+  "NormalTexture": {
+    "guid": "47445855-4499-4355-b2bf-4e5660802bfe",
+    "path": "textures/ground_dirt_normal.png"
+  },
   "NormalScale": 1.0,
   "OcclusionStrength": 1.0,
   "EmissiveFactor": [

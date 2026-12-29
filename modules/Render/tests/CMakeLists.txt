@@ -7,6 +7,7 @@ add_executable(Assisi-Render-Tests
   TestFog.cpp
   TestFogVolume.cpp
   TestFrameCapture.cpp
+  TestGroundCache.cpp
   TestGroundNoise.cpp
   TestGusts.cpp
   TestIndirectLighting.cpp

@@ -1,0 +1,74 @@
+#version 450
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+
+// Paints a rectangle of one level of the ground kept near the camera: its
+// materials blended as they are drawn up close, as seen from straight above.
+
+// A workgroup paints one compressed block.
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 1) in;
+const int kBlockSide = 4;
+
+// Mirrors Render::GroundCacheConstants.
+layout(push_constant) uniform CacheConstants
+{
+    ivec2 low;            // the rectangle's first texel, counted from the ground's corner,
+                          // where a block starts
+    vec2  textureLow;     // the materials' texture coordinates at its corner
+    vec2  placeLow;       // metres from the ground's north-west corner to it
+    float metresPerTexel;
+    float repeats;        // of the materials' textures, a metre
+    float pointsPerMetre; // ground points, or zero where one material covers all
+    uint  firstRow;       // where the ground's materials start
+} pc;
+
+#include "mesh/material_table.glsl"
+
+layout(binding = 1) uniform utexture2D uGroundPoints;
+layout(std430, binding = 2) readonly buffer GroundRows { uint groundRows[]; };
+layout(binding = 3) uniform texture2D uGroundNoise;
+// Blocks, each at the place it is then copied to in its level.
+layout(binding = 384, rgba32ui) uniform writeonly uimage2D uColorBlocks;
+layout(binding = 385, rgba32ui) uniform writeonly uimage2D uBumpBlocks;
+
+#define GROUND_NOISE_SAMPLER uMaterialSampler
+#include "terrain/blend.glsl"
+#include "terrain/cache.glsl"
+#include "terrain/compress.glsl"
+
+// How much finer than its texel a level is painted. A level is mostly drawn where
+// a pixel is smaller than its texel, and would look soft otherwise.
+const float kPaintedFiner = 0.5;
+
+// Works out one texel of the block.
+void PaintTexel(uvec2 texel, uint index)
+{
+    const vec3 kUp   = vec3(0.0, 1.0, 0.0);
+    vec2       along = (vec2(texel) + 0.5) * pc.metresPerTexel;
+    vec2       at    = pc.textureLow + along * pc.repeats;
+    float      covered = pc.metresPerTexel * kPaintedFiner;
+    GroundLay  lay     = LayGround(pc.repeats, vec3(at.x, 0.0, at.y), vec3(covered, 0.0, 0.0), vec3(0.0, 0.0, covered),
+                                   kUp);
+    float      antiAliasing;
+    Surface    surface = GroundUpClose(pc.firstRow, pc.pointsPerMetre, lay, pc.placeLow + along, kUp, antiAliasing);
+    // Square-rooted, which keeps dark ground from banding.
+    vec4 color = vec4(sqrt(clamp(surface.albedo, 0.0, 1.0)), surface.roughness);
+    vec2 lean = StoredLean(surface.normal.xz);
+    SetTexel(index, color, vec4(surface.occlusion, lean.y, surface.metallic, lean.x));
+}
+
+void main()
+{
+    PaintTexel(gl_GlobalInvocationID.xy, gl_LocalInvocationIndex);
+    uvec4 color;
+    uvec4 bumps;
+    CompressBlock(gl_LocalInvocationIndex, color, bumps);
+    if (gl_LocalInvocationIndex == 0u)
+    {
+        // Each level wraps around, so the camera's moving repaints only its edges.
+        ivec2 block = (pc.low / kBlockSide + ivec2(gl_WorkGroupID.xy)) & (kCacheSize / kBlockSide - 1);
+        imageStore(uColorBlocks, block, color);
+        imageStore(uBumpBlocks, block, bumps);
+    }
+}

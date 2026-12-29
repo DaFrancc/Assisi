@@ -32,6 +32,9 @@ struct Terrain
     // xy = metres from the ground's north-west corner to the camera, z = ground
     // points a metre, or zero where one material covers all of it.
     vec4  cover;
+    // x = one where the ground near the camera is kept, or zero, y = the most its
+    // materials' roughness is widened by.
+    vec4  kept;
 };
 
 // Mirrors Render::TerrainNode.
