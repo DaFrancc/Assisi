@@ -81,7 +81,8 @@ vec4 SampleGround(uint slot, Projection way)
 
 // The large light and dark patches of a texture. Longer gradients pick the mip
 // whatever size the texture is: asking its size is not safe where neighbouring
-// pixels read different textures.
+// pixels read different textures. They keep the shape of the pixel, because
+// patches read as if it were square leave rows behind on ground seen at a slant.
 vec3 PatchesOf(uint slot, Projection way, float scale)
 {
     return textureGrad(sampler2D(uTextures[nonuniformEXT(slot)], uMaterialSampler), way.uv, way.uvX * scale,
@@ -316,13 +317,21 @@ Surface SampleMaterial()
     float covered = lay.footprint * texels / across;
     // The one that stands in where there is no picture is a single texel.
     float far     = texels > 1.0 ? smoothstep(kPictureStarts, kPictureOnly, covered) : 0.0;
-    vec4  picture = texture(sampler2D(uGroundPicture, uHeightSampler), place / across);
+    vec2  alongX  = dFdx(vWorldPos.xz) / across;
+    vec2  alongY  = dFdy(vWorldPos.xz) / across;
 
-    Surface surface = GroundFarOff(picture, N);
+    // Each is read only where it shows, since most of the screen is all one.
     float   antiAliasing = 0.0;
+    Surface surface;
     if (far < 1.0)
     {
-        surface = MixSurfaces(GroundUpClose(ground, lay, place, N, antiAliasing), surface, far);
+        surface = GroundUpClose(ground, lay, place, N, antiAliasing);
+    }
+    if (far > 0.0)
+    {
+        vec4 picture = textureGrad(sampler2D(uGroundPicture, uHeightSampler), place / across, alongX, alongY);
+        Surface farOff = GroundFarOff(picture, N);
+        surface = far < 1.0 ? MixSurfaces(surface, farOff, far) : farOff;
     }
     return WidenRoughness(surface, antiAliasing);
 }

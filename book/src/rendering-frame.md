@@ -165,7 +165,7 @@ Works out the colour of the [ground](rendering-terrain.md) wherever nothing
 hides it, in the same way as the lit pass. Its cost grows with the screen area
 the ground covers. Only runs when a `Terrain` is in view.
 
-- **Changed by:** `Terrain` and its material; everything that changes the lit
+- **Changed by:** `Terrain` and its materials; everything that changes the lit
   pass.
 
 ### 15. Sky (`sky`)
