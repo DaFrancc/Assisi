@@ -67,50 +67,28 @@ inline constexpr uint32_t kMaxBloomLevels = 10u;
 /// pixel cannot spread over the screen.
 [[nodiscard]] glm::vec3 BloomSafeRadiance(const glm::vec3 &radiance);
 
-/// @brief The thirteen samples a downsample takes around a pixel, in source
-/// pixels: a 5x5 grid's corners, edge middles and centre, and the four corners
-/// of the 3x3 inside it.
+/// @brief How bright a sample of the scene is when the first copy counts it for
+/// half as much as a dark one. Low enough that a single blinding pixel does not
+/// flash as a large square when it comes and goes, high enough that a small, very
+/// bright light keeps its glow.
+inline constexpr float kBloomHalfWeightLuminance = 1024.0f;
+
+/// @brief The four samples a pixel is made from, going down or climbing up: one
+/// toward each of its corners. The sampler averages four pixels in each.
+using BloomTaps = std::array<glm::vec3, 4>;
+
+/// @brief One pixel of a copy from four samples of the copy above it, each a
+/// source pixel out from the middle both ways, so every pixel of a 4x4 block
+/// counts the same.
 ///
-/// ```
-/// a . b . c
-/// . j . k .
-/// d . e . f
-/// . l . m .
-/// g . h . i
-/// ```
-enum class BloomTap : std::uint8_t
-{
-    A,
-    B,
-    C,
-    D,
-    E,
-    F,
-    G,
-    H,
-    I,
-    J,
-    K,
-    L,
-    M,
-    Count_,
-};
+/// With @p tamed, as the first copy of the scene takes it, each sample also
+/// counts for less the brighter it is; see kBloomHalfWeightLuminance.
+[[nodiscard]] glm::vec3 BloomDownsample(const BloomTaps &taps, bool tamed);
 
-using BloomTaps = std::array<glm::vec3, static_cast<std::size_t>(BloomTap::Count_)>;
-
-/// @brief One pixel of a copy from the thirteen samples of the copy above it.
-///
-/// The samples fall in five overlapping 2x2 blocks: the inner one, weighted a
-/// half, and one per corner, an eighth each. With @p karis, as the first copy
-/// of the scene takes it, each block also counts for less the brighter it is,
-/// by one over one plus its brightness, so a single blinding pixel spreads as a
-/// soft glow rather than as a large flickering square.
-[[nodiscard]] glm::vec3 BloomDownsample(const BloomTaps &taps, bool karis);
-
-/// @brief One pixel climbing back up from the nine samples of the smaller copy
-/// around it, weighted as a tent: four for the middle, two for each edge, one
-/// for each corner, over sixteen. Row by row, top left first.
-[[nodiscard]] glm::vec3 BloomUpsample(const std::array<glm::vec3, 9> &taps);
+/// @brief One pixel climbing back up from four samples of the smaller copy, each
+/// half of its pixels out from the middle both ways. With the sampler's own
+/// blending that is a smooth bump, so no edge of the smaller copy's pixels shows.
+[[nodiscard]] glm::vec3 BloomUpsample(const BloomTaps &taps);
 
 /// @brief The bloom shaders' push constants. Field order and types match
 /// bloom_down.frag's and bloom_up.frag's PushConstants blocks.
@@ -120,9 +98,9 @@ struct BloomConstants
     glm::vec2 texelSize{0.0f};
     /// Climbing up: the share the smaller copy takes over the larger one.
     float scatter = 0.0f;
-    /// Going down: 1 for the first copy of the scene, which weights its blocks
+    /// Going down: 1 for the first copy of the scene, which weights its samples
     /// by their brightness and guards against broken pixels.
-    uint32_t karis = 0u;
+    uint32_t tamed = 0u;
 };
 
 } // namespace Assisi::Render

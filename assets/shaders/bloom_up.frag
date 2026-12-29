@@ -1,9 +1,9 @@
 #version 450
 
-// Climbing the bloom's chain back up: the smaller copy, read through a 3x3
-// tent, is blended over the larger one by the scatter, which this writes as
-// its alpha. A transcription of Render::BloomUpsample in Bloom.hpp, which the
-// tests hold; the two must agree.
+// Climbing the bloom's chain back up: the smaller copy, smoothed by four
+// bilinear taps, is blended over the larger one by the scatter, which this
+// writes as its alpha. A transcription of Render::BloomUpsample in Bloom.hpp,
+// which the tests hold; the two must agree.
 
 layout(location = 0) in  vec2 vTexCoords;
 layout(location = 0) out vec4 outColor;
@@ -18,13 +18,8 @@ layout(push_constant) uniform PushConstants
 {
     vec2  texelSize; // one pixel of the smaller copy, in texture coordinates
     float scatter;   // the share the smaller copy takes over the larger
-    uint  karis;     // unused going up
+    uint  tamed;     // unused going up
 } pc;
-
-const float kTentMiddle = 4.0;
-const float kTentEdge   = 2.0;
-const float kTentCorner = 1.0;
-const float kTentTotal  = 16.0;
 
 vec3 Tap(vec2 offset)
 {
@@ -33,8 +28,6 @@ vec3 Tap(vec2 offset)
 
 void main()
 {
-    vec3 corners = Tap(vec2(-1.0, 1.0)) + Tap(vec2(1.0, 1.0)) + Tap(vec2(-1.0, -1.0)) + Tap(vec2(1.0, -1.0));
-    vec3 edges   = Tap(vec2(0.0, 1.0)) + Tap(vec2(-1.0, 0.0)) + Tap(vec2(1.0, 0.0)) + Tap(vec2(0.0, -1.0));
-    vec3 tent    = (Tap(vec2(0.0)) * kTentMiddle + edges * kTentEdge + corners * kTentCorner) / kTentTotal;
-    outColor = vec4(tent, pc.scatter);
+    vec3 glow = 0.25 * (Tap(vec2(-0.5, -0.5)) + Tap(vec2(0.5, -0.5)) + Tap(vec2(-0.5, 0.5)) + Tap(vec2(0.5, 0.5)));
+    outColor = vec4(glow, pc.scatter);
 }

@@ -7,8 +7,10 @@
 #include <Assisi/Render/Tonemap.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <tuple>
 #include <vector>
 
 using namespace Assisi::Render;
@@ -26,11 +28,16 @@ BloomTaps Even(const glm::vec3 &colour)
 }
 
 // Black but for one tap.
-BloomTaps Lone(BloomTap tap, const glm::vec3 &colour)
+BloomTaps Lone(std::size_t tap, const glm::vec3 &colour)
 {
     BloomTaps taps = Even(glm::vec3(0.0f));
-    taps[static_cast<std::size_t>(tap)] = colour;
+    taps[tap] = colour;
     return taps;
+}
+
+float Luminance(const glm::vec3 &colour)
+{
+    return glm::dot(colour, kLumaWeights);
 }
 
 void CheckNear(const glm::vec3 &actual, const glm::vec3 &expected)
@@ -122,67 +129,49 @@ TEST_CASE("The shares are what climbing the chain back up blends")
 TEST_CASE("A downsample of an even picture is the same colour")
 {
     const glm::vec3 colour(0.3f, 2.0f, 40.0f);
-    CheckNear(BloomDownsample(Even(colour), /*karis=*/ false), colour);
-    CheckNear(BloomDownsample(Even(colour), /*karis=*/ true), colour);
+    CheckNear(BloomDownsample(Even(colour), /*tamed=*/ false), colour);
+    CheckNear(BloomDownsample(Even(colour), /*tamed=*/ true), colour);
 }
 
-TEST_CASE("A downsample weights its taps as the thirteen-tap filter does")
+TEST_CASE("A copy counts each of its samples the same, going down and climbing up")
 {
-    // The centre and the inner four count an eighth each, the edge middles a
-    // sixteenth, the corners a thirty-second: the sum of five 2x2 blocks.
     const glm::vec3 one(1.0f);
-    CheckNear(BloomDownsample(Lone(BloomTap::E, one), false), glm::vec3(0.125f));
-    CheckNear(BloomDownsample(Lone(BloomTap::J, one), false), glm::vec3(0.125f));
-    CheckNear(BloomDownsample(Lone(BloomTap::B, one), false), glm::vec3(0.0625f));
-    CheckNear(BloomDownsample(Lone(BloomTap::A, one), false), glm::vec3(0.03125f));
-    CheckNear(BloomDownsample(Lone(BloomTap::I, one), false), glm::vec3(0.03125f));
-}
-
-TEST_CASE("The first downsample keeps one blinding pixel from becoming a blinding square")
-{
-    // A pixel ten thousand times brighter than white, alone among black ones.
-    // Plain, an eighth of it reaches the copy, and every copy after spreads
-    // that wider: a large square flickering as the pixel moves. Weighted by
-    // brightness, its blocks count for so little that it comes out about as
-    // bright as white.
-    const glm::vec3 blinding(10000.0f);
-    for (const BloomTap tap : {BloomTap::E, BloomTap::J, BloomTap::A})
+    for (std::size_t tap = 0; tap < std::tuple_size_v<BloomTaps>; ++tap)
     {
-        CAPTURE(static_cast<int32_t>(tap));
-        CHECK(glm::dot(BloomDownsample(Lone(tap, blinding), false), kLumaWeights) > 300.0f);
-        const float weighted = glm::dot(BloomDownsample(Lone(tap, blinding), true), kLumaWeights);
-        CHECK(weighted > 0.0f);
-        CHECK(weighted < 2.0f);
+        CAPTURE(tap);
+        CheckNear(BloomDownsample(Lone(tap, one), /*tamed=*/ false), glm::vec3(0.25f));
+        CheckNear(BloomUpsample(Lone(tap, one)), glm::vec3(0.25f));
     }
+    const glm::vec3 colour(0.5f, 1.0f, 3.0f);
+    CheckNear(BloomUpsample(Even(colour)), colour);
 }
 
-TEST_CASE("Weighting by brightness barely changes a picture with nothing blinding in it")
+TEST_CASE("The first copy holds back one blinding pixel among dark ones")
 {
-    BloomTaps taps = Even(glm::vec3(0.0f));
-    for (std::size_t i = 0; i < taps.size(); ++i)
-    {
-        taps[i] = glm::vec3(0.01f + 0.001f * static_cast<float>(i));
-    }
-    const float plain = glm::dot(BloomDownsample(taps, false), kLumaWeights);
-    const float weighted = glm::dot(BloomDownsample(taps, true), kLumaWeights);
-    CHECK(weighted == doctest::Approx(plain).epsilon(0.01));
+    // Counted in full, a quarter of it reaches the copy, and every copy after
+    // spreads that wider: a large square flashing as the pixel comes and goes.
+    const glm::vec3 blinding(50000.0f);
+    const float plain = Luminance(BloomDownsample(Lone(0u, blinding), /*tamed=*/ false));
+    const float tamed = Luminance(BloomDownsample(Lone(0u, blinding), /*tamed=*/ true));
+    CHECK(plain == doctest::Approx(12500.0f));
+    CHECK(tamed < plain / 30.0f);
+    CHECK(tamed > 0.0f);
 }
 
-TEST_CASE("Climbing up reads the smaller copy through a tent")
+TEST_CASE("A small lamp keeps most of its glow in the first copy")
 {
-    std::array<glm::vec3, 9> taps{};
-    taps.fill(glm::vec3(0.5f, 1.0f, 3.0f));
-    CheckNear(BloomUpsample(taps), glm::vec3(0.5f, 1.0f, 3.0f));
+    const glm::vec3 lamp(200.0f);
+    const float plain = Luminance(BloomDownsample(Lone(0u, lamp), /*tamed=*/ false));
+    const float tamed = Luminance(BloomDownsample(Lone(0u, lamp), /*tamed=*/ true));
+    CHECK(tamed > plain * 0.8f);
+    CHECK(tamed < plain);
+}
 
-    taps.fill(glm::vec3(0.0f));
-    taps[4] = glm::vec3(1.0f);
-    CheckNear(BloomUpsample(taps), glm::vec3(0.25f));
-    taps[4] = glm::vec3(0.0f);
-    taps[1] = glm::vec3(1.0f);
-    CheckNear(BloomUpsample(taps), glm::vec3(0.125f));
-    taps[1] = glm::vec3(0.0f);
-    taps[8] = glm::vec3(1.0f);
-    CheckNear(BloomUpsample(taps), glm::vec3(0.0625f));
+TEST_CASE("Holding back bright samples barely changes a picture with nothing blinding in it")
+{
+    const BloomTaps taps{glm::vec3(0.01f), glm::vec3(0.4f), glm::vec3(1.0f), glm::vec3(3.0f)};
+    CHECK(Luminance(BloomDownsample(taps, /*tamed=*/ true)) ==
+          doctest::Approx(Luminance(BloomDownsample(taps, /*tamed=*/ false))).epsilon(0.01));
 }
 
 TEST_CASE("A broken scene pixel reaches the chain as something finite")

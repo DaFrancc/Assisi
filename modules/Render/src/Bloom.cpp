@@ -19,26 +19,6 @@ constexpr float kMaxHalfFloat = 65504.0f;
 
 constexpr glm::vec3 kLumaWeights{0.2126f, 0.7152f, 0.0722f};
 
-// The inner block's share of a downsample, and each corner block's.
-constexpr float kInnerBlockWeight = 0.5f;
-constexpr float kCornerBlockWeight = 0.125f;
-
-// The tent's weights over its total.
-constexpr float kTentMiddle = 4.0f;
-constexpr float kTentEdge = 2.0f;
-constexpr float kTentCorner = 1.0f;
-constexpr float kTentTotal = 16.0f;
-
-glm::vec3 Tap(const BloomTaps &taps, BloomTap tap)
-{
-    return taps[static_cast<std::size_t>(tap)];
-}
-
-glm::vec3 BlockAverage(const BloomTaps &taps, BloomTap a, BloomTap b, BloomTap c, BloomTap d)
-{
-    return 0.25f * (Tap(taps, a) + Tap(taps, b) + Tap(taps, c) + Tap(taps, d));
-}
-
 } // namespace
 
 uint32_t BloomLevelCount(uint32_t height)
@@ -82,32 +62,22 @@ glm::vec3 BloomSafeRadiance(const glm::vec3 &radiance)
     return safe;
 }
 
-glm::vec3 BloomDownsample(const BloomTaps &taps, bool karis)
+glm::vec3 BloomDownsample(const BloomTaps &taps, bool tamed)
 {
-    const std::array<glm::vec3, 5> blocks{
-        BlockAverage(taps, BloomTap::J, BloomTap::K, BloomTap::L, BloomTap::M),
-        BlockAverage(taps, BloomTap::A, BloomTap::B, BloomTap::D, BloomTap::E),
-        BlockAverage(taps, BloomTap::B, BloomTap::C, BloomTap::E, BloomTap::F),
-        BlockAverage(taps, BloomTap::D, BloomTap::E, BloomTap::G, BloomTap::H),
-        BlockAverage(taps, BloomTap::E, BloomTap::F, BloomTap::H, BloomTap::I),
-    };
     glm::vec3 sum(0.0f);
     float total = 0.0f;
-    for (std::size_t i = 0; i < blocks.size(); ++i)
+    for (const glm::vec3 &tap : taps)
     {
-        const float share = i == 0 ? kInnerBlockWeight : kCornerBlockWeight;
-        const float weight = karis ? share / (1.0f + glm::dot(blocks[i], kLumaWeights)) : share;
-        sum += blocks[i] * weight;
+        const float weight = tamed ? 1.0f / (1.0f + glm::dot(tap, kLumaWeights) / kBloomHalfWeightLuminance) : 1.0f;
+        sum += tap * weight;
         total += weight;
     }
     return sum / total;
 }
 
-glm::vec3 BloomUpsample(const std::array<glm::vec3, 9> &taps)
+glm::vec3 BloomUpsample(const BloomTaps &taps)
 {
-    const glm::vec3 corners = taps[0] + taps[2] + taps[6] + taps[8];
-    const glm::vec3 edges = taps[1] + taps[3] + taps[5] + taps[7];
-    return (taps[4] * kTentMiddle + edges * kTentEdge + corners * kTentCorner) / kTentTotal;
+    return 0.25f * (taps[0] + taps[1] + taps[2] + taps[3]);
 }
 
 } // namespace Assisi::Render
