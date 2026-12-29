@@ -165,7 +165,7 @@ void BloomPass::Run(nvrhi::ICommandList *commandList, float scatter) const
     for (uint32_t i = 0; i < _levelCount; ++i)
     {
         const glm::uvec2 above = i == 0 ? _sourceExtent : _levels[i - 1].extent;
-        const BloomConstants constants{.texelSize = 1.0f / glm::vec2(above), .karis = i == 0 ? 1u : 0u};
+        const BloomConstants constants{.texelSize = 1.0f / glm::vec2(above), .tamed = i == 0 ? 1u : 0u};
         Draw(commandList, _downPipeline, _levels[i], _levels[i].downBindings, constants);
     }
 

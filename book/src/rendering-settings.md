@@ -134,8 +134,9 @@ How strong the glow is and how widely it spreads belong to the level's look:
 [Bloom](rendering-post-processing.md#bloom). The glow covers the same share of
 the screen at any resolution.
 
-Bloom adds a few passes over a half-size copy of the picture and smaller ones.
-Off, it runs no passes and holds no memory.
+Bloom adds a few passes over a half-size copy of the picture and smaller ones. It
+blurs the whole picture, so it takes the same time whether or not anything in view
+glows. Off, it runs no passes and holds no memory.
 
 ## Shadows
 
