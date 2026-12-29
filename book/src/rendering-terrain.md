@@ -118,5 +118,21 @@ and is drawn into the [sun's shadows](rendering-shadows.md). The cost grows with
 how much of the screen the ground covers, and hardly at all with how large the
 map is. A level without a `Terrain` pays nothing.
 
+Measured on an AMD RX 9070 XT with the
+[benchmark's settings](rendering-debugging.md#benchmarking-a-level-along-a-camera-route)
+(1080p, 8× MSAA, Ultra shadows), in milliseconds of each frame:
+
+| | Hills 1 km wide | Mountains 6 km wide |
+|---|---|---|
+| The two ground passes, standing still | 0.26 | 0.37 |
+| The two ground passes, flying low at 70 metres a second | 0.25 | 0.33 |
+| All of the sun's shadows, flying low | 0.04 | 0.05 |
+| The whole frame, flying low | 0.59 | 0.66 |
+
+A game at 60 frames a second has 16.7 milliseconds for each. The 6 kilometre map
+has 36 times the ground of the other and costs a tenth of a millisecond more,
+partly because its mountains fill more of the view. Standing still costs nothing
+for shadows, which are kept from one frame to the next.
+
 A heightmap also takes graphics memory: about 3 megabytes at 1025 pixels, 45 at
 4097 and 180 at 8193.
