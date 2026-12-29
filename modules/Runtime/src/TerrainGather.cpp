@@ -8,8 +8,13 @@
 #include <Assisi/ECS/WorldMatrix.hpp>
 #include <Assisi/Geometry/Heightmap.hpp>
 #include <Assisi/Render/AssetCache.hpp>
+#include <Assisi/Runtime/GroundMaps.hpp>
 
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <string_view>
 #include <utility>
 
 namespace Assisi::Runtime
@@ -28,6 +33,40 @@ Render::TerrainPlace PlaceOf(const ECS::Terrain &terrain, glm::dvec3 centre,
     place.heightRange = extent.height;
     place.heightmap = std::move(heightmap);
     return place;
+}
+
+/// Folds @p value's bytes into @p version.
+template <typename T> uint64_t Folded(uint64_t version, const T &value)
+{
+    constexpr uint64_t kSpread = 0x9E3779B97F4A7C15u;
+    constexpr uint64_t kLeft = 6u;
+    constexpr uint64_t kRight = 2u;
+    static_assert(std::is_trivially_copyable_v<T>);
+    const std::string_view bytes(reinterpret_cast<const char *>(&value), sizeof(T));
+    const uint64_t hash = std::hash<std::string_view>{}(bytes);
+    return version ^ (hash + kSpread + (version << kLeft) + (version >> kRight));
+}
+
+/// Gives @p body its map, and @p frame the rows of its materials.
+void AddCover(const GroundMaps::Ground &ground, const TerrainAssets &assets, Render::TerrainBody &body,
+              Render::TerrainFrame &frame)
+{
+    const GroundCover plain{.map = nullptr, .materials = {ground.terrain.material}, .settled = true};
+    const GroundCover &cover =
+        assets.groundMaps != nullptr ? assets.groundMaps->CoverOf(ground, *assets.heightmaps) : plain;
+    body.groundMap = cover.map;
+    body.firstMaterial = static_cast<uint32_t>(frame.materialRows.size());
+    for (const Core::AssetId &id : cover.materials)
+    {
+        if (assets.materials == nullptr)
+        {
+            frame.materialRows.push_back(0u);
+            continue;
+        }
+        const Render::Material &material = *assets.materials->ResolveMaterial(id);
+        frame.materialRows.push_back(material.Id());
+        body.materialsVersion = Folded(Folded(body.materialsVersion, material.Id()), material.Constants());
+    }
 }
 
 } // namespace
@@ -52,10 +91,8 @@ void GatherTerrain(const ECS::Scene &scene, const TerrainAssets &assets, const T
         }
         Render::TerrainBody body{.place = PlaceOf(terrain, ECS::WorldPositionOf(world), std::move(heightmap)),
                                  .textureSize = ECS::SafeTerrainLength(terrain.textureSize)};
-        if (assets.materials != nullptr)
-        {
-            body.materialRow = assets.materials->ResolveMaterial(terrain.material)->Id();
-        }
+        AddCover(GroundMaps::Ground{.scene = scene, .entity = entity, .terrain = terrain, .heightmap = body.place.heightmap},
+                 assets, body, frame);
         body.firstNode = static_cast<uint32_t>(frame.nodes.size());
         Render::SelectTerrainNodes(body.place,
                                    Render::TerrainGridView{.camera = view.camera,
@@ -69,20 +106,31 @@ void GatherTerrain(const ECS::Scene &scene, const TerrainAssets &assets, const T
     }
 }
 
-bool TerrainsLoading(const ECS::Scene &scene, Core::AssetStore *heightmaps)
+bool TerrainsLoading(const ECS::Scene &scene, const TerrainAssets &assets)
 {
-    if (heightmaps == nullptr)
+    if (assets.heightmaps == nullptr)
     {
         return false;
     }
     bool missing = false;
+    bool unsettled = false;
     for (auto [entity, terrain] : scene.Query<ECS::Terrain>())
     {
-        const bool named = !terrain.heightmap.IsNil();
-        missing = (named && heightmaps->Resolve<Geometry::Heightmap>(terrain.heightmap) == nullptr) || missing;
+        std::shared_ptr<const Geometry::Heightmap> heightmap =
+            assets.heightmaps->Resolve<Geometry::Heightmap>(terrain.heightmap);
+        if (heightmap == nullptr)
+        {
+            missing = !terrain.heightmap.IsNil() || missing;
+        }
+        else if (assets.groundMaps != nullptr)
+        {
+            const GroundMaps::Ground ground{
+                .scene = scene, .entity = entity, .terrain = terrain, .heightmap = std::move(heightmap)};
+            unsettled = !assets.groundMaps->CoverOf(ground, *assets.heightmaps).settled || unsettled;
+        }
     }
     // One that failed stays missing for good, with nothing left in flight.
-    return missing && heightmaps->HasPendingLoads();
+    return unsettled || (missing && assets.heightmaps->HasPendingLoads());
 }
 
 } // namespace Assisi::Runtime

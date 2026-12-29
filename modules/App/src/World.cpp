@@ -651,7 +651,7 @@ void WorldManager::PumpPendingLoad()
     }
     else
     {
-        App::UpgradeStreamingAssets(world.scene, *_services.cache, _services.assets, world.streamingPending);
+        App::UpgradeStreamingAssets(world.scene, *_services.cache, _services.renderer, world.streamingPending);
     }
 
     // Progress across the streams. Cache-wide count, but during a preload the
@@ -668,7 +668,7 @@ void WorldManager::PumpPendingLoad()
     }
 
     // Ready only when every stream has landed — no pop-in after the swap.
-    if (!_services.cache->HasPendingLoads() && !Runtime::TerrainsLoading(world.scene, _services.assets))
+    if (!_services.cache->HasPendingLoads() && (_services.renderer == nullptr || !_services.renderer->GroundLoading(world.scene)))
     {
         _pending->ready = true;
     }

@@ -1,0 +1,10 @@
+{
+  "guid": "4c89c2f1-5ed4-4353-bccc-b153326ad610",
+  "type": "AssetSidecar",
+  "uses": [
+    {
+      "kind": "scene"
+    }
+  ],
+  "version": 1
+}

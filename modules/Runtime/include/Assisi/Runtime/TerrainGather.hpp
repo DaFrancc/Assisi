@@ -21,13 +21,17 @@ class AssetCache;
 namespace Assisi::Runtime
 {
 
-/// @brief Where a terrain's heightmap and material come from.
+class GroundMaps;
+
+/// @brief Where a terrain's heightmap and materials come from.
 struct TerrainAssets
 {
     /// Null finds no heightmap, so nothing is drawn.
     Core::AssetStore *heightmaps = nullptr;
     /// Null draws every terrain with the fallback material.
     Render::AssetCache *materials = nullptr;
+    /// Null covers every terrain with its first material.
+    GroundMaps *groundMaps = nullptr;
 };
 
 /// @brief What the frame is drawn from.
@@ -48,9 +52,9 @@ struct TerrainGatherView
 void GatherTerrain(const ECS::Scene &scene, const TerrainAssets &assets, const TerrainGatherView &view,
                    Render::TerrainFrame &frame);
 
-/// @brief Whether any Terrain in @p scene is waiting for its heightmap, asking
-/// for each that has not been. One that failed to load is not waited for, and
-/// none is when @p heightmaps is null.
-[[nodiscard]] bool TerrainsLoading(const ECS::Scene &scene, Core::AssetStore *heightmaps);
+/// @brief Whether any Terrain in @p scene is waiting for its heightmap, or for
+/// its materials to be worked out, starting on each that has not been. A file
+/// that failed to load is not waited for, and nothing is without heightmaps.
+[[nodiscard]] bool TerrainsLoading(const ECS::Scene &scene, const TerrainAssets &assets);
 
 } // namespace Assisi::Runtime

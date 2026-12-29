@@ -938,6 +938,8 @@ assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/terrain.vert" "shaders
     ASSISI_DEPTH_ONLY)
 assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/terrain.vert" "shaders/terrain.vert.shadow.spv"
     ASSISI_SHADOW)
+assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/terrain_picture.comp"
+    "shaders/terrain_picture.comp.mip.spv" ASSISI_MIP)
 
 # The shadow depth stage the same way round: the base build reads position only
 # and has no fragment stage, and this one carries the UV and material row that

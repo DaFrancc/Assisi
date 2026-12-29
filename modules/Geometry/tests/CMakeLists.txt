@@ -9,6 +9,8 @@ add_executable(Assisi-Geometry-Tests
   TestCookedMesh.cpp
   TestMeshBounds.cpp
   TestDefaultMeshes.cpp
+  TestGroundMask.cpp
+  TestGroundRules.cpp
   TestHeightmap.cpp
   TestMeshImporter.cpp
   TestSkinImport.cpp

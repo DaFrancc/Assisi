@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "type": "MaterialData",
+  "BaseColorFactor": [
+    1,
+    1,
+    1,
+    1.0
+  ],
+  "BaseColorTexture": {
+    "guid": "0d71bfe2-e5ce-4710-9ebb-60722d7bc337",
+    "path": "textures/ground_gravel.png"
+  },
+  "MetallicFactor": 0.0,
+  "RoughnessFactor": 0.9,
+  "NormalScale": 1.0,
+  "OcclusionTexture": {
+    "guid": "ed6d7648-ec7e-4609-8bea-de10378d3c92",
+    "path": "textures/ground_gravel_occlusion.png"
+  },
+  "OcclusionStrength": 1.0,
+  "EmissiveFactor": [
+    0.0,
+    0.0,
+    0.0
+  ]
+}

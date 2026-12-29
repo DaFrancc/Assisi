@@ -294,7 +294,7 @@ TEST_CASE("The shader is told where the ground and its textures are as the camer
     TerrainFrame frame;
     frame.camera = glm::dvec3(100.25, 500.0, -40.5);
     frame.rangeScale = 2.0f * kPatchRangeScale;
-    const TerrainBody body{.place = Ground(kSize), .textureSize = 4.0f, .materialRow = 9u};
+    const TerrainBody body{.place = Ground(kSize), .textureSize = 4.0f, .firstMaterial = 9u};
     const glm::dvec3 shadowOrigin(96.0, 480.0, -32.0);
     const TerrainConstants constants = MakeTerrainConstants(body, frame, shadowOrigin);
 
@@ -322,6 +322,22 @@ TEST_CASE("The shader is told where the ground and its textures are as the camer
     const glm::vec2 apart = same - before;
     CHECK(std::abs(apart.x - std::round(apart.x)) < 1.0e-4f);
     CHECK(std::abs(apart.y - std::round(apart.y)) < 1.0e-4f);
+
+    // Those laid on steep ground stay at their height as the camera climbs.
+    TerrainFrame higher = frame;
+    higher.camera.y += 3.25;
+    const TerrainConstants above = MakeTerrainConstants(body, higher, shadowOrigin);
+    const float climbed = above.texturing.w - constants.texturing.w - 3.25f * constants.texturing.z;
+    CHECK(std::abs(climbed - std::round(climbed)) < 1.0e-4f);
+
+    // No ground map, so none to look up; with one, its points span the ground.
+    CHECK(constants.cover.z == 0.0f);
+    TerrainBody mapped = body;
+    mapped.groundMap = std::make_shared<const Geometry::GroundMap>(Geometry::GroundMap{.points = {}, .size = 257u});
+    const TerrainConstants covered = MakeTerrainConstants(mapped, frame, shadowOrigin);
+    CHECK(covered.cover.x == doctest::Approx(100.25 - body.place.corner.x));
+    CHECK(covered.cover.y == doctest::Approx(-40.5 - body.place.corner.z));
+    CHECK(covered.cover.z * static_cast<float>(kSpacing) * static_cast<float>(kSize - 1u) == doctest::Approx(256.0f));
 
     // Shadows are drawn from their own origin, at an unzoomed view's detail.
     CHECK(glm::vec3(constants.shadow) == glm::vec3(4.25f, 20.0f, -8.5f));

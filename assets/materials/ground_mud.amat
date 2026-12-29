@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "type": "MaterialData",
+  "BaseColorFactor": [
+    0.16,
+    0.115,
+    0.075,
+    1
+  ],
+  "MetallicFactor": 0,
+  "RoughnessFactor": 0.75,
+  "NormalScale": 1,
+  "OcclusionStrength": 1,
+  "EmissiveFactor": [
+    0,
+    0,
+    0
+  ]
+}

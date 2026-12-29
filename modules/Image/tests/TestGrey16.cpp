@@ -1,8 +1,8 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
 
 /// @file TestGrey16.cpp
-/// @brief A 16-bit greyscale PNG decodes to exactly the values it holds, and
-/// anything that would lose some of them is refused by name.
+/// @brief A greyscale PNG decodes to exactly the values it holds, and one of
+/// the wrong depth, or that would lose some of them, is refused by name.
 
 #include "support/Grey16Png.hpp"
 
@@ -51,6 +51,21 @@ TEST_CASE("An image that is not 16-bit greyscale is refused, not widened")
 {
     CHECK(CodeOf(Image::DecodeGrey16(Testing::MakeGreyPng(kTexels, kWidth, Testing::GreyDepth::Eight), kRoomy)) ==
           Core::AssetErrorCode::UnsupportedEncoding);
+}
+
+TEST_CASE("An 8-bit greyscale PNG keeps every value, and a deeper one is refused")
+{
+    const std::vector<std::uint16_t> texels{0x0000, 0x0100, 0x7F00, 0x8000, 0xFE00, 0xFF00};
+    const std::expected<Image::Grey8Image, Core::AssetError> image =
+        Image::DecodeGrey8(Testing::MakeGreyPng(texels, kWidth, Testing::GreyDepth::Eight), kRoomy);
+    REQUIRE(image.has_value());
+    CHECK(image->width == kWidth);
+    CHECK(image->texels == std::vector<std::uint8_t>{0x00, 0x01, 0x7F, 0x80, 0xFE, 0xFF});
+
+    const std::expected<Image::Grey8Image, Core::AssetError> deep =
+        Image::DecodeGrey8(Testing::MakeGreyPng(texels, kWidth), kRoomy);
+    REQUIRE_FALSE(deep.has_value());
+    CHECK(deep.error().code == Core::AssetErrorCode::UnsupportedEncoding);
 }
 
 TEST_CASE("A 16-bit image past the limit is refused before it is decoded")

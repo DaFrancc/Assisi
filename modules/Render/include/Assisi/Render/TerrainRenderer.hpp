@@ -14,6 +14,7 @@
 #include <Assisi/Render/RenderFrame.hpp>
 #include <Assisi/Render/ShadowDepthRenderer.hpp>
 #include <Assisi/Render/TerrainGrid.hpp>
+#include <Assisi/Render/TerrainPainter.hpp>
 
 #include <nvrhi/nvrhi.h>
 
@@ -45,6 +46,7 @@ struct TerrainConstants
     glm::vec4 heights{0.0f};
     glm::vec4 texturing{0.0f};
     glm::vec4 shadow{0.0f};
+    glm::vec4 cover{0.0f};
 };
 
 /// @brief What @p body is drawn with, seen from @p frame's camera and with
@@ -72,10 +74,13 @@ public:
         /// The asset cache's material textures.
         nvrhi::IBindingLayout *bindlessLayout = nullptr;
         nvrhi::IDescriptorTable *bindlessTable = nullptr;
+        nvrhi::IBuffer *materialTable = nullptr;
         std::string vertexSpvPath;
         std::string depthVertexSpvPath;
         std::string shadowVertexSpvPath;
         std::string pixelSpvPath;
+        std::string pictureSpvPath;
+        std::string pictureMipSpvPath;
     };
 
     /// @brief The bias a shadow map's own pipelines draw with.
@@ -96,9 +101,10 @@ public:
 
     [[nodiscard]] bool IsValid() const { return _litPipeline != nullptr; }
 
-    /// @brief Uploads what the frame's draws read: a new heightmap's texture,
-    /// where each terrain is and the patches in view. Frees the textures of
-    /// heightmaps @p frame no longer holds, all of them when it holds none.
+    /// @brief Uploads what the frame's draws read: the textures of a new
+    /// heightmap or ground map, where each terrain is and the patches in view.
+    /// Paints a terrain's picture when it is new or its materials changed.
+    /// Frees the textures of all that @p frame no longer holds.
     void Prepare(nvrhi::ICommandList *commandList, const TerrainFrame &frame, glm::dvec3 shadowOrigin);
 
     /// @brief Draws the ground's depth into @p target.
@@ -117,13 +123,32 @@ public:
     [[nodiscard]] size_t TextureCount() const { return _grounds.size(); }
 
 private:
-    /// @brief A heightmap's texture and the sets that bind it.
+    /// @brief A heightmap's texture and the set that binds it for shadows.
     struct Ground
     {
         std::shared_ptr<const Geometry::Heightmap> heightmap;
         nvrhi::TextureHandle texture;
-        nvrhi::BindingSetHandle viewSet;
         nvrhi::BindingSetHandle shadowSet;
+    };
+
+    /// @brief A ground map's texture, and the picture painted from it.
+    struct Cover
+    {
+        std::shared_ptr<const Geometry::GroundMap> map;
+        nvrhi::TextureHandle points;
+        nvrhi::TextureHandle picture;
+        /// The TerrainBody::materialsVersion the picture shows, once painted.
+        uint64_t paintedVersion = 0u;
+        bool painted = false;
+    };
+
+    /// @brief The set that draws one heightmap under one ground map, or under
+    /// none.
+    struct View
+    {
+        const Geometry::Heightmap *heightmap = nullptr;
+        const Geometry::GroundMap *map = nullptr;
+        nvrhi::BindingSetHandle set;
     };
 
     /// @brief A structured buffer that grows to what a frame needs.
@@ -141,6 +166,13 @@ private:
     };
 
     [[nodiscard]] bool CreatePatch();
+    /// @brief The single texels bound where a terrain has no ground map.
+    [[nodiscard]] bool CreatePlainCover();
+    /// @brief Frees what @p frame holds no longer.
+    void DropUnused(const TerrainFrame &frame);
+    /// @brief Uploads @p body's ground map if it is new, and paints its picture
+    /// if that is out of date.
+    void PrepareCover(nvrhi::ICommandList *commandList, const TerrainBody &body);
     /// @brief Writes @p bytes to @p target, growing it first if they do not
     /// fit, which drops every binding set. False if it failed to grow.
     [[nodiscard]] bool Upload(nvrhi::ICommandList *commandList, GrowingBuffer &target,
@@ -149,6 +181,10 @@ private:
                                                      const Geometry::Heightmap &heightmap) const;
     /// @brief The ground @p heightmap was uploaded as, or null.
     [[nodiscard]] Ground *FindGround(const Geometry::Heightmap *heightmap);
+    /// @brief What @p map was uploaded as, or null.
+    [[nodiscard]] Cover *FindCover(const Geometry::GroundMap *map);
+    /// @brief The set that draws @p body, made if there is none yet, or null.
+    [[nodiscard]] nvrhi::IBindingSet *ViewSetFor(const TerrainBody &body);
     void DrawView(const RenderFrame &target, const TerrainFrame &frame, nvrhi::IBindingSet *frameBindings,
                   nvrhi::IGraphicsPipeline *pipeline);
     /// @brief Builds the shadow pipeline for @p info and @p bias if it is not
@@ -174,11 +210,17 @@ private:
     nvrhi::GraphicsPipelineHandle _shadowPipeline;
     nvrhi::SamplerHandle _sampler;
     nvrhi::BufferHandle _patchIndices;
+    nvrhi::TextureHandle _plainPoints;
+    nvrhi::TextureHandle _plainPicture;
+    TerrainPainter _painter;
 
     GrowingBuffer _constants;
     GrowingBuffer _nodes;
     GrowingBuffer _shadowNodes;
+    GrowingBuffer _materialRows;
     std::vector<Ground> _grounds;
+    std::vector<Cover> _covers;
+    std::vector<View> _views;
 
     // Kept for their capacity.
     std::vector<TerrainConstants> _constantsScratch;

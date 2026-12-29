@@ -180,10 +180,10 @@ struct LevelLoadOptions
 ///
 /// @p wereLoading is the caller's persistent flag (start it false); the
 /// function reads and updates it to implement the one-frame tail. It stays true
-/// while a Terrain waits for its heightmap from @p assets, so a level is not
-/// settled before it has ground; null waits for none. Call once per update
-/// tick.
-void UpgradeStreamingAssets(ECS::Scene &scene, Render::AssetCache &cache, Core::AssetStore *assets, bool &wereLoading);
+/// while @p renderer's GroundLoading does, so a level is not settled before it
+/// has ground; null waits for none. Call once per update tick.
+void UpgradeStreamingAssets(ECS::Scene &scene, Render::AssetCache &cache, Runtime::SceneRenderer *renderer,
+                            bool &wereLoading);
 
 /// @brief Resolve @p virtualPath and hash it the way every peer must, or nullopt
 /// if it cannot be resolved or read.

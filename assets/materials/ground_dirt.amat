@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "type": "MaterialData",
+  "BaseColorFactor": [
+    1,
+    1,
+    1,
+    1.0
+  ],
+  "BaseColorTexture": {
+    "guid": "d62aa64c-a05c-4f64-ac7c-fac0f7ddca64",
+    "path": "textures/ground_dirt.png"
+  },
+  "MetallicFactor": 0.0,
+  "RoughnessFactor": 0.95,
+  "NormalScale": 1.0,
+  "OcclusionStrength": 1.0,
+  "EmissiveFactor": [
+    0.0,
+    0.0,
+    0.0
+  ]
+}

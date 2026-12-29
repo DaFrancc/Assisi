@@ -31,6 +31,7 @@
 #include <Assisi/Render/ShadowDiagnostics.hpp>
 #include <Assisi/Render/TerrainRenderer.hpp>
 #include <Assisi/Runtime/ScenePasses.hpp>
+#include <Assisi/Runtime/GroundMaps.hpp>
 #include <Assisi/Runtime/TerrainGather.hpp>
 
 #include <nvrhi/nvrhi.h>
@@ -77,6 +78,9 @@ public:
         /// renderer; null leaves ground undrawn.
         Render::AssetCache *materials = nullptr;
         Core::AssetStore *assets = nullptr;
+        /// What works out which materials cover ground where. Must outlive the
+        /// renderer; null does it on the calling thread.
+        Core::JobSystem *jobs = nullptr;
     };
 
     /// @brief Bring up clustered lighting and the scene mesh pipeline against the
@@ -302,6 +306,10 @@ public:
     /// in view.
     [[nodiscard]] const Render::TerrainFrame &LastTerrain() const { return _terrainFrame; }
 
+    /// @brief Whether any Terrain in @p scene is still waiting for a file or for
+    /// its materials to be worked out, starting on both.
+    [[nodiscard]] bool GroundLoading(const ECS::Scene &scene) { return TerrainsLoading(scene, _terrainAssets); }
+
     /// @brief How finely the clouds are drawn. Applied on the next Render().
     void SetCloudQuality(const Render::CloudQuality &quality);
     [[nodiscard]] const Render::CloudQuality &CloudQuality() const { return _settings.cloudQuality; }
@@ -508,6 +516,7 @@ private:
     // the kept shadows; and what it is made of.
     Render::TerrainFrame _terrainFrame;
     std::vector<Render::TerrainPlace> _shadowedTerrain;
+    GroundMaps _groundMaps;
     TerrainAssets _terrainAssets;
     Render::TerrainRenderer _terrainRenderer;
     // See SetViewingCamera.

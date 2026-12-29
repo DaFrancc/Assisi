@@ -29,6 +29,7 @@ add_executable(Assisi-Runtime-Tests
   TestComponentRules.cpp
   TestCookedScene.cpp
   TestDrawItem.cpp
+  TestGroundMaps.cpp
   TestIndirectResolve.cpp
   TestMaterialConstants.cpp
   TestMeshCuller.cpp
@@ -49,6 +50,7 @@ add_executable(Assisi-Runtime-Tests
   TestLodSelection.cpp
   TestSkyResolve.cpp
   TestTerrainGather.cpp
+  TestTerrainRules.cpp
   TestTimeOfDay.cpp
   TestWaterGather.cpp
   TestWindResolve.cpp

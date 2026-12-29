@@ -16,7 +16,7 @@
 struct Terrain
 {
     // xy = the height the camera is over, counted along the heightmap, z = the
-    // last one along a side, w = the material's row.
+    // last one along a side, w = where its materials' rows start.
     ivec4 eye;
     // xy = metres from the camera to that height, z = metres between
     // heights, w = how many of its sides away a patch's level is drawn.
@@ -24,11 +24,14 @@ struct Terrain
     // x = the lowest height measured from the camera, y = metres from it to
     // the highest, z = how far the camera is above the highest.
     vec4  heights;
-    // xy = the material's texture coordinates under the camera, z = repeats a
-    // metre.
+    // xy = the materials' texture coordinates under the camera, z = repeats a
+    // metre, w = the one up through the camera, for steep ground.
     vec4  texturing;
     // xyz = the camera from the shadow maps' origin, w = grid.w for them.
     vec4  shadow;
+    // xy = metres from the ground's north-west corner to the camera, z = ground
+    // points a metre, or zero where one material covers all of it.
+    vec4  cover;
 };
 
 // Mirrors Render::TerrainNode.

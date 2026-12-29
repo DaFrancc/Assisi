@@ -1004,7 +1004,8 @@ void EditorApp::SetupScene()
                                      .bindlessTable = _assetCache.BindlessTable(),
                                      .materialTable = _assetCache.MaterialTableBuffer(),
                                      .materials = &_assetCache,
-                                     .assets = &GetAssets()}))
+                                     .assets = &GetAssets(),
+                                     .jobs = &Jobs()}))
     {
         RequestClose();
         return;
@@ -1506,7 +1507,7 @@ void EditorApp::OnUpdate(float dt)
         {
             if (world.state == Assisi::App::WorldState::Loading)
                 return;
-            Assisi::App::UpgradeStreamingAssets(world.scene, _assetCache, &GetAssets(), world.streamingPending);
+            Assisi::App::UpgradeStreamingAssets(world.scene, _assetCache, _sceneRenderer.get(), world.streamingPending);
 
             // Reads the flag the pass above just wrote. Only a world that has
             // begun settles, so the authored world sitting in Editing is skipped

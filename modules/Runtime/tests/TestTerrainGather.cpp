@@ -180,10 +180,10 @@ TEST_CASE("A level waits for its heightmap to load, and draws no ground until it
     ECS::Scene scene;
     Place(scene, Transform{}, Terrain{.heightmap = kHeights});
 
-    CHECK(Runtime::TerrainsLoading(scene, &store));
+    CHECK(Runtime::TerrainsLoading(scene, {.heightmaps = &store}));
     CHECK(Gather(scene, &store, {.drawDistance = 1000.0f}).bodies.empty());
     jobs.HelpUntil([&store] { return !store.HasPendingLoads(); }, true);
-    CHECK_FALSE(Runtime::TerrainsLoading(scene, &store));
+    CHECK_FALSE(Runtime::TerrainsLoading(scene, {.heightmaps = &store}));
     CHECK(Gather(scene, &store, {.drawDistance = 1000.0f}).bodies.size() == 1u);
 }
 
@@ -197,8 +197,8 @@ TEST_CASE("A level does not wait for a heightmap that is not there")
     Place(scene, Transform{}, Terrain{.heightmap = kMissing});
     Place(scene, Transform{}, Terrain{});
 
-    CHECK(Runtime::TerrainsLoading(scene, &store));
+    CHECK(Runtime::TerrainsLoading(scene, {.heightmaps = &store}));
     jobs.HelpUntil([&store] { return !store.HasPendingLoads(); }, true);
-    CHECK_FALSE(Runtime::TerrainsLoading(scene, &store));
-    CHECK_FALSE(Runtime::TerrainsLoading(scene, nullptr));
+    CHECK_FALSE(Runtime::TerrainsLoading(scene, {.heightmaps = &store}));
+    CHECK_FALSE(Runtime::TerrainsLoading(scene, {}));
 }
