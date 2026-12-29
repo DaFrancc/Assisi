@@ -360,3 +360,22 @@ TEST_CASE("Collision models: a hull's outline is its edges, without the diagonal
     // Twelve edges, two points each.
     CHECK(edges.size() == 24);
 }
+
+TEST_CASE("Collision models: the outline of several pieces is every piece's edges, where the piece is")
+{
+    TestScene test;
+    AddModels(test.collision);
+    std::vector<glm::vec3> edges;
+    test.world.CollisionAssetEdges(ModelCollider(kTwoParts, Physics::ColliderShape::Convex), edges);
+
+    // Two cubes of twelve edges, two points each, half to either side.
+    REQUIRE(edges.size() == 48);
+    int32_t left = 0;
+    for (const glm::vec3 &point : edges)
+    {
+        CHECK(std::abs(std::abs(point.x) - 1.f) == doctest::Approx(0.5f));
+        CHECK(std::abs(point.y) == doctest::Approx(0.5f));
+        left += point.x < 0.f ? 1 : 0;
+    }
+    CHECK(left == 24);
+}

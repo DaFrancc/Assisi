@@ -10,6 +10,7 @@
 #include <Assisi/Core/Assert.hpp>
 #include <Assisi/Core/Logger.hpp>
 
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/PhysicsMaterial.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -19,6 +20,7 @@
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
 
 #include <array>
 #include <cmath>
@@ -326,18 +328,17 @@ void RecordEdge(EdgeTable &edges, const JPH::Float3 &from, const JPH::Float3 &to
     ++faces.triangles;
 }
 
-/// The edges of @p shape that bound its faces, in its own space before scale.
-void OutlineShape(const JPH::Shape &shape, std::vector<glm::vec3> &out)
+/// Appends the edges of @p piece that bound its faces.
+void AppendOutline(const JPH::TransformedShape &piece, std::vector<glm::vec3> &out)
 {
     EdgeTable edges;
     JPH::Shape::GetTrianglesContext context;
-    shape.GetTrianglesStart(context, JPH::AABox::sBiggest(), shape.GetCenterOfMass(), JPH::Quat::sIdentity(),
-                            JPH::Vec3::sReplicate(1.f));
+    piece.GetTrianglesStart(context, JPH::AABox::sBiggest(), JPH::RVec3::sZero());
     std::array<JPH::Float3, 3 * JPH::Shape::cGetTrianglesMinTrianglesRequested> corners;
     for (;;)
     {
         const std::int32_t count =
-            shape.GetTrianglesNext(context, JPH::Shape::cGetTrianglesMinTrianglesRequested, corners.data());
+            piece.GetTrianglesNext(context, JPH::Shape::cGetTrianglesMinTrianglesRequested, corners.data());
         if (count <= 0)
         {
             break;
@@ -360,7 +361,6 @@ void OutlineShape(const JPH::Shape &shape, std::vector<glm::vec3> &out)
             RecordEdge(edges, c, a, normal);
         }
     }
-    out.clear();
     for (const std::pair<const OutlineEdge, EdgeFaces> &edge : edges)
     {
         // An edge of one triangle bounds an open mesh; one where faces bend
@@ -371,6 +371,22 @@ void OutlineShape(const JPH::Shape &shape, std::vector<glm::vec3> &out)
             out.push_back(edge.second.to);
         }
     }
+}
+
+/// The edges of @p shape that bound its faces, in its own space before scale.
+/// Jolt gives triangles only for a shape of one piece, so a shape of several is
+/// outlined a piece at a time.
+std::vector<glm::vec3> OutlineOf(const JPH::Shape &shape)
+{
+    JPH::AllHitCollisionCollector<JPH::TransformedShapeCollector> pieces;
+    shape.CollectTransformedShapes(JPH::AABox::sBiggest(), shape.GetCenterOfMass(), JPH::Quat::sIdentity(),
+                                   JPH::Vec3::sReplicate(1.f), {}, pieces, {});
+    std::vector<glm::vec3> edges;
+    for (const JPH::TransformedShape &piece : pieces.mHits)
+    {
+        AppendOutline(piece, edges);
+    }
+    return edges;
 }
 
 } // namespace
@@ -451,7 +467,7 @@ void PhysicsWorld::CollisionAssetEdges(const Collider &collider, std::vector<glm
         std::vector<glm::vec3> edges;
         if (const JPH::ShapeRefC shape = _impl->CookedShapeFor(collider); shape != nullptr)
         {
-            OutlineShape(*shape, edges);
+            edges = OutlineOf(*shape);
         }
         found = _impl->outlines.emplace(key, std::move(edges)).first;
     }
