@@ -55,3 +55,16 @@ float lodScreenSize(vec3 center, float radius, vec3 eye, float tanHalfFovY)
         return 1.0;
     return min(radius / (distance * tanHalfFovY), 1.0);
 }
+
+// The least share a fading copy's own level has. 0 would mean it is not fading.
+#define LEAST_FADE_SHARE 0.001
+
+// How much of a copy of @p size still belongs to its own detail level, which is
+// drawn down to @p least: 1 until it is within @p stretch, a share of that size,
+// of the next. A draw that is fading passes it to mesh/fade.glsl.
+float fadeShare(float size, float least, float stretch)
+{
+    if (!(stretch > 0.0) || !(least > 0.0) || size >= least * (1.0 + stretch))
+        return 1.0;
+    return max((size - least) / (least * stretch), LEAST_FADE_SHARE);
+}

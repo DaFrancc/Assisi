@@ -669,7 +669,7 @@ MeshPass::SubmitStats MeshPass::Submit(const RenderFrame &frame, std::span<const
         // to the GPU where it would be silent.
         ASSISI_ASSERT(item.material->Id() < AssetCache::kMaxMaterials,
                       "material id indexes past the material table - the shader read would be out of bounds");
-        instances.push_back(InstanceData{item.model, item.material->Id()});
+        instances.push_back(InstanceData{item.model, item.material->Id(), item.fade});
 
         const MeshPipeline pipeline = SortKeyPipeline(item.sortKey);
         // The key's pipeline field is 8 bits wide but names only kMeshPipelineCount

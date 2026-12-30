@@ -438,8 +438,9 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
     // Before the shadow halves, because they select from it too: a caster's
     // shadow is drawn from the level the camera sees it at, or one coarser, and
     // all three passes measure with the one view set here. The GPU cull holds no
-    // dead band, so while it draws the gathers hold none either.
-    _lodSelector.SetHoldsDeadBand(!GpuCullDraws());
+    // dead band, so while it draws the gathers hold none either. Nor is there one
+    // where levels fade: the fade has no step to settle, and a band would add one.
+    _lodSelector.SetHoldsDeadBand(!GpuCullDraws() && !(_lodSelector.Settings().fade > 0.f));
     _lodSelector.BeginFrame(CameraLodView(cameraInView, camera));
 
     // Opens the frame's shadow view table, which every kind of shadow map

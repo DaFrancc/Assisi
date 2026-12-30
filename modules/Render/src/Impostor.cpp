@@ -196,6 +196,24 @@ glm::vec3 ImpostorViewDirection(glm::uvec2 view)
     return glm::normalize(glm::vec3(x, 1.f - std::abs(x) - std::abs(z), z));
 }
 
+float PlacedLevelSize(const Geometry::LodRange &lod, uint32_t level, bool impostor)
+{
+    const float size = Geometry::LodScreenSizeThreshold(lod, level);
+    // No copy measures more than the whole screen, so past that the level would
+    // never be drawn.
+    return impostor ? std::min(size * kImpostorLevelsSooner, 1.f) : size;
+}
+
+uint32_t LevelBeforeImpostor(std::span<const Geometry::LodRange> lods)
+{
+    uint32_t level = 0u;
+    while (level + 1u < lods.size() && PlacedLevelSize(lods[level], level, true) > kImpostorScreenSize)
+    {
+        ++level;
+    }
+    return level;
+}
+
 ImpostorViewFrame FrameImpostorView(const glm::vec3 &toward)
 {
     const glm::vec3 right = toward.y > kStraightUp ? glm::vec3(1.f, 0.f, 0.f)

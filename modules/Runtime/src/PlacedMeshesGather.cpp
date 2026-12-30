@@ -68,6 +68,7 @@ Render::PlacedDetail PlacedDetailFor(const LodSettings &settings, const glm::dve
     Render::PlacedDetail detail{.eye = eye,
                                 .tanHalfFovY = tanHalfFovY,
                                 .lodBias = settings.bias,
+                                .fadeStretch = settings.fade,
                                 .namedLevel = Render::kMeasurePlacedLevel,
                                 .coarserInShadow = settings.shadowLod};
     if (!settings.enabled)

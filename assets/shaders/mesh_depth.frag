@@ -2,10 +2,11 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_GOOGLE_include_directive : require
 
-// The depth prepass's alpha test, and nothing else. Paired with mesh.vert built
+// The depth prepass's alpha test, and the dots of a copy fading between detail
+// levels, solid ones included. Paired with mesh.vert built
 // with ASSISI_DEPTH_ONLY and ASSISI_ALPHA_MASK, it is the whole fragment stage a
-// cutout surface gets in the prepass; opaque surfaces have no fragment stage
-// there at all.
+// cutout surface gets in the prepass; other opaque surfaces have no fragment
+// stage there at all.
 //
 // This is the only alpha test a cutout gets. The lit pass after it draws
 // cutouts with an Equal depth test and no discard (see
@@ -15,9 +16,11 @@
 // depth, so the lit pass colours exactly those.
 
 #include "mesh/cutout.glsl"
+#include "mesh/fade.glsl"
 
 layout(location = 2) in vec2 vTexCoord;
 layout(location = 6) in flat uint vMaterialIndex;
+layout(location = 7) in flat float vFade;
 
 // Nothing is written to the colour target; alpha-to-coverage reads the alpha.
 layout(location = 0) out vec4 outCoverage;
@@ -50,7 +53,7 @@ void main()
     float alpha = (texture(sampler2D(uTextures[nonuniformEXT(mat.texIndices.x)], uMaterialSampler), vTexCoord) *
                    mat.baseColorFactor).a;
     float coverage = CutoutCoverage(alpha, mat.openPbrParams.w);
-    if (coverage < 0.0)
+    if (coverage < 0.0 || FadedOut(vFade))
     {
         discard;
     }
