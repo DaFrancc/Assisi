@@ -43,15 +43,17 @@ lighting a room below it, a spot light is far cheaper than a point light.
 
 The sun lights the whole level, but one shadow map stretched over the whole
 level would have texels metres wide, and every shadow would be a blur. Instead,
-the area in front of the camera is cut into slices by distance, called
-**cascades**. Each cascade has its own shadow map of the same size. Near the
-camera a cascade covers a few metres, so its texels are small and its shadows
-sharp; far away a cascade covers tens of metres, where the coarser shadows are
-too small on screen to notice.
+the area around the camera is cut into rings by distance, called **cascades**.
+Each cascade has its own shadow map of the same size, with the camera in its
+middle. The first covers a few metres around the camera, so its texels are small
+and its shadows sharp; the last covers everything out to the shadow distance,
+where the coarser shadows are too small on screen to notice.
 
 - **The sun's shadows end at the shadow distance**: 80 m by default, or the
-  camera's `farZ` if that is shorter. Past it, surfaces in the sun are fully
-  lit, and the last stretch before it fades out so there is no hard line.
+  camera's `farZ` if that is shorter. The distance is measured in a straight
+  line from the camera, the same in every direction. Past it, surfaces in the
+  sun are fully lit, and the last stretch before it fades out so there is no
+  hard line.
 - **Where two cascades meet**, the shadows change from finer to coarser. The
   engine blends the two over a third of each cascade, so the change is a
   gradual softening rather than a visible line.
@@ -61,9 +63,40 @@ too small on screen to notice.
   again. A still scene under a still sun draws no sun shadows at all after the
   first frame. Moving meshes are drawn on top of the kept still ones, so one
   moving object doesn't make the whole cascade redraw.
+- **Turning the camera costs nothing.** The cascades already hold what is behind
+  the player.
+- **Walking redraws one cascade a frame at most.** Each covers a little more than
+  it needs, so it lasts for some distance, and is redrawn shortly before the
+  camera would leave it. When several are due at once, as after a teleport, they
+  take turns, and the next larger cascade fills in for one that is waiting. For a
+  few frames shadows near the camera can then be blurrier.
+
+Some changes can't wait, because a shadow would be missing or in the wrong place:
+a mesh that starts or stops moving, a placed model that is hidden, or a clock set
+to another time. Every cascade the change touches is redrawn in that frame.
 
 The cost of the sun's shadow is roughly the number of cascades redrawn, times
 the shadow-casting meshes in each.
+
+### Zooming in
+
+Through a rifle's scope or binoculars, something 200 m away fills the screen, and
+so do the coarse texels of the last cascade. When the camera's field of view gets
+narrow, below about 30 degrees, the engine adds two more shadow maps over the far
+part of the view only. There is nothing to turn on: set
+`Camera.fovDegrees` and the shadows follow.
+
+- **They are sharper**, because they cover only the narrow strip in view. At 8
+  degrees they are several times as fine as the last cascade.
+- **They reach further.** Zooming in four times makes the sun's shadows reach four
+  times as far, up to 350 m. A shadow distance longer than that is kept.
+- **They are wider than the view**, so swinging a scope a few degrees doesn't
+  redraw them. When they do need redrawing, they take turns with the cascades, and
+  the cascades fill in until then.
+
+The two maps take memory from the first time the player zooms in, as much as two
+more cascades: 8 MiB on Low, 64 MiB on Medium and 256 MiB on High and Ultra. A
+game that never zooms in doesn't pay it.
 
 ## Spot and point light shadows
 
@@ -136,7 +169,7 @@ sets afterwards shows **Custom**.
 
 The memory is only used while the level has something that casts: the sun's
 cascades exist only while a directional light casts shadows, and the atlas only
-while a spot or point light does.
+while a spot or point light does. [Zooming in](#zooming-in) adds to it.
 
 ### What each setting changes
 

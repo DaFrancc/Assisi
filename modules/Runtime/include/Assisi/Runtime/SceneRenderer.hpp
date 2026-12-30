@@ -446,6 +446,9 @@ private:
     /// @brief Redraw every kept cascade and atlas tile on the next frame.
     void ForgetKeptShadows();
 
+    /// @brief The lamps' half of ForgetKeptShadows.
+    void ForgetKeptLampShadows();
+
     /// @brief Gather the ground @p camera sees and upload what draws it,
     /// redrawing every kept shadow when any of it moved, came or went.
     void PrepareTerrain(nvrhi::ICommandList *commandList, const ECS::Scene &scene, const glm::mat4 &viewProjection,

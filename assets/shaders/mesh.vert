@@ -85,8 +85,9 @@ layout(binding = 256) uniform FrameConstants
     uvec4 localShadowCounts;
     vec4  shadowParams;
     vec4  shadowPcss;
-    vec4  shadowCascade[8];
-    mat4  shadowViewProjection[8];
+    uvec4 sunMaps;
+    vec4  shadowCascade[10];
+    mat4  shadowViewProjection[10];
     // mesh.frag's copy goes on to the fog, which this stage never reads. Left
     // off rather than mirrored: it is last, so leaving it moves nothing above.
 } uFrame;

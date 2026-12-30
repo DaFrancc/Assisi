@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace Assisi::Render
 {
@@ -251,6 +252,22 @@ void ShadowCasterMobility::Clear()
     _dynamic.clear();
     _pendingInvalidations.clear();
     _dynamicCount = 0;
+}
+
+void ShadowCasterMobility::Shift(const glm::vec3 &offset)
+{
+    for (std::pair<const std::uint64_t, Record> &entry : _casters)
+    {
+        entry.second.bakedSphere.center += offset;
+        entry.second.sphere.center += offset;
+    }
+    for (std::vector<ShadowMover> *const list : {&_dynamic, &_pendingInvalidations})
+    {
+        for (ShadowMover &mover : *list)
+        {
+            mover.worldSphere.center += offset;
+        }
+    }
 }
 
 std::uint64_t LocalShadowCache::KeyOf(LocalLightKind kind, std::uint32_t lightIndex)

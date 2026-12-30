@@ -140,9 +140,17 @@ inline constexpr std::uint32_t kShadowTierCount = 4; // presets only; Custom is 
 inline constexpr std::uint32_t kMaxShadowCascades = 8;
 inline constexpr std::uint32_t kMinShadowCascades = 1;
 
-/// @brief The most sun views one frame draws: every cascade's still layer
-/// rebaked, and the movers drawn over every cascade.
-inline constexpr std::uint32_t kMaxSunShadowViews = 2 * kMaxShadowCascades;
+/// @brief The most maps a zoomed-in view adds to the cascades (see ZoomReach).
+/// Two, because a narrow view is long: one map over all of it is as wide as the
+/// view is long, and no sharper than the cascades already there.
+inline constexpr std::uint32_t kMaxZoomShadowMaps = 2;
+
+/// @brief Every map the sun can have at once.
+inline constexpr std::uint32_t kMaxSunShadowMaps = kMaxShadowCascades + kMaxZoomShadowMaps;
+
+/// @brief The most sun views one frame draws: every map's still layer rebaked,
+/// and the movers drawn over every map.
+inline constexpr std::uint32_t kMaxSunShadowViews = 2 * kMaxSunShadowMaps;
 
 /// @brief Cascade resolution bounds. The floor is where a 3x3 kernel stops
 /// resolving anything at typical splits; the ceiling is 4 x 4096^2 x 4 bytes,
@@ -284,7 +292,8 @@ inline constexpr float kMaxCascadeDriftTexels = 4.0f;
 ///
 /// **Not scrolled or paged.** A cascade is kept whole or drawn whole. There is
 /// no page table, no toroidal addressing and no partial-region bookkeeping —
-/// that is the virtual-shadow-map form, and it is not what this is.
+/// that is the virtual-shadow-map form, and it is not what this is. What keeps
+/// a frame's cost down is drawing the ones that can wait in turns.
 struct SunShadowCadenceSettings
 {
     /// Whether cascades are kept at all. Off is per-frame re-rendering exactly:
@@ -298,7 +307,7 @@ struct SunShadowCadenceSettings
     /// covering a courtyard and a far one covering the district. What is
     /// measured against it is how far the sun's rotation moves an edge over the
     /// cascade's depth range. The camera's movement is not: a kept map stays
-    /// right for as long as the slice is inside it (see kCascadePadding).
+    /// right for as long as what it is read for is inside it (see kCascadePadding).
     ///
     /// Half a texel is at or below the half-texel the bilinear tap already
     /// softens every edge by, so the step a re-render makes is
@@ -839,7 +848,8 @@ struct ShadowSettings
 /// Two arrays of them: the still casters' depth alone, and the slice the
 /// shader reads with the movers drawn over it (see ShadowPass). The first is
 /// what lets a cascade be kept while things move through it, and it is the
-/// same shape as the second, so it exactly doubles the figure.
+/// same shape as the second, so it exactly doubles the figure. The zoom maps are
+/// not in it: they are only taken once a view zooms in.
 [[nodiscard]] inline std::uint64_t SunShadowMemoryBytes(const SunShadowSettings &settings)
 {
     constexpr std::uint64_t kCascadeArrays = 2;

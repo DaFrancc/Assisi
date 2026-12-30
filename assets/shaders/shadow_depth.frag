@@ -39,17 +39,31 @@ layout(std430, binding = 1) readonly buffer Materials
     MaterialRow materials[];
 };
 
+// The mip whose texels are about as far apart as this map's, measured along the
+// side of the texel that covers less of the texture.
+//
+// Reading the full-size texture instead is several times slower where a card is
+// small in the map: neighbouring texels land too far apart to share a cache
+// line, and a forest reads through many layers of cards.
+//
+// The hardware's own choice goes by the longer side, which on a face near
+// edge-on to the light is a mip whose alpha is the texture's average. A texture
+// with a large hole averages below its own cutoff, so the whole face would
+// discard and cast nothing.
+float CutoutLod(uint slot)
+{
+    vec2  size   = vec2(textureSize(sampler2D(uTextures[nonuniformEXT(slot)], uMaterialSampler), 0));
+    vec2  across = dFdx(vTexCoord) * size;
+    vec2  down   = dFdy(vTexCoord) * size;
+    float shorterSquared = min(dot(across, across), dot(down, down));
+    return 0.5 * log2(max(shorterSquared, 1.0));
+}
+
 void main()
 {
     MaterialRow mat = materials[vMaterialIndex];
-    // Explicit LOD 0, never an implicit mip. The derivatives here come from the
-    // light's rasterization, not the camera's, and on a face near edge-on to the
-    // light they explode — selecting a mip whose alpha is the texture's average.
-    // A texture with a large hole averages below its own cutoff, so the whole
-    // grazing face would discard and write no depth, opening a gap along exactly
-    // the edges the shadow most needs.
     float alpha = textureLod(sampler2D(uTextures[nonuniformEXT(mat.texIndices.x)], uMaterialSampler),
-                             vTexCoord, 0.0).a *
+                             vTexCoord, CutoutLod(mat.texIndices.x)).a *
                   mat.baseColorFactor.a;
     if (alpha < mat.openPbrParams.w)
     {

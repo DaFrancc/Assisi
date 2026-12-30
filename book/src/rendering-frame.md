@@ -81,7 +81,8 @@ only with sky reflections on.
 
 Draws the sun's shadow **cascades**: the shadow-casting meshes, placed models and
 the ground in each one, as seen from the sun. Cascades in which nothing changed are kept from the last
-frame; moving meshes are drawn over a kept cascade on their own. Its cost
+frame; moving meshes are drawn over a kept cascade on their own. Moving the camera
+redraws one cascade a frame at most, and turning it none. Its cost
 grows with the number of cascades redrawn and the meshes in each. See
 [Shadows](rendering-shadows.md).
 

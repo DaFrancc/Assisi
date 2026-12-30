@@ -420,7 +420,13 @@ bool SunShadowPass::Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVe
     // The pass's own copy, not the setting: Configure sanitized it, and the fit
     // has to agree with the array that was actually allocated.
     fitParams.settings = shadowPass.Settings();
-    const Render::CascadeFit candidate = Render::FitCascades(fitParams);
+    fitParams.zoomed = plan.fit.zoomCount > 0u;
+    Render::CascadeFit candidate = Render::FitCascades(fitParams);
+    if (candidate.zoomCount > 0u && !shadowPass.ReserveZoomMaps(rec.CommandList()))
+    {
+        candidate.count = candidate.CascadeCount();
+        candidate.zoomCount = 0u;
+    }
 
     // A reallocation leaves every slice holding depth of a texture that is gone,
     // so nothing may be kept across one.

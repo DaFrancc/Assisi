@@ -22,9 +22,17 @@
 /// depth or it is redrawn from scratch. That is the difference between this and
 /// the virtual-shadow-map form, which is rejected.
 ///
+/// **One map a frame, where waiting is not wrong.** Walking, zooming and the
+/// sun's own motion only ever leave a map covering too little or a little out of
+/// date. Such maps are drawn one a frame, the one waiting longest first, and a
+/// place its own map no longer holds is shadowed from the next coarser one
+/// until then. A map with nothing right in it cannot wait, and neither can one
+/// a caster joined or left, whose shadow would show twice or not at all: those
+/// are drawn at once, however many there are.
+///
 /// **Iterate what changed, never what exists.** Invalidation walks the casters
 /// that changed sides, and the moving layers the casters that move, against
-/// the cascades — a handful against at most eight — and never every caster
+/// the cascades — a handful against at most ten — and never every caster
 /// against the cascades. A frame in which nothing moved does no work at all.
 ///
 /// Which casters move, and when one changes sides, is ShadowCasterMobility's
@@ -88,13 +96,13 @@ struct SunShadowCadencePlan
 
     /// Cascades whose still layer is cleared and drawn, ascending. Everything
     /// not named here keeps what it holds.
-    std::array<std::uint32_t, kMaxShadowCascades> redraw{};
+    std::array<std::uint32_t, kMaxSunShadowMaps> redraw{};
 
     /// Cascades whose movers are drawn again, ascending: the ones they covered
     /// last time put back from the still layer, and this frame's drawn over
     /// it. Includes a cascade whose movers have all gone, which is the put-back
     /// alone.
-    std::array<std::uint32_t, kMaxShadowCascades> movingRedraw{};
+    std::array<std::uint32_t, kMaxSunShadowMaps> movingRedraw{};
     std::uint32_t redrawCount = 0;
     std::uint32_t movingRedrawCount = 0;
 
@@ -102,7 +110,7 @@ struct SunShadowCadencePlan
     /// frame; a large number is a cascade that has been paying nothing for a
     /// long time, which is what this is for — and, on a cascade something is
     /// visibly walking through, the shape a missed invalidation takes on screen.
-    std::array<std::uint32_t, kMaxShadowCascades> ageFrames{};
+    std::array<std::uint32_t, kMaxSunShadowMaps> ageFrames{};
 
     /// @brief Whether cascade @p index is drawn this frame.
     [[nodiscard]] bool IsRedrawn(std::uint32_t index) const
@@ -133,6 +141,9 @@ struct SunShadowCadenceStats
     /// cycle and is answered by the knob.
     std::uint32_t dirtiedByMotion = 0;
 
+    /// Maps that should be drawn and were not, because another took the turn.
+    std::uint32_t waiting = 0;
+
     /// Moving layers redrawn this frame, and ones whose movers stood where the
     /// last redraw drew them.
     std::uint32_t movingRedrawn = 0;
@@ -149,7 +160,8 @@ public:
     ///
     /// @p out.fit is what the frame must both draw with and hand the shader:
     /// kept cascades carry the fit their depth was drawn at, redrawn ones carry
-    /// @p candidate's.
+    /// @p candidate's. A zoom map still waiting to be drawn for the first time
+    /// carries a matrix that puts every place outside it.
     ///
     /// The movers and the casters changing sides are walked against the
     /// cascades and against nothing else, so this costs movers times cascades —
@@ -168,6 +180,13 @@ public:
     /// today's cost, which is exactly where a spike is invisible.
     void Forget();
 
+    /// @brief Measure everything kept from another place: what stood at a point
+    /// stands at the point plus @p offset from now on.
+    ///
+    /// The depth in a map does not change with what it is measured from, so a
+    /// camera crossing into another world cell keeps its shadows.
+    void Shift(const glm::vec3 &offset);
+
     /// @brief What the last Plan() decided.
     [[nodiscard]] const SunShadowCadenceStats &Stats() const { return _stats; }
 
@@ -179,19 +198,53 @@ private:
         /// The direction the light travelled when this depth was rasterized.
         glm::vec3 lightDirection{0.f, -1.f, 0.f};
         std::uint32_t drawFrame = 0;
+        /// Frames in a row this map has been in the queue.
+        std::uint32_t waited = 0;
         bool valid = false;
     };
 
-    /// @brief Whether @p slice still describes what @p candidate asks for.
-    [[nodiscard]] static bool WithinTolerance(const Slice &slice, const ShadowCascade &candidate,
-                                              const glm::vec3 &lightDirection, float driftTexels);
+    /// @brief How well a slice's depth answers what this frame asks of it.
+    enum class Fitness : std::uint8_t
+    {
+        Current, ///< Right, with room to move in.
+        Early,   ///< Right, and about to stop being.
+        Late,    ///< Usable where it reaches, and due to be drawn.
+        Useless, ///< Nothing in it is right.
+    };
 
-    std::array<Slice, kMaxShadowCascades> _slices{};
+    /// @brief The maps to draw this frame and the ones to queue, one bit each.
+    struct Queue
+    {
+        std::uint32_t now = 0;
+        std::uint32_t late = 0;
+        std::uint32_t early = 0;
+    };
+
+    [[nodiscard]] static Fitness Judge(const Slice &slice, const ShadowCascade &candidate, bool zoomMap,
+                                       const glm::vec3 &lightDirection, float driftTexels);
+
+    [[nodiscard]] Queue Sort(const SunShadowCadenceFrame &frame, const CascadeFit &candidate,
+                             const glm::vec3 &lightDirection) const;
+
+    /// @brief Move every map @p changed reaches to where it has to be drawn from.
+    void Invalidate(std::span<const ShadowMover> changed, const CascadeFit &candidate, Queue &queue);
+
+    /// @brief The bits of @p queue to draw this frame: all that cannot wait, or
+    /// the one whose turn it is.
+    [[nodiscard]] std::uint32_t TakeTurn(const Queue &queue, std::uint32_t count);
+
+    /// @brief What the shader is told to read map @p index with.
+    [[nodiscard]] ShadowCascade Published(const CascadeFit &candidate, std::uint32_t index) const;
+
+    /// @brief Decide which maps have their movers drawn over them again.
+    void PlanMovers(std::span<const ShadowMover> dynamic, SunShadowCadencePlan &out);
+
+    std::array<Slice, kMaxSunShadowMaps> _slices{};
 
     /// Per cascade, the fingerprint (ShadowMoverSignature summed) of the movers
     /// drawn over its still depth, zero for none — which is also what a fresh
     /// still layer holds, since the slice it is copied into starts without any.
-    std::array<std::uint64_t, kMaxShadowCascades> _movingSignature{};
+    std::array<std::uint64_t, kMaxSunShadowMaps> _movingSignature{};
 
     SunShadowCadenceStats _stats;
 };

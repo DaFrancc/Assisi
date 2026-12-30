@@ -152,7 +152,7 @@ void main()
     // Only the sun casts among directional lights; shadowCounts.y is its index.
     uint shadowCascadeCount = uFrame.shadowCounts.x;
     uint shadowLightIndex   = uFrame.shadowCounts.y;
-    uint shadowCascade      = 0u;
+    uint sunMap             = kNoSunMap;
 
     // Clouds come only with a sky, and a sky only with exactly one directional
     // light, so whatever the clouds let through is that light's.
@@ -165,13 +165,13 @@ void main()
         vec3 radiance = dirLights[i].colorPad.xyz * (dirLights[i].directionIntensity.w * cloudLight);
         if (shadowCascadeCount > 0u && i == shadowLightIndex)
         {
-            shadowCascade = SelectCascade(abs(vViewZ));
+            sunMap = SelectSunMap();
 
             float NgdotL = dot(Ng, L);
             float NdotL  = dot(N, L);
             if (NdotL > 0.0 && NgdotL > 0.0)
             {
-                radiance *= SunVisibility(shadowCascade, ShadowSurfaceToward(Ng, receiver, L, NgdotL));
+                radiance *= SunVisibility(sunMap, ShadowSurfaceToward(Ng, receiver, L, NgdotL));
             }
         }
         radiance *= surf.normalMapped ? BumpShadowing(Ng, N, L) : 1.0;
@@ -351,10 +351,10 @@ void main()
 
     // ---- Shadow debug views ----
 
-    // Tints the lit result by the cascade each pixel sampled.
-    if (uFrame.shadowCounts.w == kShadowDebugCascades && shadowCascadeCount > 0u)
+    // Tints the lit result by the map each pixel sampled.
+    if (uFrame.shadowCounts.w == kShadowDebugCascades && sunMap != kNoSunMap)
     {
-        color *= CascadeTint(shadowCascade);
+        color *= CascadeTint(sunMap);
     }
 
     // How far in front of this fragment the map's recorded occluder sits:
@@ -362,13 +362,13 @@ void main()
     //   red    an occluder in front, brighter the further (shadowed)
     //   green  nothing in front (lit)
     //   black  within a millimetre: ambiguous
-    if (uFrame.shadowCounts.w == kShadowDebugMargin && shadowCascadeCount > 0u)
+    if (uFrame.shadowCounts.w == kShadowDebugMargin && sunMap != kNoSunMap)
     {
         vec3        sunL  = -dirLights[uFrame.shadowCounts.y].directionIntensity.xyz;
-        ShadowProbe probe = ProbeCascade(shadowCascade, ShadowSurfaceToward(Ng, receiver, sunL, dot(Ng, sunL)));
+        ShadowProbe probe = ProbeCascade(sunMap, ShadowSurfaceToward(Ng, receiver, sunL, dot(Ng, sunL)));
 
         const float kFullScaleMetres = 0.25;
-        float margin = (probe.stored - probe.reference) * uFrame.shadowCascade[shadowCascade].w;
+        float margin = (probe.stored - probe.reference) * uFrame.shadowCascade[sunMap].w;
         float scaled = clamp(abs(margin) / kFullScaleMetres, 0.0, 1.0);
 
         color = probe.outside ? vec3(0.0, 0.0, 1.0)
@@ -381,7 +381,7 @@ void main()
     //   blue   its centre tap alone
     // Black and white are agreement; red alone is the cascade blend adding light,
     // yellow the kernel finding light its centre did not.
-    if (uFrame.shadowCounts.w == kShadowDebugTaps && shadowCascadeCount > 0u)
+    if (uFrame.shadowCounts.w == kShadowDebugTaps && sunMap != kNoSunMap)
     {
         vec3  sunL  = -dirLights[uFrame.shadowCounts.y].directionIntensity.xyz;
         float NdotL = dot(Ng, sunL);
@@ -394,11 +394,11 @@ void main()
         }
 
         ShadowSurface sunSurface = ShadowSurfaceToward(Ng, receiver, sunL, NdotL);
-        ShadowProbe   probe      = ProbeCascade(shadowCascade, sunSurface);
-        float         blended    = SunVisibility(shadowCascade, sunSurface);
-        float         filtered   = SampleCascade(shadowCascade, sunSurface);
-        vec2          slope      = CascadeReceiverSlope(shadowCascade, sunSurface.plane);
-        float         centre     = CascadeTap(shadowCascade, probe.uv, Receiver(probe.uv, slope, probe.reference));
+        ShadowProbe   probe      = ProbeCascade(sunMap, sunSurface);
+        float         blended    = SunVisibility(sunMap, sunSurface);
+        float         filtered   = SampleCascade(sunMap, sunSurface);
+        vec2          slope      = CascadeReceiverSlope(sunMap, sunSurface.plane);
+        float         centre     = CascadeTap(sunMap, probe.uv, Receiver(probe.uv, slope, probe.reference));
 
         color = vec3(blended, filtered, centre);
     }

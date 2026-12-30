@@ -584,7 +584,8 @@ void EditorOptionsPanel::DrawShadowSettings(const Frame &frame)
             ages += std::to_string(diagnostics.cascadeAgeFrames[cascade]);
         }
         ImGui::Text("Cascade casters: %s", cascades.c_str());
-        ImGui::SetItemTooltip("Casters drawn into each sun cascade, nearest first. A caster reaching several "
+        ImGui::SetItemTooltip("Casters drawn into each sun cascade, nearest first, and then into the two extra "
+                              "maps a zoomed-in view has. A caster reaching several "
                               "cascades is counted in each, because it is drawn into each. A cascade that kept "
                               "its depth this frame drew nothing and reads zero.");
 
@@ -596,7 +597,8 @@ void EditorOptionsPanel::DrawShadowSettings(const Frame &frame)
                     ages.c_str());
         ImGui::SetItemTooltip("Frames since each cascade was last drawn, nearest first. A near cascade trips on "
                               "a step of the camera and a far one hardly at all, which is where the saving is — "
-                              "and the far cascades are the expensive ones.");
+                              "and the far cascades are the expensive ones. Turning the camera draws none, and "
+                              "moving it draws one a frame at most.");
 
         // Why the cascades are or are not settling, beside the reading itself.
         // "Never settles" is EXPECTED at a fast day rate — at six seconds a day

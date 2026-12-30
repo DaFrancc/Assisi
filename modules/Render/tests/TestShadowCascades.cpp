@@ -224,11 +224,10 @@ TEST_CASE("A cascade's texel grid holds still while the camera strafes")
     }
 }
 
-TEST_CASE("A cascade's ortho extent holds still while the camera rotates")
+TEST_CASE("Turning the camera changes nothing about a cascade")
 {
-    // The swim test, and the reason the slice is bounded by a sphere. Spin the
-    // camera on the spot: the world a texel covers must not change, so neither
-    // may the radius or the extent of the box the matrix projects.
+    // The reason a cascade is a sphere around the camera: a turn must neither
+    // change what a texel covers nor leave the map, so it never costs a redraw.
     CascadeFitParams params = DefaultParams();
     params.settings.cascadeCount = 4;
     params.settings.maxDistance = 60.f;
@@ -247,15 +246,16 @@ TEST_CASE("A cascade's ortho extent holds still while the camera rotates")
         {
             CHECK(fit.cascades[i].radius == doctest::Approx(reference.cascades[i].radius));
             CHECK(fit.cascades[i].worldUnitsPerTexel == doctest::Approx(reference.cascades[i].worldUnitsPerTexel));
+            CHECK(glm::distance(fit.cascades[i].center, reference.cascades[i].center) < 1e-3f);
         }
     }
 }
 
-TEST_CASE("Each cascade's matrix covers its own slice")
+TEST_CASE("Each cascade's matrix covers everything it is read for")
 {
     // The fit is only worth anything if the matrix it produces actually
-    // contains the geometry the cascade is responsible for. Sample the corners
-    // of every slice and require them inside that cascade's clip volume.
+    // contains the geometry the cascade is responsible for: every place as near
+    // the camera as its far split, whichever way the camera faces.
     CascadeFitParams params = DefaultParams();
     params.cameraView = View(glm::vec3(2.f, 3.f, 1.f), glm::vec3(0.3f, -0.15f, -1.f));
     params.settings.maxDistance = 80.f;
@@ -263,21 +263,18 @@ TEST_CASE("Each cascade's matrix covers its own slice")
     const CascadeFit fit = FitCascades(params);
     REQUIRE(fit.count == params.settings.cascadeCount);
 
-    const glm::mat4 inverseView = glm::inverse(params.cameraView);
+    const glm::vec3 camera = glm::vec3(glm::inverse(params.cameraView)[3]);
     for (std::uint32_t i = 0; i < fit.count; ++i)
     {
         const ShadowCascade &cascade = fit.cascades[i];
-        for (const float depth : {cascade.splitNearView, cascade.splitFarView})
+        for (const float sx : {-1.f, 0.f, 1.f})
         {
-            const float halfHeight = depth * kTanHalfFov;
-            const float halfWidth = halfHeight * kAspect;
-            for (const float sx : {-1.f, 1.f})
+            for (const float sy : {-1.f, 0.f, 1.f})
             {
-                for (const float sy : {-1.f, 1.f})
+                for (const float sz : {-1.f, 0.5f, 1.f})
                 {
-                    const glm::vec3 corner =
-                        glm::vec3(inverseView * glm::vec4(sx * halfWidth, sy * halfHeight, -depth, 1.f));
-                    const glm::vec3 clip = ToClip(cascade, corner);
+                    const glm::vec3 direction = glm::normalize(glm::vec3(sx, sy, sz));
+                    const glm::vec3 clip = ToClip(cascade, camera + direction * cascade.splitFarView);
                     CHECK(clip.x >= -1.001f);
                     CHECK(clip.x <= 1.001f);
                     CHECK(clip.y >= -1.001f);
@@ -1134,4 +1131,122 @@ TEST_CASE("A caster that changes shape where it stands changes its shadow's sign
 
     CHECK(ShadowMoverSignature(before) != ShadowMoverSignature(after));
     CHECK(ShadowPoseHash(world, kOnePose) == ShadowPoseHash(world, kOnePose));
+}
+
+namespace
+{
+CascadeFitParams ZoomedParams(float fovDegrees)
+{
+    CascadeFitParams params = DefaultParams();
+    params.tanHalfFovY = std::tan(glm::radians(fovDegrees) * 0.5f);
+    params.farZ = 2000.f;
+    return params;
+}
+} // namespace
+
+TEST_CASE("Only a narrow view has zoom maps, and it does not flicker between")
+{
+    CHECK(FitCascades(ZoomedParams(60.f)).zoomCount == 0u);
+    CHECK(FitCascades(ZoomedParams(40.f)).zoomCount == 0u);
+    CHECK(FitCascades(ZoomedParams(25.f)).zoomCount == kMaxZoomShadowMaps);
+    CHECK(FitCascades(ZoomedParams(8.f)).zoomCount == kMaxZoomShadowMaps);
+
+    // Narrowing and widening again: having them keeps them a little longer, so
+    // somewhere in between the answer depends on which it was.
+    bool sticky = false;
+    for (float fov = 25.f; fov < 40.f; fov += 0.25f)
+    {
+        CascadeFitParams params = ZoomedParams(fov);
+        const std::uint32_t fresh = FitCascades(params).zoomCount;
+        params.zoomed = true;
+        const std::uint32_t kept = FitCascades(params).zoomCount;
+        CHECK(kept >= fresh);
+        sticky |= kept > fresh;
+    }
+    CHECK(sticky);
+}
+
+TEST_CASE("Zoom maps take over from the last cascades, sharper, and leave them as they were")
+{
+    const CascadeFit plain = FitCascades(ZoomedParams(60.f));
+    for (const float fov : {8.f, 15.f, 25.f})
+    {
+        CAPTURE(fov);
+        const CascadeFit fit = FitCascades(ZoomedParams(fov));
+        REQUIRE(fit.CascadeCount() == plain.count);
+        for (std::uint32_t i = 0; i < plain.count; ++i)
+        {
+            CHECK(fit.cascades[i].viewProjection == plain.cascades[i].viewProjection);
+        }
+
+        const std::uint32_t replaced = plain.count - kMaxZoomShadowMaps;
+        const ShadowCascade &first = fit.cascades[plain.count];
+        CHECK(first.splitNearView == doctest::Approx(fit.cascades[replaced].splitNearView));
+        CHECK(first.splitFarView == doctest::Approx(fit.cascades[plain.count + 1].splitNearView));
+        CHECK(first.worldUnitsPerTexel < fit.cascades[plain.count - 1].worldUnitsPerTexel);
+    }
+}
+
+TEST_CASE("A zoom map holds its stretch of the view, and room to swing")
+{
+    const float fov = 8.f;
+    CascadeFitParams params = ZoomedParams(fov);
+    const CascadeFit drawn = FitCascades(params);
+    REQUIRE(drawn.zoomCount == kMaxZoomShadowMaps);
+
+    // Five degrees to the side is most of what the scope shows.
+    for (const float turn : {0.f, 5.f, -5.f})
+    {
+        CAPTURE(turn);
+        const float radians = glm::radians(turn);
+        const glm::mat4 inverseView =
+            glm::inverse(View(glm::vec3(0.f), glm::vec3(std::sin(radians), 0.f, -std::cos(radians))));
+        for (std::uint32_t i = drawn.CascadeCount(); i < drawn.count; ++i)
+        {
+            for (const float depth : {drawn.cascades[i].splitNearView, drawn.cascades[i].splitFarView})
+            {
+                const float up = depth * params.tanHalfFovY;
+                for (const float side : {-1.f, 1.f})
+                {
+                    const glm::vec3 corner = glm::vec3(inverseView * glm::vec4(side * up * kAspect, up, -depth, 1.f));
+                    const glm::vec3 clip = ToClip(drawn.cascades[i], corner);
+                    CHECK(std::abs(clip.x) <= 1.f);
+                    CHECK(std::abs(clip.y) <= 1.f);
+                    CHECK(clip.z >= 0.f);
+                    CHECK(clip.z <= 1.f);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Zooming in carries the shadows further, up to a limit")
+{
+    const float ordinary = kTanHalfFov;
+    CHECK(ZoomReach(80.f, ordinary) == doctest::Approx(80.f));
+    CHECK(ZoomReach(80.f, ordinary * 2.f) == doctest::Approx(80.f));
+    CHECK(ZoomReach(80.f, ordinary / 2.f) == doctest::Approx(160.f));
+    CHECK(ZoomReach(80.f, ordinary / 20.f) == doctest::Approx(kMaxZoomReach));
+    // A shadow distance past the limit is the player's, and is kept.
+    CHECK(ZoomReach(450.f, ordinary / 20.f) == doctest::Approx(450.f));
+    CHECK(ZoomReach(80.f, 0.f) == doctest::Approx(80.f));
+
+    CascadeFitParams params = ZoomedParams(8.f);
+    CascadeFit fit = FitCascades(params);
+    CHECK(fit.cascades[fit.count - 1].splitFarView == doctest::Approx(kMaxZoomReach));
+    // And never past what the camera draws.
+    params.farZ = 120.f;
+    fit = FitCascades(params);
+    CHECK(fit.cascades[fit.count - 1].splitFarView == doctest::Approx(120.f));
+}
+
+TEST_CASE("Zoom maps fit a view with fewer cascades than there are of them")
+{
+    CascadeFitParams params = ZoomedParams(8.f);
+    params.settings.cascadeCount = 1;
+    const CascadeFit fit = FitCascades(params);
+    CHECK(fit.CascadeCount() == 1u);
+    CHECK(fit.zoomCount == 1u);
+    params.settings.cascadeCount = kMaxShadowCascades;
+    CHECK(FitCascades(params).count == kMaxSunShadowMaps);
 }
