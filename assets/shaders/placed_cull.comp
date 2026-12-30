@@ -1,0 +1,192 @@
+#version 460 core
+#extension GL_GOOGLE_include_directive : require
+
+/// placed_cull.comp
+/// Draws the copies a placement list holds. One workgroup for each run of up to
+/// 64 placements the CPU found in a square a view reaches, and one thread for
+/// each placement: is it in view, at which detail level, and then one more
+/// instance of each of that level's draw commands.
+///
+/// The commands and the room each has for instances are laid out by the CPU
+/// (Render::PlanPlacedViews), which counts every copy that could join one.
+/// A view is the camera's or one shadow map's; one dispatch serves several.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in; // Render::kPlacedRunLength
+
+// ---- GPU structs (must match Render::PlacedMeshes.hpp) ----
+
+struct Placement
+{
+    vec3  position; // from its square's corner
+    float size;
+    uvec2 rotation; // a quaternion's xy and zw, as packSnorm2x16
+    uint  kind;
+    uint  hidden;
+};
+
+struct Kind
+{
+    vec4 sphere;
+    vec4 aabbMin;
+    vec4 aabbMax;
+    uint firstLevel;
+    uint levelCount;
+    uint castsShadows;
+    uint cutout;
+};
+
+struct Level
+{
+    uint  firstBatch;
+    uint  batchCount;
+    float screenSizeThreshold;
+    uint  _pad0;
+};
+
+struct Batch
+{
+    uint command; // from its view's first
+    uint material;
+};
+
+struct View
+{
+    vec4 planes[6];
+    vec4 eye; // xyz = the camera, w = tan(fovY / 2)
+    vec4 lod; // x = bias, y = metres across a sun shadow view, or 0
+    uint firstCommand;
+    uint namedLevel;
+    uint castersOnly;
+    uint _pad0;
+};
+
+struct Run
+{
+    vec3 corner;
+    uint firstPlacement;
+    uint placementCount;
+    uint view;
+    uint _pad0, _pad1;
+};
+
+struct InstanceData
+{
+    mat4 model;
+    uint materialIndex;
+    uint _pad0, _pad1, _pad2;
+};
+
+struct DrawArgs
+{
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+
+// View.namedLevel when a copy's size decides (Render::kMeasurePlacedLevel).
+#define MEASURE_LEVEL 0xFFFFFFFFu
+
+// ---- Bindings ---- (SRV +0, UAV +384; Render::PlacedMeshRenderer's slots)
+
+layout(std430, binding = 0) readonly buffer Placements { Placement placements[]; };
+layout(std430, binding = 1) readonly buffer Kinds      { Kind      kinds[];      };
+layout(std430, binding = 2) readonly buffer Levels     { Level     levels[];     };
+layout(std430, binding = 3) readonly buffer Batches    { Batch     batches[];    };
+layout(std430, binding = 4) readonly buffer Views      { View      views[];      };
+layout(std430, binding = 5) readonly buffer Runs       { Run       runs[];       };
+
+layout(std430, binding = 384) writeonly buffer OutInstances { InstanceData outInstances[]; };
+layout(std430, binding = 385) coherent  buffer OutDraws     { DrawArgs     outDraws[];     };
+
+layout(push_constant) uniform PushConstants
+{
+    uint firstRun;
+} pc;
+
+uint viewIndex;
+#define CULL_PLANE(i) views[viewIndex].planes[i]
+#include "mesh/culling.glsl"
+
+// The matrix that places a copy, as an entity's Transform builds it.
+mat4 placedModel(Placement placed, vec3 corner)
+{
+    vec4  q = normalize(vec4(unpackSnorm2x16(placed.rotation.x), unpackSnorm2x16(placed.rotation.y)));
+    float s = placed.size;
+    vec3  twice = 2.0 * q.xyz;
+    vec3  squares = q.xyz * twice;
+    float xy = q.x * twice.y, xz = q.x * twice.z, yz = q.y * twice.z;
+    vec3  spin = q.w * twice;
+    return mat4(vec4(s * vec3(1.0 - squares.y - squares.z, xy + spin.z, xz - spin.y), 0.0),
+                vec4(s * vec3(xy - spin.z, 1.0 - squares.x - squares.z, yz + spin.x), 0.0),
+                vec4(s * vec3(xz + spin.y, yz - spin.x, 1.0 - squares.x - squares.y), 0.0),
+                vec4(corner + placed.position, 1.0));
+}
+
+// The finest level a copy of @p biasedSize is large enough for, or the last.
+uint levelFor(Kind kind, float biasedSize)
+{
+    for (uint level = 0u; level < kind.levelCount; ++level)
+        if (biasedSize >= levels[kind.firstLevel + level].screenSizeThreshold)
+            return level;
+    return kind.levelCount - 1u;
+}
+
+// As Runtime::SelectLodLevel picks for the camera, and SelectShadowLodLevel for
+// a sun shadow view: the level on screen, or one coarser where the copy is
+// small in the shadow map.
+//
+// A copy with cutout leaves is always one coarser there. Sunlight crosses many
+// layers of leaves, each tested texel by texel, so in a dense forest the finest
+// level is most of a slow frame, and a leaf's shadow does not show the
+// difference. A solid copy up close keeps its own level: a shape that is not
+// quite the one drawn would shade its own surface in blotches.
+uint selectLevel(Kind kind, vec3 center, float radius)
+{
+    uint last = kind.levelCount - 1u;
+    uint named = views[viewIndex].namedLevel;
+    if (named != MEASURE_LEVEL)
+        return min(named, last);
+
+    vec4  eye = views[viewIndex].eye;
+    float bias = views[viewIndex].lod.x;
+    float extent = views[viewIndex].lod.y;
+    uint  drawn = eye.w > 0.0 ? levelFor(kind, bias * lodScreenSize(center, radius, eye.xyz, eye.w)) : 0u;
+    if (!(extent > 0.0))
+        return drawn;
+    if (kind.cutout != 0u)
+        return min(drawn + 1u, last);
+    uint measured = levelFor(kind, bias * min(2.0 * radius / extent, 1.0));
+    return clamp(measured, drawn, min(drawn + 1u, last));
+}
+
+void main()
+{
+    Run run = runs[pc.firstRun + gl_WorkGroupID.x];
+    if (gl_LocalInvocationID.x >= run.placementCount)
+        return;
+    viewIndex = run.view;
+
+    Placement placed = placements[run.firstPlacement + gl_LocalInvocationID.x];
+    Kind      kind = kinds[placed.kind];
+    if (placed.hidden != 0u || kind.levelCount == 0u ||
+        (views[viewIndex].castersOnly != 0u && kind.castsShadows == 0u))
+        return;
+
+    mat4  model = placedModel(placed, run.corner);
+    vec3  center = vec3(model * vec4(kind.sphere.xyz, 1.0));
+    float radius = kind.sphere.w * placed.size;
+    if (meshCulled(model, center, radius, kind.aabbMin.xyz, kind.aabbMax.xyz))
+        return;
+
+    Level level = levels[kind.firstLevel + selectLevel(kind, center, radius)];
+    for (uint i = 0u; i < level.batchCount; ++i)
+    {
+        Batch batch = batches[level.firstBatch + i];
+        uint  command = views[viewIndex].firstCommand + batch.command;
+        uint  slot = outDraws[command].firstInstance + atomicAdd(outDraws[command].instanceCount, 1u);
+        outInstances[slot].model = model;
+        outInstances[slot].materialIndex = batch.material;
+    }
+}

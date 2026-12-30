@@ -476,38 +476,50 @@ nvrhi::GraphicsPipelineHandle ShadowDepthRenderer::CreatePipeline(nvrhi::IFrameb
     return handle;
 }
 
-nvrhi::IBindingSet *ShadowDepthRenderer::GetOrCreateMaskedBindingSet(nvrhi::IBuffer *instanceBuffer) const
+void ShadowDepthRenderer::BindInstances(InstanceSets &sets, nvrhi::IBuffer *instanceBuffer) const
 {
-    if (!CanAlphaTest())
+    if (sets.plain != nullptr && sets.instanceBuffer == instanceBuffer)
     {
-        return nullptr;
+        return;
     }
-    if (_maskedBindingSet != nullptr && _maskedBindingSetInstanceBuffer == instanceBuffer)
-    {
-        return _maskedBindingSet;
-    }
+    sets.instanceBuffer = instanceBuffer;
     nvrhi::BindingSetDesc desc;
     desc.addItem(nvrhi::BindingSetItem::PushConstants(0, sizeof(ShadowDepthPushConstants)));
     desc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(std::to_underlying(ShadowBuffer::Instances), instanceBuffer));
-    desc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(std::to_underlying(ShadowBuffer::Materials), _materialTable));
-    desc.addItem(nvrhi::BindingSetItem::Sampler(0, _maskedSampler));
-    _maskedBindingSet = _device->createBindingSet(desc, _maskedBindingLayout);
-    _maskedBindingSetInstanceBuffer = instanceBuffer;
-    return _maskedBindingSet;
+    sets.plain = _device->createBindingSet(desc, _bindingLayout);
+    sets.masked = nullptr;
+    if (CanAlphaTest())
+    {
+        desc.addItem(
+            nvrhi::BindingSetItem::StructuredBuffer_SRV(std::to_underlying(ShadowBuffer::Materials), _materialTable));
+        desc.addItem(nvrhi::BindingSetItem::Sampler(0, _maskedSampler));
+        sets.masked = _device->createBindingSet(desc, _maskedBindingLayout);
+    }
 }
 
-nvrhi::IBindingSet *ShadowDepthRenderer::GetOrCreateBindingSet(nvrhi::IBuffer *instanceBuffer) const
+ShadowDepthRenderer::ClassDraw ShadowDepthRenderer::DrawFor(const ShadowPipelines &pipelines,
+                                                            MeshPipeline pipelineClass, const InstanceSets &sets)
 {
-    if (_bindingSet != nullptr && _bindingSetInstanceBuffer == instanceBuffer)
+    const bool masked =
+        MeshPipelineIsMasked(pipelineClass) && sets.masked != nullptr && pipelines.For(pipelineClass) != nullptr;
+    const MeshPipeline drawn =
+        masked ? pipelineClass : MeshPipelineFor(false, MeshPipelineIsDoubleSided(pipelineClass));
+    return ClassDraw{.pipeline = pipelines.For(drawn), .masked = masked};
+}
+
+nvrhi::GraphicsState ShadowDepthRenderer::StateFor(const ShadowDepthTarget &target, const ClassDraw &draw,
+                                                   const InstanceSets &sets) const
+{
+    nvrhi::GraphicsState state;
+    state.pipeline = draw.pipeline;
+    state.framebuffer = target.framebuffer;
+    state.addBindingSet(draw.masked ? sets.masked : sets.plain);
+    if (draw.masked)
     {
-        return _bindingSet;
+        state.addBindingSet(_bindlessTable);
     }
-    nvrhi::BindingSetDesc desc;
-    desc.addItem(nvrhi::BindingSetItem::PushConstants(0, sizeof(ShadowDepthPushConstants)));
-    desc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(std::to_underlying(ShadowBuffer::Instances), instanceBuffer));
-    _bindingSet = _device->createBindingSet(desc, _bindingLayout);
-    _bindingSetInstanceBuffer = instanceBuffer;
-    return _bindingSet;
+    state.viewport.addViewportAndScissorRect(ShadowViewViewport(target.view));
+    return state;
 }
 
 bool ShadowDepthRenderer::EnsureIndirectCapacity(std::uint32_t commandCount) const
@@ -594,8 +606,6 @@ ShadowDepthRenderer::Stats ShadowDepthRenderer::Render(nvrhi::ICommandList *comm
         return stats;
     }
 
-    nvrhi::IBindingSet *bindingSet = nullptr;
-    nvrhi::IBindingSet *maskedBindingSet = nullptr;
     std::uint32_t instanceBase = 0;
     std::uint32_t commandBase = 0;
     {
@@ -633,13 +643,8 @@ ShadowDepthRenderer::Stats ShadowDepthRenderer::Render(nvrhi::ICommandList *comm
                                  commandCount * sizeof(nvrhi::DrawIndexedIndirectArguments),
                                  static_cast<std::uint64_t>(commandBase) * sizeof(nvrhi::DrawIndexedIndirectArguments));
 
-        bindingSet = GetOrCreateBindingSet(_instanceBuffer.NativeBuffer());
-        maskedBindingSet = GetOrCreateMaskedBindingSet(_instanceBuffer.NativeBuffer());
+        BindInstances(_instanceSets, _instanceBuffer.NativeBuffer());
     }
-    // Without a pipeline that can discard, or a set to feed it, the cutouts draw
-    // through the opaque one of the same cull mode: a solid silhouette rather
-    // than no shadow at all.
-    const bool alphaTesting = maskedBindingSet != nullptr;
 
     ASSISI_PROFILE_SCOPE("record-draws");
     for (std::uint32_t index = 0; index < targets.size(); ++index)
@@ -650,7 +655,6 @@ ShadowDepthRenderer::Stats ShadowDepthRenderer::Render(nvrhi::ICommandList *comm
         }
 
         const std::uint32_t viewEnd = drawList.viewCommandStart[index + 1u];
-        const nvrhi::Viewport viewport = ShadowViewViewport(targets[index].view);
 
         // One multi-draw per run of commands sharing an arena's buffers, inside
         // one pipeline class — the classes carry different pipelines, so a run
@@ -667,22 +671,12 @@ ShadowDepthRenderer::Stats ShadowDepthRenderer::Render(nvrhi::ICommandList *comm
                 continue;
             }
 
-            const auto pipelineClass = static_cast<MeshPipeline>(klass);
-            const bool wantsAlphaTest = MeshPipelineIsMasked(pipelineClass);
-            // Fall back to the opaque class of the same cull mode, so a build
-            // with no alpha-testing variant loses the hole rather than the
-            // shadow, and never loses the caster's own facing.
-            const bool masked = wantsAlphaTest && alphaTesting &&
-                                pipelines.For(pipelineClass) != nullptr;
-            const MeshPipeline drawn = masked
-                                       ? pipelineClass
-                                       : MeshPipelineFor(false, MeshPipelineIsDoubleSided(pipelineClass));
-            nvrhi::IGraphicsPipeline *const pipeline = pipelines.For(drawn);
-            if (pipeline == nullptr)
+            const ClassDraw draw = DrawFor(pipelines, static_cast<MeshPipeline>(klass), _instanceSets);
+            if (draw.pipeline == nullptr)
             {
                 continue; // nothing built for this class; drawing it wrongly is worse
             }
-            stats.maskedBatches += masked ? classEnd - classStart : 0u;
+            stats.maskedBatches += draw.masked ? classEnd - classStart : 0u;
 
             std::uint32_t runStart = classStart;
             while (runStart < classEnd)
@@ -696,15 +690,7 @@ ShadowDepthRenderer::Stats ShadowDepthRenderer::Render(nvrhi::ICommandList *comm
                     ++runEnd;
                 }
 
-                nvrhi::GraphicsState state;
-                state.pipeline = pipeline;
-                state.framebuffer = targets[index].framebuffer;
-                state.addBindingSet(masked ? maskedBindingSet : bindingSet);
-                if (masked)
-                {
-                    state.addBindingSet(_bindlessTable);
-                }
-                state.viewport.addViewportAndScissorRect(viewport);
+                nvrhi::GraphicsState state = StateFor(targets[index], draw, _instanceSets);
                 state.addVertexBuffer(nvrhi::VertexBufferBinding{vertexBuffer, 0, 0});
                 state.indexBuffer = nvrhi::IndexBufferBinding{indexBuffer, nvrhi::Format::R32_UINT, 0};
                 state.indirectParams = _indirectBuffer;
@@ -723,6 +709,43 @@ ShadowDepthRenderer::Stats ShadowDepthRenderer::Render(nvrhi::ICommandList *comm
     }
 
     return stats;
+}
+
+std::uint32_t ShadowDepthRenderer::RenderIndirect(nvrhi::ICommandList *commandList, const ShadowPipelines &pipelines,
+                                                  std::span<const ShadowDepthTarget> targets,
+                                                  const IndirectDrawInputs &in) const
+{
+    if (!IsReady() || commandList == nullptr || in.instanceBuffer == nullptr || in.indirectBuffer == nullptr ||
+        in.vertexBuffer == nullptr || in.indexBuffer == nullptr)
+    {
+        return 0u;
+    }
+    BindInstances(_indirectSets, in.instanceBuffer);
+
+    std::uint32_t drawCalls = 0u;
+    std::uint32_t firstCommand = 0u;
+    for (const ShadowDepthTarget &target : targets)
+    {
+        for (std::uint32_t klass = 0u; klass < kMeshPipelineCount; ++klass)
+        {
+            const std::uint32_t count = in.commandCounts[klass];
+            const ClassDraw draw = DrawFor(pipelines, static_cast<MeshPipeline>(klass), _indirectSets);
+            if (count > 0u && draw.pipeline != nullptr && target.framebuffer != nullptr)
+            {
+                nvrhi::GraphicsState state = StateFor(target, draw, _indirectSets);
+                state.addVertexBuffer(nvrhi::VertexBufferBinding{in.vertexBuffer, 0, 0});
+                state.indexBuffer = nvrhi::IndexBufferBinding{in.indexBuffer, nvrhi::Format::R32_UINT, 0};
+                state.indirectParams = in.indirectBuffer;
+                commandList->setGraphicsState(state);
+                const ShadowDepthPushConstants pushConstants{.lightViewProjection = target.view.viewProjection};
+                commandList->setPushConstants(&pushConstants, sizeof(pushConstants));
+                commandList->drawIndexedIndirect(firstCommand * sizeof(nvrhi::DrawIndexedIndirectArguments), count);
+                ++drawCalls;
+            }
+            firstCommand += count;
+        }
+    }
+    return drawCalls;
 }
 
 } // namespace Assisi::Render

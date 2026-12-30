@@ -492,6 +492,10 @@ LocalShadowPass::Stats LocalShadowPass::RenderUncached(nvrhi::ICommandList *comm
     ASSISI_PROFILE_GPU_SCOPE(commandList, "atlas-depth");
     const ShadowDepthRenderer::Stats drawn =
         RenderTargets(commandList, TargetRun{.targets = _targets, .request = _targetRequest}, CasterSide::Both, frame);
+    if (frame.placed != nullptr)
+    {
+        frame.placed->renderer.DrawShadows(commandList, *_depthRenderer, PipelineSet(), _targets, *frame.placed);
+    }
 
     // The frame's table is one table across every kind of shadow map, so a
     // light's view index is where the renderer put it rather than where this
@@ -536,6 +540,11 @@ LocalShadowPass::Stats LocalShadowPass::RenderCached(nvrhi::ICommandList *comman
         }
         const ShadowDepthRenderer::Stats baked = RenderTargets(
             commandList, TargetRun{.targets = _bakeTargets, .request = _bakeTargetRequest}, CasterSide::Static, frame);
+        if (frame.placed != nullptr)
+        {
+            frame.placed->renderer.DrawShadows(commandList, *_depthRenderer, PipelineSet(), _bakeTargets,
+                                               *frame.placed);
+        }
         stats.bakedFaces = static_cast<std::uint32_t>(_bakeTargets.size());
         stats.instances += baked.instances;
         stats.batches += baked.batches;

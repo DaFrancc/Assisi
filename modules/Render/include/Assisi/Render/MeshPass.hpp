@@ -30,6 +30,7 @@
 #include <Assisi/Render/DrawItem.hpp>
 #include <Assisi/Render/Fog.hpp>
 #include <Assisi/Render/FogVolumeBuffers.hpp>
+#include <Assisi/Render/IndirectDrawInputs.hpp>
 #include <Assisi/Render/IndirectLighting.hpp>
 #include <Assisi/Render/Material.hpp>
 #include <Assisi/Render/MeshBuffer.hpp>
@@ -388,33 +389,6 @@ public:
     [[nodiscard]] SubmitStats Submit(const RenderFrame &frame, std::span<const DrawItem> items,
                                      MeshPassStage stage) const;
 
-    /// @brief The GPU-built draw list a MeshCuller produced this frame (stage F1):
-    /// the compute pass wrote the per-instance records and grew each batch
-    /// command's instanceCount, so SubmitIndirect binds them and issues one
-    /// drawIndexedIndirect rather than recording draws on the CPU.
-    struct IndirectDrawInputs
-    {
-        /// Per-instance records (world matrix + material id), read by the vertex
-        /// shader via gl_InstanceIndex (== each command's firstInstance). Bound at
-        /// t6 in place of the CPU path's own instance buffer.
-        nvrhi::IBuffer *instanceBuffer = nullptr;
-        /// The batch draw commands (one DrawIndexedIndirectArguments per distinct
-        /// (mesh, submesh, pipeline)); the cull pass grew each one's instanceCount.
-        /// Empty batches carry instanceCount 0 and draw nothing.
-        nvrhi::IBuffer *indirectBuffer = nullptr;
-        /// Commands per MeshPipeline block, in pipeline order. The blocks are laid
-        /// out in that same order, so a block's offset is the sum of the counts
-        /// before it. Zero for a pipeline the frame placed no material for, which
-        /// costs it no commands and no draw call. CPU-known — every batch has a
-        /// command in its block — so no count buffer.
-        uint32_t commandCounts[kMeshPipelineCount] = {};
-        /// The shared GeometryArena's vertex/index buffers every draw addresses.
-        /// F1 assumes a single arena (as stage E does — one drawIndexedIndirect
-        /// group); a second arena would need per-arena count buffers.
-        nvrhi::IBuffer *vertexBuffer = nullptr;
-        nvrhi::IBuffer *indexBuffer  = nullptr;
-    };
-
     /// @brief Draws a GPU-culled frame: binds the global set against @p in's
     /// instance buffer, points the pipeline at the cull pass's batch-command
     /// buffer, and issues one `drawIndexedIndirect` per pipeline half (empty
@@ -424,6 +398,12 @@ public:
     ///      recorded into the same command list ahead of this call.
     [[nodiscard]] SubmitStats SubmitIndirect(const RenderFrame &frame, const IndirectDrawInputs &in,
                                              MeshPassStage stage) const;
+
+    /// @brief Draws @p in the same way, beside the frame's own submission: Redraw
+    /// does not repeat it.
+    /// @pre As SubmitIndirect, with whatever filled @p in recorded ahead.
+    [[nodiscard]] SubmitStats SubmitPlaced(const RenderFrame &frame, const IndirectDrawInputs &in,
+                                           MeshPassStage stage) const;
 
     /// @brief Record this frame's last Submit or SubmitIndirect again, through
     /// @p stage's pipelines.
@@ -474,6 +454,7 @@ public:
     void InvalidateBindingSets()
     {
         _globalBindingSet.set = nullptr;
+        _placedBindingSet.set = nullptr;
         _blendedBindingSet.set = nullptr;
         _frameBindingSet.set = nullptr;
     }
@@ -543,9 +524,10 @@ private:
     /// @brief Record the CPU path's prepared commands through @p stage.
     [[nodiscard]] SubmitStats RecordCpuDraws(const RenderFrame &frame, MeshPassStage stage) const;
 
-    /// @brief Record @p in's commands through @p stage.
+    /// @brief Record @p in's commands through @p stage, with @p cache holding
+    /// the set that binds its instances.
     [[nodiscard]] SubmitStats RecordIndirectDraws(const RenderFrame &frame, const IndirectDrawInputs &in,
-                                                  MeshPassStage stage) const;
+                                                  MeshPassStage stage, CachedBindingSet &cache) const;
 
     nvrhi::IDevice *_device = nullptr;
     const ClusterGrid *_clusterGrid = nullptr;
@@ -622,6 +604,7 @@ private:
     // by the pass, unlike the AssetCache-owned tables above.
     mutable Buffer _instanceBuffer;
     mutable CachedBindingSet _globalBindingSet;
+    mutable CachedBindingSet _placedBindingSet;
     // The blended pass's own records, commands, binding set and scratch, on the
     // same terms as the opaque ones.
     mutable Buffer _blendedInstanceBuffer;

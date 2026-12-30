@@ -1,4 +1,5 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
+#include <Assisi/ECS/PlacedMeshes.hpp>
 #include <Assisi/ECS/Scene.hpp>
 #include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/Runtime/AssetResolve.hpp>
@@ -101,6 +102,19 @@ void ResolveSceneAssets(ECS::Scene &scene, Render::AssetCache &cache)
         for (const Core::AssetId &material : TerrainSetupOf(terrain).materials)
         {
             (void)cache.ResolveMaterial(material);
+        }
+    }
+
+    for (auto [entity, placed] : scene.Query<ECS::PlacedMeshes>())
+    {
+        for (const ECS::PlacedModel &model : placed.models)
+        {
+            const Render::MeshBuffer *mesh = cache.ResolveMesh(model.mesh);
+            const std::size_t slotCount = mesh != nullptr ? mesh->Materials().size() : 0u;
+            for (std::size_t slot = 0; slot < slotCount; ++slot)
+            {
+                (void)cache.ResolveMaterial(cache.SlotMaterial(model.mesh, static_cast<uint32_t>(slot)));
+            }
         }
     }
 

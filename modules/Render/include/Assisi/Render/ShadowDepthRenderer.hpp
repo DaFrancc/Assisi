@@ -38,6 +38,7 @@
 #include <Assisi/Math/GLM.hpp>
 #include <Assisi/Render/Buffer.hpp>
 #include <Assisi/Render/DrawItem.hpp>
+#include <Assisi/Render/IndirectDrawInputs.hpp>
 #include <Assisi/Render/ShadowView.hpp>
 
 namespace Assisi::Render
@@ -403,6 +404,16 @@ public:
     Stats Render(nvrhi::ICommandList *commandList, const ShadowPipelines &pipelines,
                  std::span<const ShadowDepthTarget> targets, std::span<const ShadowCaster> casters) const;
 
+    /// @brief Draw what a cull shader kept for each of @p targets, with
+    /// @p pipelines: @p in holds one block of commands for each target, in
+    /// their order, each laid out as IndirectDrawInputs says.
+    ///
+    /// Adds no views to the frame's table: the Render() that draws the same
+    /// targets does.
+    /// @return how many draw calls were recorded.
+    std::uint32_t RenderIndirect(nvrhi::ICommandList *commandList, const ShadowPipelines &pipelines,
+                                 std::span<const ShadowDepthTarget> targets, const IndirectDrawInputs &in) const;
+
     /// @brief The draw list the most recent Render() built, for a caller that
     /// wants what one of its views drew rather than the total.
     ///
@@ -417,8 +428,36 @@ private:
     /// casters drawing through the opaque pipeline.
     void InitializeAlphaTest(const InitParams &params);
 
-    [[nodiscard]] nvrhi::IBindingSet *GetOrCreateBindingSet(nvrhi::IBuffer *instanceBuffer) const;
-    [[nodiscard]] nvrhi::IBindingSet *GetOrCreateMaskedBindingSet(nvrhi::IBuffer *instanceBuffer) const;
+    /// @brief The sets that bind one instance buffer, and which it is.
+    struct InstanceSets
+    {
+        nvrhi::BindingSetHandle plain;
+        /// Null when nothing can alpha-test.
+        nvrhi::BindingSetHandle masked;
+        const nvrhi::IBuffer *instanceBuffer = nullptr;
+    };
+
+    /// @brief What a class of casters draws through.
+    struct ClassDraw
+    {
+        /// Null when nothing was built for it.
+        nvrhi::IGraphicsPipeline *pipeline = nullptr;
+        bool masked = false;
+    };
+
+    /// @brief @p sets for @p instanceBuffer, built again when it is another one.
+    void BindInstances(InstanceSets &sets, nvrhi::IBuffer *instanceBuffer) const;
+
+    /// @brief How casters of @p pipelineClass are drawn. Without a pipeline that
+    /// can discard, or a set to feed it, the cutouts draw through the opaque
+    /// one of the same cull mode: a solid silhouette rather than no shadow at
+    /// all, and never the wrong facing.
+    [[nodiscard]] static ClassDraw DrawFor(const ShadowPipelines &pipelines, MeshPipeline pipelineClass,
+                                           const InstanceSets &sets);
+
+    /// @brief The state that draws @p draw's casters into @p target.
+    [[nodiscard]] nvrhi::GraphicsState StateFor(const ShadowDepthTarget &target, const ClassDraw &draw,
+                                                const InstanceSets &sets) const;
     /// @return Whether the buffer was replaced, which leaves it holding nothing.
     [[nodiscard]] bool EnsureIndirectCapacity(std::uint32_t commandCount) const;
 
@@ -441,12 +480,11 @@ private:
 
     // Per-instance world matrices for every view in one buffer, rebuilt each
     // frame; grown geometrically, which swaps the handle and so invalidates the
-    // cached binding set (GetOrCreateBindingSet notices).
+    // cached binding sets (BindInstances notices).
     mutable Buffer _instanceBuffer;
-    mutable nvrhi::BindingSetHandle _bindingSet;
-    mutable const nvrhi::IBuffer *_bindingSetInstanceBuffer = nullptr;
-    mutable nvrhi::BindingSetHandle _maskedBindingSet;
-    mutable const nvrhi::IBuffer *_maskedBindingSetInstanceBuffer = nullptr;
+    mutable InstanceSets _instanceSets;
+    // RenderIndirect's, which reads another buffer.
+    mutable InstanceSets _indirectSets;
 
     mutable nvrhi::BufferHandle _indirectBuffer;
     mutable std::uint32_t _indirectCapacity = 0; // in commands

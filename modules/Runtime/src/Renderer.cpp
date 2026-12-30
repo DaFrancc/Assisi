@@ -184,7 +184,7 @@ DrawStats DrawSceneGpu(const DrawSceneParams &params, const Assisi::Render::Frus
         params.culler->Cull(params.recorder.CommandList(), view, tables, params.frustumCulling);
     }
 
-    Assisi::Render::MeshPass::IndirectDrawInputs inputs;
+    Assisi::Render::IndirectDrawInputs inputs;
     inputs.instanceBuffer = params.culler->InstanceBuffer();
     inputs.indirectBuffer = params.culler->IndirectBuffer();
     inputs.vertexBuffer = anyMesh->VertexBuffer();

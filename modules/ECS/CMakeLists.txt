@@ -8,6 +8,7 @@ target_sources(Assisi-ECS
     "include/Assisi/ECS/EntityRef.hpp"
     "include/Assisi/ECS/Hierarchy.hpp"
     "include/Assisi/ECS/ParentFrame.hpp"
+    "include/Assisi/ECS/PlacedMeshes.hpp"
     "include/Assisi/ECS/Query.hpp"
     "include/Assisi/ECS/Registry.hpp"
     "include/Assisi/ECS/RenderOffset.hpp"
@@ -20,6 +21,7 @@ target_sources(Assisi-ECS
   PRIVATE
     "src/EntityRef.cpp"
     "src/Hierarchy.cpp"
+    "src/PlacedMeshes.cpp"
     "src/Registry.cpp"
     "src/Scene.cpp"
     "src/Terrain.cpp"
@@ -48,6 +50,7 @@ assisi_reflect(
     include/Assisi/ECS/BlueprintMember.hpp
     include/Assisi/ECS/Hierarchy.hpp
     include/Assisi/ECS/ParentFrame.hpp
+    include/Assisi/ECS/PlacedMeshes.hpp
     include/Assisi/ECS/RenderOffset.hpp
     include/Assisi/ECS/Terrain.hpp
     include/Assisi/ECS/Transform.hpp

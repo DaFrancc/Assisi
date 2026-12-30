@@ -312,11 +312,12 @@ if (ASSISI_BUILD_TESTS)
 
   # Levels pictured again with 4x multisampling, which only it draws: cutout
   # edges smoothed by alpha-to-coverage, ground whose lit pass must find its own
-  # depth in every sample, with one material and with many, and water blended
+  # depth in every sample, with one material and with many, trees drawn from a
+  # list by commands the GPU writes, and water blended
   # into every sample with its coloured second output. Their accepted pictures are kept apart
   # from the default run's, which are named after the same levels.
   file(WRITE "${_gpu_dir}/msaa.json" "{\"antiAliasing\": {\"mode\": \"msaa\", \"msaaSamples\": 4}}\n")
-  foreach (_name IN ITEMS FoliageCheck GroundCheck TerrainCheck WaterCheck)
+  foreach (_name IN ITEMS FoliageCheck GroundCheck PlacedCheck TerrainCheck WaterCheck)
     add_test(NAME Gpu-${_name}-Msaa
       COMMAND Assisi-GameEditor -l "levels/${_name}.alvl" --no-editor-visuals --vulkan-validation
               --capture ${_gpu_frames} --capture-warmup ${_gpu_warmup_frames} --capture-size ${_gpu_size}

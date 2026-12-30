@@ -49,6 +49,7 @@ add_executable(Assisi-Runtime-Tests
   TestLightingSystem.cpp
   TestLodSelection.cpp
   TestSkyResolve.cpp
+  TestPlacedMeshesGather.cpp
   TestTerrainGather.cpp
   TestTerrainRules.cpp
   TestTimeOfDay.cpp

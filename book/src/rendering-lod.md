@@ -50,7 +50,8 @@ Things to know:
 - **Shadows use the same levels.** Spot and point light shadows draw each mesh
   at the level it has on screen. The sun's shadow may draw a mesh one level
   simpler than on screen, where the shadow's texels are too coarse to show the
-  difference.
+  difference. [Placed models](rendering-placed-meshes.md) with masked leaves always
+  do.
 - **A model with one level** is always drawn in full.
 
 ## Making a model with detail levels

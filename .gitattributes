@@ -17,6 +17,7 @@
 *.alvl  text eol=lf
 *.aast  text eol=lf
 *.amat  text eol=lf
+*.aplc text eol=lf
 
 # The launcher starts as a shell script, and sh reads a CRLF line's \r as part
 # of the command, so a Windows checkout that rewrote its newlines would run it

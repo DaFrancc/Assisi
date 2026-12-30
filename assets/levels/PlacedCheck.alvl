@@ -1,0 +1,189 @@
+{
+  "entities": [
+    {
+      "name": "Camera",
+      "components": {
+        "Camera": {
+          "farZ": 400.0,
+          "fovDegrees": 60.0,
+          "isActive": true,
+          "nearZ": 0.1
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            5.0,
+            8.0
+          ],
+          "rotation": [
+            0.9982005399352042,
+            -0.059964006479444595,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "Sun",
+      "components": {
+        "DirectionalLight": {
+          "color": [
+            1.0,
+            0.95,
+            0.86
+          ],
+          "direction": [
+            0.7,
+            -0.6,
+            -0.35
+          ],
+          "intensity": 3.0
+        },
+        "Skybox": {
+          "preset": 0
+        }
+      }
+    },
+    {
+      "name": "Lamp",
+      "components": {
+        "SpotLight": {
+          "color": [
+            1.0,
+            0.5,
+            0.2
+          ],
+          "direction": [
+            0.1,
+            -1.0,
+            -0.3
+          ],
+          "innerAngle": 35.0,
+          "intensity": 900.0,
+          "outerAngle": 45.0,
+          "radius": 40.0
+        },
+        "Transform": {
+          "position": [
+            3.0,
+            14.0,
+            -12.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "Ground",
+      "components": {
+        "MeshRenderer": {
+          "materialOverrides": [
+            {
+              "guid": "911c776f-cfb3-4d45-969e-c35456627e19",
+              "path": "materials/fog_grass.amat"
+            }
+          ],
+          "mesh": {
+            "guid": "00000000-0000-0000-0000-000000000001",
+            "path": "prim://cube"
+          }
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            -0.5,
+            -150.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            -0.0
+          ],
+          "scale": [
+            500.0,
+            1.0,
+            500.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "Copies",
+      "components": {
+        "PlacedMeshes": {
+          "list": {
+            "guid": "2e197cb4-ec26-528c-91ee-eebc367a7197",
+            "path": "placements/placed_check.aplc"
+          },
+          "models": [
+            {
+              "kind": "tree",
+              "mesh": {
+                "guid": "83b76ec3-3abe-5c26-b373-8076a6077648",
+                "path": "meshes/placed_check_tree.gltf"
+              },
+              "castsShadows": true
+            },
+            {
+              "kind": "stone",
+              "mesh": {
+                "guid": "00000000-0000-0000-0000-000000000001",
+                "path": "prim://cube"
+              },
+              "castsShadows": true
+            },
+            {
+              "kind": "post",
+              "mesh": {
+                "guid": "00000000-0000-0000-0000-000000000001",
+                "path": "prim://cube"
+              },
+              "castsShadows": false
+            }
+          ],
+          "hidden": [
+            1,
+            4,
+            262
+          ]
+        },
+        "Transform": {
+          "position": [
+            4.0,
+            0.0,
+            -6.0
+          ],
+          "rotation": [
+            0.8775825618903728,
+            0.0,
+            0.479425538604203,
+            -0.0
+          ],
+          "scale": [
+            3.0,
+            3.0,
+            3.0
+          ]
+        }
+      }
+    }
+  ],
+  "version": 2
+}
