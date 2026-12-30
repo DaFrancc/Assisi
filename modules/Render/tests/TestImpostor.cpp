@@ -239,6 +239,29 @@ TEST_CASE("A model that glows keeps its mesh, and so does one with next to no tr
     CHECK_FALSE(Render::CanBeImpostor(12u, std::array<const Render::Material *, 1>{&plain}));
 }
 
+TEST_CASE("The level photographed is the one the impostor takes over from")
+{
+    // Default sizes, an eighth of the screen's height and half of that at each
+    // level after, double for a model with an impostor.
+    const std::array<Geometry::LodRange, 3> defaults{};
+    CHECK(Render::PlacedLevelSize(defaults[0], 0u, true) == doctest::Approx(0.25f));
+    CHECK(Render::PlacedLevelSize(defaults[0], 0u, false) == doctest::Approx(0.125f));
+    CHECK(Render::LevelBeforeImpostor(defaults) == 1u);
+
+    // Levels that hold on longer than the impostor waits: the finest is drawn
+    // down to it.
+    std::array<Geometry::LodRange, 2> late{};
+    late[0].ScreenSizeThreshold = 0.01f;
+    CHECK(Render::LevelBeforeImpostor(late) == 0u);
+
+    // All of the levels are used up before it.
+    std::array<Geometry::LodRange, 2> early{};
+    early[0].ScreenSizeThreshold = 0.5f;
+    early[1].ScreenSizeThreshold = 0.3f;
+    CHECK(Render::LevelBeforeImpostor(early) == 1u);
+    CHECK(Render::LevelBeforeImpostor({}) == 0u);
+}
+
 TEST_CASE("Photos come in two sizes")
 {
     CHECK(Render::ImpostorSettings{}.photoSize == 128u);

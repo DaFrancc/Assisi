@@ -98,7 +98,9 @@ ReachableRanges ReachableLevels(const PlacedView &view, const GpuPlacedKind &kin
         const float nearest = glm::distance(view.eye, glm::clamp(view.eye, box.min, box.max));
         const float farthest = glm::length(glm::max(glm::abs(box.min - view.eye), glm::abs(box.max - view.eye)));
         const float largest = view.lodBias * ScreenSize(held.largest, nearest, view.tanHalfFovY) * kSizeMargin;
-        float smallest = view.lodBias * ScreenSize(held.smallest, farthest, view.tanHalfFovY) / kSizeMargin;
+        // A copy near a change is drawn as what it would be a little smaller, too.
+        float smallest = view.lodBias * ScreenSize(held.smallest, farthest, view.tanHalfFovY) /
+                         (kSizeMargin * (1.f + view.fadeStretch));
         if (kind.traits.Has(PlacedKindTrait::Impostor) && smallest < view.impostorsUnder)
         {
             const uint32_t card = static_cast<uint32_t>(levels.size());
@@ -125,7 +127,7 @@ GpuPlacedView PackView(const PlacedView &view, uint32_t firstCommand)
 {
     return GpuPlacedView{.planes = view.frustum.Planes(),
                          .eye = glm::vec4(view.eye, view.tanHalfFovY),
-                         .lod = glm::vec4(view.lodBias, view.shadowExtent, view.impostorsUnder, 0.f),
+                         .lod = glm::vec4(view.lodBias, view.shadowExtent, view.impostorsUnder, view.fadeStretch),
                          .firstCommand = firstCommand,
                          .namedLevel = view.namedLevel,
                          .castersOnly = view.castersOnly ? 1u : 0u};
@@ -242,20 +244,30 @@ void PlacedTables::AddKind(const PlacedModel &model)
                 {
                     kind.traits.Set(PlacedKindTrait::Cutout);
                 }
-                _draws.push_back(Draw{.args = GpuDrawArgs{.indexCount = submesh.IndexCount,
-                                                          .instanceCount = 0u,
-                                                          .firstIndex = mesh.IndexBase() + submesh.IndexOffset,
-                                                          .vertexOffset = static_cast<int32_t>(mesh.VertexBase()),
-                                                          .firstInstance = 0u},
-                                      .level = static_cast<uint32_t>(_levels.size()),
-                                      .batch = static_cast<uint32_t>(_batches.size()),
-                                      .block = static_cast<uint32_t>(CullMaterialPipeline(packed))});
-                _batches.push_back(GpuPlacedBatch{.command = 0u, .material = packed & kCullMaterialIdMask});
+                const uint32_t pipeline = static_cast<uint32_t>(CullMaterialPipeline(packed));
+                const bool cutout = (pipeline & kMeshPipelineMaskedBit) != 0u;
+                Draw draw{.args = GpuDrawArgs{.indexCount = submesh.IndexCount,
+                                              .instanceCount = 0u,
+                                              .firstIndex = mesh.IndexBase() + submesh.IndexOffset,
+                                              .vertexOffset = static_cast<int32_t>(mesh.VertexBase()),
+                                              .firstInstance = 0u},
+                          .level = static_cast<uint32_t>(_levels.size()),
+                          .batch = static_cast<uint32_t>(_batches.size()),
+                          .block = pipeline,
+                          .copies = cutout ? DrawnCopies::Both : DrawnCopies::Whole};
+                _draws.push_back(draw);
+                if (!cutout)
+                {
+                    draw.block = pipeline | kMeshPipelineMaskedBit;
+                    draw.copies = DrawnCopies::Fading;
+                    _draws.push_back(draw);
+                }
+                _batches.push_back(GpuPlacedBatch{.material = packed & kCullMaterialIdMask});
             }
             _levels.push_back(
                 GpuPlacedLevel{.firstBatch = firstBatch,
                                .batchCount = static_cast<uint32_t>(_batches.size()) - firstBatch,
-                               .screenSizeThreshold = Geometry::LodScreenSizeThreshold(chain[level], level)});
+                               .screenSizeThreshold = PlacedLevelSize(chain[level], level, model.impostor != nullptr)});
         }
         if (model.impostor != nullptr)
         {
@@ -277,8 +289,9 @@ void PlacedTables::AddImpostor(const Impostor &impostor)
                                               .firstInstance = 0u},
                           .level = static_cast<uint32_t>(_levels.size()),
                           .batch = batch,
-                          .block = kImpostorBlock});
-    _batches.push_back(GpuPlacedBatch{.command = 0u, .material = impostor.material.Id()});
+                          .block = kImpostorBlock,
+                          .copies = DrawnCopies::Both});
+    _batches.push_back(GpuPlacedBatch{.material = impostor.material.Id()});
     _levels.push_back(GpuPlacedLevel{.firstBatch = batch, .batchCount = 1u});
 }
 
@@ -342,8 +355,11 @@ void PlacedTables::OrderDraws()
     _impostorDraws = 0u;
     for (uint32_t command = 0u; command < _draws.size(); ++command)
     {
-        _batches[_draws[command].batch].command = command;
-        const uint32_t block = _draws[command].block;
+        const Draw &draw = _draws[command];
+        GpuPlacedBatch &batch = _batches[draw.batch];
+        batch.command = draw.copies == DrawnCopies::Fading ? batch.command : command;
+        batch.fadingCommand = draw.copies == DrawnCopies::Whole ? batch.fadingCommand : command;
+        const uint32_t block = draw.block;
         ++(block == kImpostorBlock ? _impostorDraws : _drawCounts[block]);
     }
 }
@@ -423,6 +439,7 @@ void PlanPlacedViews(const PlacedTables &tables, const PlacedFrame &frame, std::
         const uint32_t viewIndex = static_cast<uint32_t>(plan.views.size());
         plan.views.push_back(PackView(view, static_cast<uint32_t>(plan.commands.size())));
         plan.levelTotals.assign(tables.Levels().size(), 0u);
+        plan.fadingTotals.assign(tables.Levels().size(), 0u);
         for (const PlacedTables::Square &square : tables.Squares())
         {
             // The subtraction is done in double: far from the world's origin
@@ -446,11 +463,16 @@ void PlanPlacedViews(const PlacedTables &tables, const PlacedFrame &frame, std::
                 }
                 const ReachableRanges reachable =
                     ReachableLevels(view, kind, tables.Levels().subspan(kind.firstLevel, kind.levelCount), held, box);
+                // A copy fading is between two levels its square reaches.
+                const uint32_t levels =
+                    reachable.own.end - reachable.own.first + reachable.impostor.end - reachable.impostor.first;
+                const uint32_t fading = view.fadeStretch > 0.f && levels > 1u ? held.count : 0u;
                 for (const LevelRange &range : {reachable.own, reachable.impostor})
                 {
                     for (uint32_t level = range.first; level < range.end; ++level)
                     {
                         plan.levelTotals[kind.firstLevel + level] += held.count;
+                        plan.fadingTotals[kind.firstLevel + level] += fading;
                     }
                 }
             }
@@ -459,7 +481,8 @@ void PlanPlacedViews(const PlacedTables &tables, const PlacedFrame &frame, std::
         {
             GpuDrawArgs command = draw.args;
             command.firstInstance = plan.instances;
-            plan.instances += plan.levelTotals[draw.level];
+            const bool fadingOnly = draw.copies == PlacedTables::DrawnCopies::Fading;
+            plan.instances += (fadingOnly ? plan.fadingTotals : plan.levelTotals)[draw.level];
             plan.commands.push_back(command);
         }
     }

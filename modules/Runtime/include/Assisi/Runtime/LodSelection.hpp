@@ -44,6 +44,12 @@ struct LodSettings
     /// settles. Two percent is about a pixel of travel at the sizes that switch.
     float hysteresis = 0.02f;
 
+    /// How far above a threshold an instance starts to fade to the next level, as
+    /// a fraction of the threshold, both levels being drawn until it gets there.
+    /// Zero changes levels in one step. The shadow maps always do: their texels
+    /// are too coarse for the fade's dots.
+    float fade = 0.3f;
+
     /// The level every instance draws at, or -1 to measure for it. Clamped to
     /// each mesh's own chain, so one control serves chains of different depths
     /// and a mesh without one is unaffected.
@@ -96,6 +102,14 @@ struct LodView
 /// frame without fighting over the remembered level.
 [[nodiscard]] uint32_t SelectLodLevel(std::span<const Geometry::LodRange> lods, float screenSize,
                                       uint32_t previousLevel, const LodSettings &settings);
+
+/// @brief How much of an instance of @p screenSize still belongs to @p level of
+///        @p lods, the level it draws at: 1 unless it is fading to the next, and
+///        then never 0.
+///
+/// Mirrors mesh/culling.glsl's fadeShare.
+[[nodiscard]] float LodFadeShare(std::span<const Geometry::LodRange> lods, float screenSize, uint32_t level,
+                                 const LodSettings &settings);
 
 /// @brief @p worldSphere's diameter as a fraction of an orthographic view
 ///        @p viewExtent world units across.
@@ -212,6 +226,11 @@ public:
     /// function of the frame alone and so lands here too.
     [[nodiscard]] uint32_t Preview(ECS::Entity entity, std::span<const Geometry::LodRange> lods,
                                    const Geometry::BoundingSphere &worldSphere) const;
+
+    /// @brief LodFadeShare for @p entity, drawn at @p level. 1 where nothing is
+    ///        measured, a named level included.
+    [[nodiscard]] float FadeShare(ECS::Entity entity, std::span<const Geometry::LodRange> lods,
+                                  const Geometry::BoundingSphere &worldSphere, uint32_t level) const;
 
     /// @brief The level @p entity was last selected at, or 0 if it never was.
     ///

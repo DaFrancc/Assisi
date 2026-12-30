@@ -66,6 +66,9 @@ struct PlacedDetail
     float tanHalfFovY = 0.f;
     /// Multiplies the measured size before it meets a level's threshold.
     float lodBias = 1.f;
+    /// How far above the least size of a level a copy starts to fade to the next
+    /// on screen, as a share of that size.
+    float fadeStretch = 0.f;
     /// The level every copy draws at, or kMeasurePlacedLevel.
     uint32_t namedLevel = kMeasurePlacedLevel;
     /// Whether a copy small in a sun shadow map, or one with cutout leaves, is
@@ -134,9 +137,11 @@ static_assert(sizeof(GpuPlacedLevel) == 16, "GpuPlacedLevel must match placed_cu
 struct GpuPlacedBatch
 {
     uint32_t command = 0u; ///< From the first of its view's commands.
+    /// The same, for a copy fading between this level and another.
+    uint32_t fadingCommand = 0u;
     uint32_t material = 0u;
 };
-static_assert(sizeof(GpuPlacedBatch) == 8, "GpuPlacedBatch must match placed_cull.comp's std430 Batch.");
+static_assert(sizeof(GpuPlacedBatch) == 12, "GpuPlacedBatch must match placed_cull.comp's std430 Batch.");
 
 /// @brief One view the copies are drawn into. Must match placed_cull.comp's View.
 struct GpuPlacedView
@@ -144,7 +149,7 @@ struct GpuPlacedView
     std::array<glm::vec4, 6> planes{};
     glm::vec4 eye{0.f}; ///< xyz = what sizes are measured from, w = tan(fovY / 2).
     /// x = bias, y = the width of a sun shadow view or 0, z = PlacedView's
-    /// impostorsUnder, w unused.
+    /// impostorsUnder, w = its fadeStretch.
     glm::vec4 lod{0.f};
     uint32_t firstCommand = 0u;
     uint32_t namedLevel = kMeasurePlacedLevel;
@@ -203,6 +208,14 @@ class PlacedTables
         float largest = 0.f;
     };
 
+    /// @brief Which copies a draw command is for.
+    enum class DrawnCopies : uint32_t
+    {
+        Whole,  ///< Those at one detail level. Solid, so no pixel of it is tested.
+        Fading, ///< Those fading, whose dots are cut as a cutout's holes are.
+        Both,   ///< A cutout's or an impostor's, whose pixels are tested anyway.
+    };
+
     /// @brief A draw command before any view asks for it.
     struct Draw
     {
@@ -212,6 +225,7 @@ class PlacedTables
         uint32_t batch = 0u;
         /// The MeshPipeline it draws through, or kImpostorBlock.
         uint32_t block = 0u;
+        DrawnCopies copies = DrawnCopies::Whole;
     };
 
     /// @brief Draw::block for an impostor's card, after every MeshPipeline's.
@@ -314,6 +328,9 @@ struct PlacedView
     /// measure is the camera's in every view, so a tree and its shadow change
     /// together.
     float impostorsUnder = 0.f;
+    /// How far above the least size of a level a copy starts to fade to the next,
+    /// as a share of that size, or zero to change in one step.
+    float fadeStretch = 0.f;
     /// The level every copy draws at, or kMeasurePlacedLevel.
     uint32_t namedLevel = kMeasurePlacedLevel;
     /// Whether only kinds that cast shadows are drawn.
@@ -332,6 +349,8 @@ struct PlacedPlan
     uint32_t instances = 0u;
     /// Scratch: how many copies could land on each level in one view.
     std::vector<uint32_t> levelTotals;
+    /// Scratch: and how many of them could be fading.
+    std::vector<uint32_t> fadingTotals;
 };
 
 /// @brief Fill @p plan with the squares of @p tables each of @p views reaches.

@@ -14,7 +14,8 @@ vec3 Turned(vec3 v, vec4 turn)
 // those beside it, a leaf's normal would lose its lean (see impostor_shrink.comp).
 vec4 OneTexel(uint slot, vec2 at)
 {
-    int copy = int(textureQueryLod(sampler2D(uTextures[nonuniformEXT(slot)], uMaterialSampler), at).x + 0.5);
+    int copy =
+        int(textureQueryLod(sampler2D(uTextures[nonuniformEXT(slot)], uMaterialSampler), PhotoSlope()).x + 0.5);
     ivec2 size = textureSize(uTextures[nonuniformEXT(slot)], copy);
     return texelFetch(uTextures[nonuniformEXT(slot)], ivec2(at * vec2(size)), copy);
 }
@@ -22,8 +23,11 @@ vec4 OneTexel(uint slot, vec2 at)
 Surface SampleMaterial()
 {
     MaterialRow mat = materials[vMaterialIndex];
-    vec3 albedo = sampleMaterialTex(mat.texIndices.x, PhotoCoord()).rgb;
-    vec4 shape  = OneTexel(mat.texIndices.z, PhotoCoord());
+    vec2 at     = PhotoCoord();
+    vec2 slope  = PhotoSlope() * exp2(MATERIAL_MIP_BIAS);
+    vec3 albedo = textureGrad(sampler2D(uTextures[nonuniformEXT(mat.texIndices.x)], uMaterialSampler), at, dFdx(slope),
+                              dFdy(slope)).rgb;
+    vec4 shape  = OneTexel(mat.texIndices.z, at);
     vNormal   = Turned(UnpackNormal(shape.xy), vTurn);
     vWorldPos = vCardPos + vTowardViewer * (shape.z * 2.0 - 1.0);
 

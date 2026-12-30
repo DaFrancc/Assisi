@@ -369,7 +369,9 @@ public:
     {
         glm::mat4 model;
         uint32_t materialIndex;  // row into the material table (== Material::Id()).
-        uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
+        /// What mesh/fade.glsl reads; 0 for one drawn at a single detail level.
+        float fade = 0.f;
+        uint32_t _pad0 = 0, _pad1 = 0;
     };
     static_assert(sizeof(InstanceData) == 80, "InstanceData must match the shader's std430 array stride.");
 

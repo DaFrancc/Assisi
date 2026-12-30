@@ -277,6 +277,7 @@ void PlacedMeshRenderer::CullForCamera(nvrhi::ICommandList *commandList, const P
                           .lodBias = frame.detail.lodBias,
                           .shadowExtent = 0.f,
                           .impostorsUnder = kImpostorScreenSize,
+                          .fadeStretch = frame.detail.fadeStretch,
                           .namedLevel = frame.detail.namedLevel,
                           .castersOnly = false};
     Cull(commandList, frame, std::span<const PlacedView>(&view, 1u), _camera);

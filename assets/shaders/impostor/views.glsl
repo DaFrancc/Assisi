@@ -41,3 +41,28 @@ vec2 ViewToward(vec3 toward)
     vec2 flat_ = toward.xz / (abs(toward.x) + abs(toward.y) + abs(toward.z));
     return (vec2(flat_.x + flat_.y, flat_.x - flat_.y) * 0.5 + 0.5) * kLastView;
 }
+
+// How near to equally close two photos are before a card is drawn from both, of
+// 1 for the way from one photo to the next.
+const float kPhotoFade = 0.3;
+
+// The three photos around a direction, and how much of the card each gets.
+struct PhotoMix
+{
+    vec2 first;  // the corner on this side of the square's diagonal
+    vec2 low;    // the second is one column on from here, and the third one row
+    vec3 shares; // together 1
+};
+
+// @p among is ViewToward's. The shares change evenly as it moves, so a card
+// never changes all at once.
+PhotoMix PhotosAround(vec2 among)
+{
+    vec2 low  = min(floor(among), kLastView - 1.0);
+    vec2 past = among - low;
+    bool far_ = past.x + past.y > 1.0;
+    vec3 near = far_ ? vec3(past.x + past.y - 1.0, 1.0 - past.y, 1.0 - past.x)
+                     : vec3(1.0 - past.x - past.y, past.x, past.y);
+    vec3 shares = max(near - max(near.x, max(near.y, near.z)) + kPhotoFade, 0.0);
+    return PhotoMix(far_ ? low + 1.0 : low, low, shares / (shares.x + shares.y + shares.z));
+}

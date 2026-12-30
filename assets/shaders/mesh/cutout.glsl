@@ -20,8 +20,9 @@ const float kMinAlphaChangePerPixel = 1.0 / 4096.0;
 float CutoutCoverage(float alpha, float cutoff)
 {
     // The widened test would cut at the same alpha; this one is exact to the
-    // bit and takes no derivatives.
-    if (kSceneSamples == 1u)
+    // bit and takes no derivatives. A solid surface, whose cutoff is 0, is whole
+    // whatever its alpha.
+    if (kSceneSamples == 1u || cutoff <= 0.0)
     {
         return alpha < cutoff ? -1.0 : 1.0;
     }

@@ -69,7 +69,9 @@ be read, every copy disappears and the log names the line.
 Do this for every model you place in large numbers. A copy uses its
 [detail levels](rendering-lod.md) until it is small on screen, and after that a
 flat picture of itself, which the next section explains. A tree with 1,500
-triangles up close and then 500 works well.
+triangles up close and then 500 works well: a 20 metre tree changes to the
+simpler one about 75 metres away. A third level is worth having too, because the
+sun's shadows of trees use it.
 
 ## Far copies are flat pictures
 
@@ -85,6 +87,12 @@ model itself until the photos are ready.
 - **Light is not in the photos.** They hold only the model's own colours and
   which way its leaves face, so far trees follow the sun, the sky and shadows as
   near ones do, at any time of day.
+- **The model fades into the picture**, as one detail level fades into the next,
+  over the last quarter of the way: from about 115 to 150 metres for that tree.
+  The photos show the detail level drawn just before, so the leaves stay where
+  they are.
+- **Walking around a tree fades from photo to photo**, so it doesn't jump from
+  one side to the next.
 - **Zooming in brings the model back**, because the copy is then larger on
   screen.
 - **Changing a material** takes that model's photos again by itself.

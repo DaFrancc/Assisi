@@ -9,6 +9,8 @@
 // and compares and blends them here, where a comparison sampler would hold all
 // four to one depth.
 
+#include "mesh/noise.glsl"
+
 // Reads texels raw for textureGather. Outside the map it returns depth 1, the
 // far plane, so a texel past the edge is never a blocker.
 layout(binding = 129) uniform sampler uShadowSampler;
@@ -78,13 +80,6 @@ const float kMaxReceiverSlope = 1000.0;
 // well-conditioned tangent, and the Y axis is used instead. Must match the one
 // in ShadowView.cpp.
 const float kTangentAxisLimit = 0.9;
-
-// Per-pixel rotation for the Vogel disk: Jimenez's interleaved gradient noise,
-// whose constants are the function.
-float InterleavedGradientNoise(vec2 position)
-{
-    return fract(52.9829189 * fract(dot(position, vec2(0.06711056, 0.00583715))));
-}
 
 // Tap @p i of the Vogel disk of radius 1: at the square root of its share of the
 // disk's area out from the centre, and the golden angle round from the tap

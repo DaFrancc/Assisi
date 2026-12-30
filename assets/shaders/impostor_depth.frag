@@ -11,18 +11,24 @@
 #include "mesh/material_table.glsl"
 #include "mesh/cutout.glsl"
 #include "impostor/photo.glsl"
+#ifndef ASSISI_SHADOW
+#include "mesh/fade.glsl"
+#endif
 
 layout(location = 2) in flat uint vMaterialIndex;
 #ifdef ASSISI_SHADOW
 layout(location = 3) in flat float vDepthReach; // of a photo, in the map's depth
 #else
+layout(location = 3) in flat float vFade;
 // Nothing is written to the colour target; alpha-to-coverage reads the alpha.
 layout(location = 0) out vec4 outCoverage;
 #endif
 
 vec4 ReadPhoto(uint slot)
 {
-    return texture(sampler2D(uTextures[nonuniformEXT(slot)], uMaterialSampler), PhotoCoord());
+    vec2 slope = PhotoSlope();
+    return textureGrad(sampler2D(uTextures[nonuniformEXT(slot)], uMaterialSampler), PhotoCoord(), dFdx(slope),
+                       dFdy(slope));
 }
 
 void main()
@@ -41,7 +47,7 @@ void main()
     gl_FragDepth = gl_FragCoord.z - raised * vDepthReach;
 #else
     float coverage = CutoutCoverage(alpha, mat.openPbrParams.w);
-    if (coverage < 0.0)
+    if (coverage < 0.0 || FadedOut(vFade))
     {
         discard;
     }

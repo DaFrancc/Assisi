@@ -34,7 +34,7 @@ struct CullViewConstants
 {
     glm::vec4 planes[6];
     glm::vec4 eye; // xyz = camera position, w = tan(fovY / 2)
-    glm::vec4 lod; // x = bias, yzw unused
+    glm::vec4 lod; // x = bias, y = fade stretch, zw unused
 };
 static_assert(sizeof(CullViewConstants) == 128, "CullViewConstants must match mesh_cull.comp's uniform block.");
 
@@ -102,9 +102,10 @@ void CullTables::Clear()
     pipelineMask = 0;
 }
 
-void CullTableBuilder::Reset()
+void CullTableBuilder::Reset(float fadeStretch)
 {
     _tables.Clear();
+    _tables.fadeStretch = fadeStretch;
     _meshIndex.clear();
     _batchReserve.clear();
 }
@@ -181,7 +182,12 @@ void CullTableBuilder::AddInstanceRaw(const void *meshKey, const MeshGeometry &g
         // nothing.
         if (packed != kNoMaterial)
         {
-            _tables.pipelineMask |= 1u << static_cast<uint32_t>(CullMaterialPipeline(packed));
+            const MeshPipeline pipeline = CullMaterialPipeline(packed);
+            _tables.pipelineMask |= 1u << static_cast<uint32_t>(pipeline);
+            if (CanFade(obj))
+            {
+                _tables.pipelineMask |= 1u << static_cast<uint32_t>(MaskedPipeline(pipeline));
+            }
         }
     }
 
@@ -189,7 +195,7 @@ void CullTableBuilder::AddInstanceRaw(const void *meshKey, const MeshGeometry &g
     const auto [firstLod, lodCount] = ReachableLods(obj);
     for (uint32_t lod = firstLod; lod < firstLod + lodCount; ++lod)
     {
-        _tables.drawCapacity += _tables.lods[lod].submeshCount;
+        _tables.drawCapacity += _tables.lods[lod].submeshCount * (CanFade(obj) ? 2u : 1u);
     }
 }
 
@@ -198,6 +204,11 @@ std::pair<uint32_t, uint32_t> CullTableBuilder::ReachableLods(const GpuObject &o
     const GpuMeshDesc &desc = _tables.meshDescs[obj.meshDescIndex];
     return obj.lodLevel == kMeasureLod ? std::pair{desc.firstLod, desc.lodCount}
                                        : std::pair{desc.firstLod + obj.lodLevel, 1u};
+}
+
+bool CullTableBuilder::CanFade(const GpuObject &obj) const
+{
+    return obj.lodLevel == kMeasureLod && _tables.fadeStretch > 0.f;
 }
 
 void CullTableBuilder::Finalize()
@@ -234,7 +245,12 @@ void CullTableBuilder::Finalize()
                 {
                     continue; // unresolved — drawn by no pipeline
                 }
-                ++_batchReserve[_tables.CommandBase(CullMaterialPipeline(packed)) + g];
+                const MeshPipeline pipeline = CullMaterialPipeline(packed);
+                ++_batchReserve[_tables.CommandBase(pipeline) + g];
+                if (CanFade(obj) && !MeshPipelineIsMasked(pipeline))
+                {
+                    ++_batchReserve[_tables.CommandBase(MaskedPipeline(pipeline)) + g];
+                }
             }
         }
     }
@@ -534,7 +550,7 @@ void MeshCuller::Cull(nvrhi::ICommandList *commandList, const CullView &view, co
     CullViewConstants viewConstants;
     std::copy(view.frustumPlanes.begin(), view.frustumPlanes.end(), viewConstants.planes);
     viewConstants.eye = glm::vec4(view.cameraPosition, view.tanHalfFovY);
-    viewConstants.lod = glm::vec4(view.lodBias, 0.f, 0.f, 0.f);
+    viewConstants.lod = glm::vec4(view.lodBias, tables.fadeStretch, 0.f, 0.f);
     commandList->writeBuffer(_viewConstants, &viewConstants, sizeof(viewConstants));
 
     // Reset the stats counters before the pass grows them.

@@ -1220,6 +1220,10 @@ bool EditorOptionsPanel::Draw(const Frame &frame)
         }
         lodChanged |= ImGui::SliderFloat("LOD Bias", &lod.bias, 0.25f, 4.f, "%.2fx");
 
+        lodChanged |= ImGui::SliderFloat("LOD Fade", &lod.fade, 0.f, 1.f, "%.2f");
+        ImGui::SetItemTooltip("How early a mesh starts to fade to its next level, as a share of the size it changes "
+                              "at. 0 swaps levels in one step.");
+
         // Every instance on one level, for looking at a level in place instead
         // of walking backwards until it appears. The range is the deepest chain
         // the tally reports; each mesh clamps it to its own, so a level past the

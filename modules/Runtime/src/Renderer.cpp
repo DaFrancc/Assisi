@@ -75,6 +75,67 @@ float CentreDistance(const glm::mat4 &view, const Assisi::Geometry::BoundingSphe
     return glm::length(glm::vec3(view * glm::vec4(worldSphere.center, 1.f)));
 }
 
+/// One mesh of the scene that is in view.
+struct DrawnInstance
+{
+    const Assisi::Render::MeshBuffer *mesh = nullptr;
+    const MeshRenderer *renderer = nullptr;
+    glm::mat4 model{1.f};
+    uint16_t depth = 0; ///< Its centre's, quantized for the sort key.
+};
+
+/// The material of @p instance's @p subMesh, or null where none is resolved,
+/// which is skipped rather than guessed at.
+const Assisi::Render::Material *MaterialOf(const DrawnInstance &instance, const Assisi::Geometry::SubMesh &subMesh)
+{
+    const uint32_t slot = subMesh.MaterialSlot;
+    return slot < instance.renderer->materials.size() ? instance.renderer->materials[slot] : nullptr;
+}
+
+/// Appends what of @p instance's @p level is not see-through. @p fade is
+/// DrawItem::fade's.
+void AppendSolidItems(const DrawnInstance &instance, uint32_t level, float fade,
+                      std::vector<Assisi::Render::DrawItem> &items)
+{
+    const Assisi::Geometry::LodRange lod = LodRangeFor(*instance.mesh, level);
+    for (uint32_t i = 0; i < lod.SubMeshCount; ++i)
+    {
+        const uint32_t submeshIndex = lod.FirstSubMesh + i;
+        const Assisi::Render::Material *material = MaterialOf(instance, instance.mesh->SubMeshes()[submeshIndex]);
+        if (material == nullptr || material->IsBlended())
+        {
+            continue;
+        }
+        const Assisi::Render::MeshPipeline pipeline =
+            fade != 0.f ? Assisi::Render::MaskedPipeline(material->Pipeline()) : material->Pipeline();
+        items.push_back(Assisi::Render::DrawItem{
+            .sortKey = Assisi::Render::MakeOpaqueSortKey(pipeline, material->Id(), instance.mesh->Id(), instance.depth),
+            .mesh = instance.mesh,
+            .submeshIndex = submeshIndex,
+            .castsShadows = instance.renderer->castsShadows,
+            .material = material,
+            .model = instance.model,
+            .fade = fade});
+    }
+}
+
+/// Appends what of @p instance's @p level is see-through, which changes level in
+/// one step: it is drawn over what is behind it, and has no pixels to share.
+void AppendBlendedLevel(const DrawnInstance &instance, uint32_t level, float centreDistance,
+                        std::vector<Assisi::Render::DrawItem> &items)
+{
+    const Assisi::Geometry::LodRange lod = LodRangeFor(*instance.mesh, level);
+    for (uint32_t i = 0; i < lod.SubMeshCount; ++i)
+    {
+        const uint32_t submeshIndex = lod.FirstSubMesh + i;
+        const Assisi::Render::Material *material = MaterialOf(instance, instance.mesh->SubMeshes()[submeshIndex]);
+        if (material != nullptr && material->IsBlended())
+        {
+            items.push_back(BlendedItem(instance.mesh, submeshIndex, material, instance.model, centreDistance));
+        }
+    }
+}
+
 /// What the GPU path leaves to the CPU: the see-through submeshes of one
 /// entity, which the cull pass skips because they must be sorted. Culled and
 /// given a level here, as the CPU path does.
@@ -92,19 +153,8 @@ void AppendBlendedItems(const DrawSceneParams &params, const Assisi::Render::Fru
     }
     const uint32_t level =
         params.lodSelector != nullptr ? params.lodSelector->Select(entity, mesh->Lods(), worldSphere) : 0u;
-    const float distance = CentreDistance(params.view, worldSphere);
-    const Assisi::Geometry::LodRange lod = LodRangeFor(*mesh, level);
-    for (uint32_t i = 0; i < lod.SubMeshCount; ++i)
-    {
-        const uint32_t submeshIndex = lod.FirstSubMesh + i;
-        const uint32_t slot = mesh->SubMeshes()[submeshIndex].MaterialSlot;
-        const Assisi::Render::Material *material =
-            slot < meshRenderer.materials.size() ? meshRenderer.materials[slot] : nullptr;
-        if (material != nullptr && material->IsBlended())
-        {
-            params.blendedItems->push_back(BlendedItem(mesh, submeshIndex, material, world, distance));
-        }
-    }
+    AppendBlendedLevel(DrawnInstance{.mesh = mesh, .renderer = &meshRenderer, .model = world}, level,
+                       CentreDistance(params.view, worldSphere), *params.blendedItems);
 }
 
 // GPU-driven cull path. Instead of culling + emitting + sorting draws on the CPU,
@@ -134,7 +184,7 @@ DrawStats DrawSceneGpu(const DrawSceneParams &params, const Assisi::Render::Frus
     const Assisi::Render::MeshBuffer *anyMesh = nullptr;
     {
         ASSISI_PROFILE_SCOPE("cull-gather");
-        builder.Reset();
+        builder.Reset(canMeasure ? lodSelector->Settings().fade : 0.f);
         for (auto [entity, worldMatrix, meshRenderer] : scene.Query<Assisi::ECS::WorldMatrix, MeshRenderer>())
         {
             const glm::mat4 world = Assisi::ECS::MatrixFrom(worldMatrix, params.origin);
@@ -289,43 +339,25 @@ DrawStats DrawAndGather(const DrawSceneParams &params)
                     ? params.lodSelector->Select(entity, mesh->Lods(), worldSphere)
                     : 0u;
 
-            const std::vector<Assisi::Geometry::SubMesh> &subMeshes = mesh->SubMeshes();
-            const Assisi::Geometry::LodRange lod = LodRangeFor(*mesh, level);
+            const float share = params.lodSelector != nullptr
+                                    ? params.lodSelector->FadeShare(entity, mesh->Lods(), worldSphere, level)
+                                    : 1.f;
+            const bool fading = share < 1.f;
             const std::size_t itemsBefore = items.size();
             const std::size_t blendedBefore = params.blendedItems != nullptr ? params.blendedItems->size() : 0u;
 
-            for (uint32_t i = 0; i < lod.SubMeshCount; ++i)
+            const DrawnInstance instance{.mesh = mesh, .renderer = &meshRenderer, .model = world, .depth = depth};
+            AppendSolidItems(instance, level, fading ? share : 0.f, items);
+            if (fading)
             {
-                const uint32_t submeshIndex = lod.FirstSubMesh + i;
-                const Assisi::Geometry::SubMesh &subMesh = subMeshes[submeshIndex];
-                const Assisi::Render::Material *material = subMesh.MaterialSlot < meshRenderer.materials.size()
-                                                               ? meshRenderer.materials[subMesh.MaterialSlot]
-                                                               : nullptr;
-                if (material == nullptr)
-                {
-                    continue; // no material resolved for this slot — skip rather than guess
-                }
-                if (material->IsBlended())
-                {
-                    if (params.blendedItems != nullptr)
-                    {
-                        params.blendedItems->push_back(BlendedItem(mesh, submeshIndex, material, world, centreDistance));
-                    }
-                    continue;
-                }
-
-                const uint64_t sortKey =
-                    Assisi::Render::MakeOpaqueSortKey(material->Pipeline(), material->Id(), mesh->Id(), depth);
-                items.push_back(Assisi::Render::DrawItem{.sortKey = sortKey,
-                                                         .mesh = mesh,
-                                                         .submeshIndex = submeshIndex,
-                                                         .castsShadows = meshRenderer.castsShadows,
-                                                         .material = material,
-                                                         .model = world});
+                AppendSolidItems(instance, level + 1u, -share, items);
+            }
+            if (params.blendedItems != nullptr)
+            {
+                AppendBlendedLevel(instance, level, centreDistance, *params.blendedItems);
             }
 
-            // After the loop: an instance whose every slot went unresolved drew
-            // nothing, at no level.
+            // An instance whose every slot went unresolved drew nothing, at no level.
             const std::size_t blendedAfter = params.blendedItems != nullptr ? params.blendedItems->size() : 0u;
             if (items.size() > itemsBefore || blendedAfter > blendedBefore)
             {

@@ -19,12 +19,21 @@ layout(location = 1) in vec3 inCentre;  // the model's middle
 layout(location = 2) in vec2 inAround;  // x = how far the model reaches from the upright line through it
 layout(location = 3) in vec4 inExtent;  // xyz = half its box
 
+#ifdef ASSISI_SHADOW
 layout(location = 0) out vec2 vPhoto;
 layout(location = 1) out flat vec2 vPhotoCell;
+#else
+layout(location = 0) out vec4 vPhotoAB;
+layout(location = 1) out vec2 vPhotoC;
+layout(location = 7) out flat vec4 vPhotoCells;
+layout(location = 8) out flat vec2 vPhotoShares;
+#endif
 layout(location = 2) out flat uint vMaterialIndex;
 #ifdef ASSISI_SHADOW
 layout(location = 3) out flat float vDepthReach;
-#elif !defined(ASSISI_DEPTH_ONLY)
+#elif defined(ASSISI_DEPTH_ONLY)
+layout(location = 3) out flat float vFade;
+#else
 layout(location = 3) out vec3 vCardPos;
 layout(location = 4) out flat vec3 vTowardViewer;
 layout(location = 5) out flat vec4 vTurn;
@@ -36,6 +45,7 @@ struct InstanceData
 {
     mat4 model;
     uint materialIndex;
+    float fade;
 };
 
 #ifdef ASSISI_SHADOW
@@ -90,6 +100,13 @@ vec4 QuaternionOf(mat3 m)
     return normalize(q);
 }
 
+// Where point @p on of the model is in the photo at @p cell, 0 to 1 across it.
+vec2 InPhoto(vec3 on, vec2 cell)
+{
+    ViewFrame taken = FrameToward(ViewDirection(cell));
+    return vec2(dot(on, taken.right), -dot(on, taken.up)) / inCorner.z * 0.5 + 0.5;
+}
+
 void main()
 {
     InstanceData copy = instances[gl_InstanceIndex];
@@ -118,17 +135,23 @@ void main()
     vec2  reach  = min(vec2(across, lying + abs(card.up.y) * extent.y), vec2(inCorner.z));
     vec3  point  = card.right * (inCorner.x * reach.x) + card.up * (inCorner.y * reach.y);
 
-    // The nearest alone. Several blended lose thin trunks, which are in another
-    // place in each, and cost as many times the reading.
-    vPhotoCell = floor(clamp(ViewToward(seen), 0.0, kLastView) + 0.5);
-    // It was taken from a little to the side, so the card's point is carried along
+    // A photo was taken from a little to the side, so the card's point is carried along
     // the line of sight onto the upright plane through the model's middle, and
     // found in the photo from there. A trunk is in that plane, and its foot stays
     // on the ground whichever photo shows it.
     vec3 facing = normalize(vec3(seen.x, max(seen.y - kSteep, 0.0) / (1.0 - kSteep), seen.z));
     vec3 on = point - seen * (dot(point, facing) / dot(seen, facing));
-    ViewFrame taken = FrameToward(ViewDirection(vPhotoCell));
-    vPhoto = vec2(dot(on, taken.right), -dot(on, taken.up)) / inCorner.z * 0.5 + 0.5;
+    vec2 among = clamp(ViewToward(seen), 0.0, kLastView);
+#ifdef ASSISI_SHADOW
+    vPhotoCell = floor(among + 0.5);
+    vPhoto     = InPhoto(on, vPhotoCell);
+#else
+    PhotoMix photos = PhotosAround(among);
+    vPhotoAB     = vec4(InPhoto(on, photos.first), InPhoto(on, photos.low + vec2(1.0, 0.0)));
+    vPhotoC      = InPhoto(on, photos.low + vec2(0.0, 1.0));
+    vPhotoCells  = vec4(photos.first, photos.low);
+    vPhotoShares = photos.shares.xy;
+#endif
 
     vMaterialIndex = copy.materialIndex;
     vec4 world = copy.model * vec4(inCentre + point, 1.0);
@@ -136,7 +159,9 @@ void main()
     vDepthReach = length(deeper) * inCorner.z * size;
     gl_Position = pc.lightViewProjection * world;
 #else
-#ifndef ASSISI_DEPTH_ONLY
+#ifdef ASSISI_DEPTH_ONLY
+    vFade         = copy.fade;
+#else
     vCardPos      = world.xyz;
     vTowardViewer = toward * (inCorner.z * size);
     vTurn         = QuaternionOf(turn);

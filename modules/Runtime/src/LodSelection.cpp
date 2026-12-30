@@ -65,6 +65,20 @@ uint32_t SelectLodLevel(std::span<const Geometry::LodRange> lods, float screenSi
     return coarsest;
 }
 
+float LodFadeShare(std::span<const Geometry::LodRange> lods, float screenSize, uint32_t level,
+                   const LodSettings &settings)
+{
+    // Zero would mean the instance is not fading.
+    constexpr float kLeastShare = 0.001f;
+    if (!settings.enabled || settings.forcedLevel >= 0 || !(settings.fade > 0.f) || level + 1u >= lods.size())
+    {
+        return 1.f;
+    }
+    const float least = Geometry::LodScreenSizeThreshold(lods[level], level);
+    const float share = (screenSize * settings.bias - least) / (least * settings.fade);
+    return std::clamp(share, kLeastShare, 1.f);
+}
+
 float LodOrthographicSize(const Geometry::BoundingSphere &worldSphere, float viewExtent)
 {
     if (!(viewExtent > 0.f) || !(worldSphere.radius > 0.f))
@@ -194,6 +208,16 @@ uint32_t LodSelector::Select(ECS::Entity entity, std::span<const Geometry::LodRa
     }
     _levels[entity.index] = Slot{.generation = entity.generation, .level = level, .occupied = true};
     return level;
+}
+
+float LodSelector::FadeShare(ECS::Entity entity, std::span<const Geometry::LodRange> lods,
+                             const Geometry::BoundingSphere &worldSphere, uint32_t level) const
+{
+    if (NamedLevelFor(entity) >= 0 || !(_view.tanHalfFovY > 0.f))
+    {
+        return 1.f;
+    }
+    return LodFadeShare(lods, LodScreenSize(worldSphere, _view), level, _settings);
 }
 
 uint32_t LodSelector::Remembered(ECS::Entity entity) const

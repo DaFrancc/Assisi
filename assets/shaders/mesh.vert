@@ -43,17 +43,19 @@ layout(location = 7) out float vPlaneDistance;
 // where mesh.frag does.
 layout(location = 2) out vec2  vTexCoord;
 layout(location = 6) out flat uint vMaterialIndex;
+layout(location = 7) out flat float vFade; // see mesh/fade.glsl
 #endif
 
 // Per-instance data (stage D): the world matrix and material id that used to be
 // pushed as per-draw constants now live in a structured buffer, one record per
 // drawn submesh. gl_InstanceIndex selects this draw's record (each draw sets
 // startInstanceLocation); the model matrix never leaves the GPU. Must match
-// Render::InstanceData (std430: mat4 then uint, 80-byte array stride).
+// Render::InstanceData (std430, 80-byte array stride).
 struct InstanceData
 {
     mat4 model;
     uint materialIndex;
+    float fade;
 };
 
 // StructuredBuffer_SRV shares the shaderResource (+0) register space with
@@ -126,6 +128,7 @@ void main()
 #elif defined(ASSISI_ALPHA_MASK)
     vMaterialIndex = inst.materialIndex;
     vTexCoord = inTexCoord;
+    vFade     = inst.fade;
 #endif
 
     gl_Position = uFrame.viewProjection * worldPos;

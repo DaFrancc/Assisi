@@ -68,6 +68,12 @@ inline constexpr uint32_t kMeshPipelineCount = 4;
     return (static_cast<uint32_t>(pipeline) & kMeshPipelineMaskedBit) != 0u;
 }
 
+/// @brief @p pipeline for a draw that has to leave pixels out.
+[[nodiscard]] inline constexpr MeshPipeline MaskedPipeline(MeshPipeline pipeline)
+{
+    return static_cast<MeshPipeline>(static_cast<uint32_t>(pipeline) | kMeshPipelineMaskedBit);
+}
+
 /// @brief Whether @p pipeline rasterizes back faces.
 [[nodiscard]] inline constexpr bool MeshPipelineIsDoubleSided(MeshPipeline pipeline)
 {
@@ -89,6 +95,10 @@ struct DrawItem
     bool castsShadows = true;
     const Material *material     = nullptr;
     glm::mat4 model{1.f};
+    /// The share of the pixels it keeps while it fades to another detail level,
+    /// as mesh/fade.glsl reads it, or 0 to keep them all. Only a masked pipeline
+    /// can leave pixels out.
+    float fade = 0.f;
 };
 
 // --- Opaque sort key: [pipeline:8 | materialId:20 | meshId:20 | depth:16] ----

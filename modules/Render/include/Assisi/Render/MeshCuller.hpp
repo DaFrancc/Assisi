@@ -181,14 +181,17 @@ struct CullTables
     /// Instance slots reserved across every object — the pre-cull upper bound on
     /// instance records, so it sizes the instance buffer. An object reserves a slot
     /// for each submesh of every level it could land on: its named level, or the
-    /// whole chain when the shader measures it. Each such (object, submesh) pair
-    /// reserves in exactly one pipeline block, so the blocks' reserved regions
-    /// together never exceed this.
+    /// whole chain when the shader measures it, and there a second slot in the
+    /// masked block if it could be drawn fading.
     uint32_t drawCapacity = 0;
     /// Bit p set when some gathered material draws through MeshPipeline p. A scene
     /// that places only ordinary opaque materials lights one bit and pays for one
     /// block, exactly as it did before any of the others existed.
     uint32_t pipelineMask = 0;
+    /// How far above the least size of a level a measured object starts to fade
+    /// to the next, as a share of that size, or zero to change in one step. Kept
+    /// with the tables because they hold the room for the objects that do.
+    float fadeStretch = 0.f;
 
     /// @brief Number of batches == distinct (mesh, submesh) pairs. Each becomes one
     /// draw command per live pipeline.
@@ -259,8 +262,9 @@ struct MeshGeometry
 class CullTableBuilder
 {
 public:
-    /// @brief Drops all accumulated tables and the mesh dedup map for a new frame.
-    void Reset();
+    /// @brief Drops all accumulated tables and the mesh dedup map for a new frame,
+    /// whose measured objects fade over @p fadeStretch.
+    void Reset(float fadeStretch = 0.f);
 
     /// @brief Packing core (no device types). Interns @p meshKey's @p geometry —
     /// its whole chain — into the descriptor table on first sight, reusing it for
@@ -306,6 +310,9 @@ private:
     ///        when the shader measures it. As [first, first + count) into
     ///        _tables.lods.
     [[nodiscard]] std::pair<uint32_t, uint32_t> ReachableLods(const GpuObject &obj) const;
+
+    /// @brief Whether @p obj may be drawn as two levels at once.
+    [[nodiscard]] bool CanFade(const GpuObject &obj) const;
 
     CullTables _tables;
     std::unordered_map<const void *, uint32_t> _meshIndex;

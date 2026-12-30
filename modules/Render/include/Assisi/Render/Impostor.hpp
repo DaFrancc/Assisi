@@ -33,6 +33,20 @@ inline constexpr uint32_t kImpostorViewsAcross = 8u;
 /// impostor.
 inline constexpr float kImpostorScreenSize = 1.f / 8.f;
 
+/// @brief How many times larger a copy that will become an impostor is when
+/// each of its detail levels hands over. At the sizes a model without one uses,
+/// the impostor would take over from the finest level and the rest never draw.
+inline constexpr float kImpostorLevelsSooner = 2.f;
+
+/// @brief The share of the screen's height placed copies are drawn at @p level
+/// down to.
+[[nodiscard]] float PlacedLevelSize(const Geometry::LodRange &lod, uint32_t level, bool impostor);
+
+/// @brief The level of @p lods a copy is drawn at when its impostor takes over,
+/// which is the one to photograph: another level's leaves are in other places,
+/// and the change would show.
+[[nodiscard]] uint32_t LevelBeforeImpostor(std::span<const Geometry::LodRange> lods);
+
 /// @brief How much of a texel the model must cover for the card to be there.
 /// A little under half, or twigs one texel wide would be lost.
 inline constexpr float kImpostorCutoff = 0.45f;

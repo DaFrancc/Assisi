@@ -43,8 +43,14 @@ everything bigger on screen, so finer levels are used further out.
 
 Things to know:
 
-- **A mesh near a switch point doesn't flicker between levels.** Going back to
-  a finer level needs the mesh to be 2% bigger on screen than where it left it.
+- **Levels fade into each other.** As a mesh gets close to a switch point, both
+  levels are drawn, and a fine pattern of dots gives each pixel to one or the
+  other. The simpler level gets more of the dots the closer the switch is. The
+  fade starts when the mesh is 30% bigger on screen than at the switch: a mesh
+  that switches at 28 m starts to fade at about 22 m. While it fades it costs as
+  much as both levels together.
+- **Shadows and see-through materials don't fade.** They change level in one
+  step.
 - **The switch points are the same for every model.** There is no setting per
   model or per level yet, and none in `options.json`.
 - **Shadows use the same levels.** Spot and point light shadows draw each mesh
@@ -54,7 +60,9 @@ Things to know:
   do.
 - **A model with one level** is always drawn in full.
 - **[Placed models](rendering-placed-meshes.md#far-copies-are-flat-pictures) have
-  one more step.** Small enough on screen, they become a flat picture.
+  one more step.** Small enough on screen, they become a flat picture. Their
+  levels switch at twice the sizes in the table, so at half the distances, to
+  leave room for the picture after them.
 
 ## Making a model with detail levels
 
@@ -87,6 +95,10 @@ The rules:
   one before, so half the triangles is about right.
 - **Use the same materials on every level**, so the model doesn't change colour
   when it switches.
+- **Make every level fill the same shape.** The fade hides small differences, not
+  big ones: a tree that is shorter or thinner in its next level is seen to
+  shrink. Keep the height, the width of the branches and the overall colour the
+  same. When you remove leaves, make the ones that stay larger.
 
 The engine reads either the object's name or its mesh's name, whichever has the
 suffix, because modelling tools export one or the other.
@@ -116,6 +128,7 @@ The **F11** window's **Rendering** section has controls for the whole view:
 |---|---|
 | **Mesh LOD** | Untick to draw every mesh at LOD0. |
 | **LOD Bias** | Multiplies every mesh's measured size. Above 1 keeps finer levels further away; below 1 switches sooner. |
+| **LOD Fade** | How early a mesh starts to fade to its next level: 0.30 is when it is 30% bigger than at the switch. 0 swaps levels in one step. |
 | **Force LOD** | Draws every mesh at one level. `Auto` is normal selection. |
 | **Shadow LOD** | Untick to draw the sun's shadows at the same level as on screen. |
 

@@ -46,6 +46,7 @@ struct Level
 struct Batch
 {
     uint command; // from its view's first
+    uint fadingCommand; // the same, for a copy drawn at two levels
     uint material;
 };
 
@@ -53,7 +54,8 @@ struct View
 {
     vec4 planes[6];
     vec4 eye; // xyz = the camera, w = tan(fovY / 2)
-    vec4 lod; // x = bias, y = metres across a sun shadow view, or 0, z = the size impostors start under
+    vec4 lod; // x = bias, y = metres across a sun shadow view, or 0, z = the size impostors start under,
+              // w = how much larger than a level's least size a copy starts to fade
     uint firstCommand;
     uint namedLevel;
     uint castersOnly;
@@ -73,7 +75,8 @@ struct InstanceData
 {
     mat4 model;
     uint materialIndex;
-    uint _pad0, _pad1, _pad2;
+    float fade; // see mesh/fade.glsl
+    uint _pad0, _pad1;
 };
 
 struct DrawArgs
@@ -92,6 +95,9 @@ struct DrawArgs
 #define KIND_CASTS_SHADOWS 1u
 #define KIND_CUTOUT        2u
 #define KIND_IMPOSTOR      4u
+
+// For a copy that is drawn at one level alone.
+#define NO_LEVEL 0xFFFFFFFFu
 
 // ---- Bindings ---- (SRV +0, UAV +384; Render::PlacedMeshRenderer's slots)
 
@@ -151,7 +157,7 @@ uint levelFor(Kind kind, float biasedSize)
 // A copy small enough on screen is drawn as its impostor, the level after the
 // mesh's last, there and in every shadow map that takes them. One that is drawn
 // as a mesh is never an impostor in the shadow map, whose shape it would not fit.
-uint selectLevel(Kind kind, vec3 center, float radius)
+uint selectLevel(Kind kind, float radius, float size)
 {
     uint last = kind.levelCount - 1u;
     uint named = views[viewIndex].namedLevel;
@@ -161,7 +167,6 @@ uint selectLevel(Kind kind, vec3 center, float radius)
     vec4  eye = views[viewIndex].eye;
     float bias = views[viewIndex].lod.x;
     float extent = views[viewIndex].lod.y;
-    float size = eye.w > 0.0 ? bias * lodScreenSize(center, radius, eye.xyz, eye.w) : 1.0;
     if ((kind.traits & KIND_IMPOSTOR) != 0u && size < views[viewIndex].lod.z)
         return kind.levelCount;
     uint  drawn = eye.w > 0.0 ? levelFor(kind, size) : 0u;
@@ -171,6 +176,43 @@ uint selectLevel(Kind kind, vec3 center, float radius)
         return min(drawn + 1u, last);
     uint measured = levelFor(kind, bias * min(2.0 * radius / extent, 1.0));
     return clamp(measured, drawn, min(drawn + 1u, last));
+}
+
+// The level a copy of @p size, drawn at @p level, is on its way to, and in
+// @p share how much of it still belongs to its own. NO_LEVEL when it is not
+// close enough to the change.
+uint fadingTo(Kind kind, uint level, float size, out float share)
+{
+    share = 1.0;
+    float stretch = views[viewIndex].lod.w;
+    if (!(stretch > 0.0) || level >= kind.levelCount || views[viewIndex].namedLevel != MEASURE_LEVEL)
+        return NO_LEVEL;
+
+    // The least size this level is drawn at, and what takes over below it.
+    uint  next = level + 1u;
+    float least = next < kind.levelCount ? levels[kind.firstLevel + level].screenSizeThreshold : 0.0;
+    if ((kind.traits & KIND_IMPOSTOR) != 0u && views[viewIndex].lod.z >= least)
+    {
+        next = kind.levelCount;
+        least = views[viewIndex].lod.z;
+    }
+    share = fadeShare(size, least, stretch);
+    return share < 1.0 ? next : NO_LEVEL;
+}
+
+// One more instance of each of @p level's draws. @p fade is mesh/fade.glsl's.
+void draw(Kind kind, uint levelIndex, mat4 model, float fade)
+{
+    Level level = levels[kind.firstLevel + levelIndex];
+    for (uint i = 0u; i < level.batchCount; ++i)
+    {
+        Batch batch = batches[level.firstBatch + i];
+        uint  command = views[viewIndex].firstCommand + (fade == 0.0 ? batch.command : batch.fadingCommand);
+        uint  slot = outDraws[command].firstInstance + atomicAdd(outDraws[command].instanceCount, 1u);
+        outInstances[slot].model = model;
+        outInstances[slot].materialIndex = batch.material;
+        outInstances[slot].fade = fade;
+    }
 }
 
 void main()
@@ -192,13 +234,12 @@ void main()
     if (meshCulled(model, center, radius, kind.aabbMin.xyz, kind.aabbMax.xyz))
         return;
 
-    Level level = levels[kind.firstLevel + selectLevel(kind, center, radius)];
-    for (uint i = 0u; i < level.batchCount; ++i)
-    {
-        Batch batch = batches[level.firstBatch + i];
-        uint  command = views[viewIndex].firstCommand + batch.command;
-        uint  slot = outDraws[command].firstInstance + atomicAdd(outDraws[command].instanceCount, 1u);
-        outInstances[slot].model = model;
-        outInstances[slot].materialIndex = batch.material;
-    }
+    vec4  eye = views[viewIndex].eye;
+    float size = eye.w > 0.0 ? views[viewIndex].lod.x * lodScreenSize(center, radius, eye.xyz, eye.w) : 1.0;
+    uint  level = selectLevel(kind, radius, size);
+    float share;
+    uint  next = fadingTo(kind, level, size, share);
+    draw(kind, level, model, next == NO_LEVEL ? 0.0 : share);
+    if (next != NO_LEVEL)
+        draw(kind, next, model, -share);
 }

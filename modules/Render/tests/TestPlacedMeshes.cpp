@@ -103,18 +103,40 @@ TEST_CASE("Each submesh of each level is one command, in pipeline order")
     Render::PlacedTables tables;
     tables.Build(frame);
 
-    REQUIRE(tables.Draws().size() == 3u);
-    CHECK(tables.DrawCounts() == std::array<uint32_t, Render::kMeshPipelineCount>{2u, 0u, 0u, 1u});
+    REQUIRE(tables.Draws().size() == 5u);
+    CHECK(tables.DrawCounts() == std::array<uint32_t, Render::kMeshPipelineCount>{2u, 0u, 2u, 1u});
     CHECK(tables.Draws()[0].args.indexCount == 30u);
     CHECK(tables.Draws()[1].args.indexCount == 6u);
-    CHECK(tables.Draws()[2].args.indexCount == 60u);
+    CHECK(tables.Draws()[4].args.indexCount == 60u);
 
     REQUIRE(tables.Levels().size() == 2u);
     CHECK(tables.Levels()[0].batchCount == 2u);
     CHECK(tables.Levels()[1].batchCount == 1u);
     const Render::GpuPlacedBatch &leaves = tables.Batches()[tables.Levels()[0].firstBatch + 1u];
     CHECK(leaves.material == kLeaves);
-    CHECK(leaves.command == 2u);
+    CHECK(leaves.command == 4u);
+}
+
+TEST_CASE("A solid submesh has a second command for copies that are fading, and a cutout needs none")
+{
+    const Render::MeshBuffer mesh = TreeMesh(1u);
+    const std::array<glm::vec3, 1> positions{glm::vec3(0.f)};
+    Render::PlacedFrame frame;
+    frame.bodies.push_back(Render::PlacedBody{.list = ListOf({"pine"}, positions), .models = {ModelOf(mesh)}});
+    Render::PlacedTables tables;
+    tables.Build(frame);
+
+    const Render::GpuPlacedBatch &trunk = tables.Batches()[tables.Levels()[0].firstBatch];
+    const Render::GpuPlacedBatch &leaves = tables.Batches()[tables.Levels()[0].firstBatch + 1u];
+    CHECK(trunk.command != trunk.fadingCommand);
+    const Render::PlacedTables::Draw &whole = tables.Draws()[trunk.command];
+    const Render::PlacedTables::Draw &fading = tables.Draws()[trunk.fadingCommand];
+    CHECK(whole.block == static_cast<uint32_t>(Render::MeshPipeline::Opaque));
+    // Where its dots are cut as a cutout's holes are.
+    CHECK(fading.block == static_cast<uint32_t>(Render::MeshPipeline::Mask));
+    CHECK(whole.args.firstIndex == fading.args.firstIndex);
+    CHECK(whole.args.indexCount == fading.args.indexCount);
+    CHECK(leaves.command == leaves.fadingCommand);
 }
 
 TEST_CASE("A slot with no material, and a kind with no model, draw nothing")
@@ -129,7 +151,8 @@ TEST_CASE("A slot with no material, and a kind with no model, draw nothing")
     Render::PlacedTables tables;
     tables.Build(frame);
 
-    CHECK(tables.Draws().size() == 2u);
+    // The trunk at each level, whole and fading.
+    CHECK(tables.Draws().size() == 4u);
     REQUIRE(tables.Kinds().size() == 2u);
     CHECK(tables.Kinds()[1].levelCount == 0u);
     REQUIRE(tables.KindCounts().size() == 1u);
@@ -252,7 +275,7 @@ TEST_CASE("A view gets the squares it reaches, with room for every copy at the l
     CHECK(plan.runs[0].placementCount == Render::kPlacedRunLength);
     CHECK(plan.runs[1].placementCount == 70u - Render::kPlacedRunLength);
     CHECK(plan.runs[1].firstPlacement == plan.runs[0].firstPlacement + Render::kPlacedRunLength);
-    REQUIRE(plan.commands.size() == 3u);
+    REQUIRE(plan.commands.size() == 5u);
     // All of them are far enough away to draw the coarser level, whose one
     // command is the second.
     CHECK(plan.commands[1].firstInstance == 0u);
@@ -339,13 +362,15 @@ TEST_CASE("An impostor is one more level, drawn after every mesh")
     tables.Build(frame);
     CHECK(tables.Describe(frame));
     CHECK(tables.ImpostorDraws() == 1u);
-    CHECK(tables.DrawCounts() == std::array<uint32_t, Render::kMeshPipelineCount>{2u, 0u, 0u, 1u});
+    CHECK(tables.DrawCounts() == std::array<uint32_t, Render::kMeshPipelineCount>{2u, 0u, 2u, 1u});
     CHECK(tables.Kinds()[0].traits.Has(Render::PlacedKindTrait::Impostor));
     CHECK(tables.Kinds()[0].levelCount == 2u);
     REQUIRE(tables.Levels().size() == 3u);
-    REQUIRE(tables.Draws().size() == 4u);
-    CHECK(tables.Draws()[3].block == Render::PlacedTables::kImpostorBlock);
-    CHECK(tables.Batches()[tables.Levels()[2].firstBatch].command == 3u);
+    REQUIRE(tables.Draws().size() == 6u);
+    CHECK(tables.Draws()[5].block == Render::PlacedTables::kImpostorBlock);
+    const Render::GpuPlacedBatch &card = tables.Batches()[tables.Levels()[2].firstBatch];
+    CHECK(card.command == 5u);
+    CHECK(card.fadingCommand == 5u);
 
     // Taken again, after a material was edited.
     const Render::Impostor again = ImpostorOf(8u);
@@ -397,6 +422,64 @@ TEST_CASE("Room for impostors is kept only where a copy can be small enough")
     Render::PlacedView named = view;
     named.namedLevel = 5u;
     CHECK(roomAt(2.f * edge, named) == Totals{0u, 1u, 0u});
+}
+
+TEST_CASE("Room for copies that are fading is kept only where one can be near a change")
+{
+    const Render::MeshBuffer mesh = TreeMesh(1u);
+    const Render::Impostor impostor = ImpostorOf(7u);
+    Render::PlacedView view = Camera(glm::dvec3(0.0));
+    view.impostorsUnder = 0.1f;
+    view.fadeStretch = 0.5f;
+    const float edge = kRadius / (view.impostorsUnder * view.tanHalfFovY);
+    // The copy's trunk on its way out, and everything there is room for.
+    struct Room
+    {
+        std::vector<uint32_t> levels;
+        std::vector<uint32_t> fading;
+        uint32_t instances = 0u;
+    };
+    const auto roomAt = [&](float away, const Render::PlacedView &seen, const Render::Impostor *card)
+    {
+        const std::array<glm::vec3, 1> positions{glm::vec3(0.f, 0.f, -away)};
+        Render::PlacedFrame frame;
+        Render::PlacedModel model = ModelOf(mesh);
+        model.impostor = card;
+        frame.bodies.push_back(Render::PlacedBody{.list = ListOf({"pine"}, positions), .models = {model}});
+        Render::PlacedTables tables;
+        tables.Build(frame);
+        Render::PlacedPlan plan;
+        Render::PlanPlacedViews(tables, frame, std::span<const Render::PlacedView>(&seen, 1u), plan);
+        return Room{plan.levelTotals, plan.fadingTotals, plan.instances};
+    };
+    using Totals = std::vector<uint32_t>;
+
+    // Half as large again as at the change is two thirds of the way there.
+    const Room fading = roomAt(0.75f * edge, view, &impostor);
+    CHECK(fading.levels == Totals{0u, 1u, 1u});
+    CHECK(fading.fading == Totals{0u, 1u, 1u});
+    // The trunk whole, the trunk fading, and the card.
+    CHECK(fading.instances == 3u);
+
+    const Room before = roomAt(0.55f * edge, view, &impostor);
+    CHECK(before.levels == Totals{0u, 1u, 0u});
+    CHECK(before.fading == Totals{0u, 0u, 0u});
+    CHECK(before.instances == 1u);
+    const Room after = roomAt(1.2f * edge, view, &impostor);
+    CHECK(after.levels == Totals{0u, 0u, 1u});
+    CHECK(after.instances == 1u);
+
+    // Between two levels of the mesh, whose first goes down to half the screen.
+    const float half = kRadius / (0.5f * view.tanHalfFovY);
+    const Room levels = roomAt(0.8f * half, view, nullptr);
+    CHECK(levels.levels == Totals{1u, 1u});
+    CHECK(levels.fading == Totals{1u, 1u});
+
+    // Changing in one step, as shadow maps do.
+    Render::PlacedView step = view;
+    step.fadeStretch = 0.f;
+    CHECK(roomAt(0.75f * edge, step, &impostor).levels == Totals{0u, 1u, 0u});
+    CHECK(roomAt(0.75f * edge, step, &impostor).instances == 1u);
 }
 
 TEST_CASE("A default frustum leaves nothing out")

@@ -15,6 +15,7 @@ using Assisi::Geometry::BoundingSphere;
 using Assisi::Geometry::DefaultLodScreenSize;
 using Assisi::Geometry::LodRange;
 using Assisi::Runtime::DescribeLodSelection;
+using Assisi::Runtime::LodFadeShare;
 using Assisi::Runtime::LodOrthographicSize;
 using Assisi::Runtime::LodReport;
 using Assisi::Runtime::LodScreenSize;
@@ -701,6 +702,46 @@ TEST_CASE("A report shows the bias in the size it compares, not in the threshold
 
     CHECK(report.biasedScreenSize == doctest::Approx(2.f * report.screenSize));
     CHECK(report.dropBelow == doctest::Approx(0.25f));
+}
+
+TEST_CASE("An instance fades out of its level over the stretch above the threshold")
+{
+    const std::vector<LodRange> lods = Chain(3);
+    const LodSettings settings{.fade = 0.5f};
+
+    // LOD0 is drawn down to 0.5, so it fades from 0.75.
+    CHECK(LodFadeShare(lods, 0.8f, 0u, settings) == 1.f);
+    CHECK(LodFadeShare(lods, 0.75f, 0u, settings) == 1.f);
+    CHECK(LodFadeShare(lods, 0.625f, 0u, settings) == doctest::Approx(0.5f));
+    // At the threshold it is all but gone, and never 0, which would mean whole.
+    CHECK(LodFadeShare(lods, 0.5f, 0u, settings) > 0.f);
+    CHECK(LodFadeShare(lods, 0.5f, 0u, settings) < 0.01f);
+    // Just under it the next level is whole: nothing is left to change at once.
+    CHECK(LodFadeShare(lods, 0.499f, 1u, settings) == 1.f);
+}
+
+TEST_CASE("The bias moves where a fade starts as it moves the switch")
+{
+    const std::vector<LodRange> lods = Chain(3);
+    CHECK(LodFadeShare(lods, 0.3125f, 0u, LodSettings{.bias = 2.f, .fade = 0.5f}) == doctest::Approx(0.5f));
+}
+
+TEST_CASE("Nothing fades at the coarsest level, at a named one, or with fading or selection off")
+{
+    const std::vector<LodRange> lods = Chain(3);
+    CHECK(LodFadeShare(lods, 0.126f, 2u, LodSettings{.fade = 0.5f}) == 1.f);
+    CHECK(LodFadeShare(lods, 0.51f, 0u, LodSettings{.fade = 0.f}) == 1.f);
+    CHECK(LodFadeShare(lods, 0.51f, 0u, LodSettings{.enabled = false, .fade = 0.5f}) == 1.f);
+    CHECK(LodFadeShare(lods, 0.51f, 0u, LodSettings{.fade = 0.5f, .forcedLevel = 0}) == 1.f);
+
+    LodSelector selector;
+    selector.SetSettings(LodSettings{.fade = 0.5f});
+    selector.BeginFrame(Camera());
+    const Entity entity{.index = 1, .generation = 0};
+    const BoundingSphere sphere = SphereAt(3.4f, 1.f);
+    REQUIRE(selector.FadeShare(entity, lods, sphere, 0u) < 1.f);
+    selector.Pin(entity, 0);
+    CHECK(selector.FadeShare(entity, lods, sphere, 0u) == 1.f);
 }
 
 TEST_CASE("LodOrthographicSize is the sphere's diameter over the view's width")

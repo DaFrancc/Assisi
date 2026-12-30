@@ -100,6 +100,34 @@ bool EveryAppendFits(const CullTables &tables, std::span<const uint32_t> picks)
     }
     return true;
 }
+
+// Whether every region holds @p tables' objects when all of them, drawing at
+// @p level, fade to the next: mesh_cull.comp then appends each to both levels,
+// through the masked twin of its material's pipeline.
+bool EveryFadeFits(const CullTables &tables, uint32_t level)
+{
+    for (uint32_t g = 0; g < tables.submeshes.size(); ++g)
+    {
+        uint32_t appended = 0;
+        for (const GpuObject &obj : tables.objects)
+        {
+            const uint32_t firstLod = tables.meshDescs[obj.meshDescIndex].firstLod + level;
+            for (const GpuLod &lod : std::span(tables.lods).subspan(firstLod, 2u))
+            {
+                appended += g >= lod.firstSubmesh && g < lod.firstSubmesh + lod.submeshCount ? 1u : 0u;
+            }
+        }
+        const size_t command = tables.CommandBase(MeshPipeline::Mask) + g;
+        const uint32_t regionEnd = command + 1 < tables.batchTemplates.size()
+                                       ? tables.batchTemplates[command + 1].firstInstance
+                                       : tables.drawCapacity;
+        if (tables.batchTemplates[command].firstInstance + appended > regionEnd)
+        {
+            return false;
+        }
+    }
+    return true;
+}
 } // namespace
 
 TEST_CASE("AddInstanceRaw packs one object, its mesh descriptor, submeshes, and materials")
@@ -310,6 +338,43 @@ TEST_CASE("Whatever level each instance lands on, it lands inside its reserved r
         CAPTURE(combination);
         CHECK(EveryAppendFits(tables, picks));
     }
+}
+
+TEST_CASE("Instances that fade have room at both levels of every change")
+{
+    const Chain chain;
+    const std::array<uint32_t, 2> materials{EncodeCullMaterial(1u, MeshPipeline::Opaque),
+                                            EncodeCullMaterial(2u, MeshPipeline::Opaque)};
+    CullTableBuilder builder;
+    builder.Reset(0.3f);
+    for (uint32_t i = 0; i < 3u; ++i)
+    {
+        builder.AddInstanceRaw(&kMeshA, chain.Geometry(), glm::mat4(1.f), materials);
+    }
+    builder.Finalize();
+
+    const CullTables &tables = builder.Tables();
+    REQUIRE(tables.UsesPipeline(MeshPipeline::Mask));
+    CHECK(EveryFadeFits(tables, 0u));
+    CHECK(EveryFadeFits(tables, 1u));
+    const std::array<uint32_t, 3> whole{0u, 1u, 2u};
+    CHECK(EveryAppendFits(tables, whole));
+}
+
+TEST_CASE("Fading reserves nothing for an instance that never fades")
+{
+    const Chain chain;
+    const std::array<GpuSubMesh, 1> single{GpuSubMesh{0, 6, 0, 0}};
+    const std::array<uint32_t, 2> materials{EncodeCullMaterial(1u, MeshPipeline::Opaque),
+                                            EncodeCullMaterial(2u, MeshPipeline::Opaque)};
+    CullTableBuilder builder;
+    builder.Reset(0.3f);
+    builder.AddInstanceRaw(&kMeshA, chain.Geometry(), glm::mat4(1.f), materials, 1u);
+    builder.AddInstanceRaw(&single, MakeGeometry(single, 0, 0), glm::mat4(1.f), materials);
+    builder.Finalize();
+
+    CHECK_FALSE(builder.Tables().UsesPipeline(MeshPipeline::Mask));
+    CHECK(builder.Tables().drawCapacity == 2u);
 }
 
 TEST_CASE("A second distinct mesh appends its submeshes after the first's")

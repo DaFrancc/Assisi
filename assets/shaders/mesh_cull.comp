@@ -72,7 +72,8 @@ struct InstanceData
 {
     mat4 model;
     uint materialIndex;
-    uint _pad0, _pad1, _pad2;
+    float fade; // see mesh/fade.glsl
+    uint _pad0, _pad1;
 };
 
 // Matches VkDrawIndexedIndirectCommand / nvrhi::DrawIndexedIndirectArguments.
@@ -103,6 +104,9 @@ struct DrawArgs
 // pipeline's block of the command table. Stripped before the id reaches the
 // instance record, which the shader uses to index the material table.
 #define PIPELINE_SHIFT 30u
+// The bit of a pipeline whose draws can leave pixels out
+// (Render::kMeshPipelineMaskedBit).
+#define PIPELINE_MASKED_BIT 2u
 #define MATERIAL_ID_MASK ((1u << PIPELINE_SHIFT) - 1u)
 
 // ---- Bindings ---- (SRV +0, CBV +256, UAV +384; see cluster_cull.comp)
@@ -119,7 +123,7 @@ layout(std140, binding = 256) uniform CullViewConstants
 {
     vec4 planes[6]; // frustum planes (nx,ny,nz,d), inward normals, normalised
     vec4 eye;       // xyz = camera position, w = tan(fovY / 2); w == 0 measures nothing
-    vec4 lod;       // x = bias, yzw unused
+    vec4 lod;       // x = bias, y = fade stretch, zw unused
 } view;
 
 layout(std430, binding = 384) writeonly buffer OutInstances { InstanceData outInstances[]; };
@@ -143,22 +147,61 @@ layout(push_constant) uniform PushConstants
 
 // ---- LOD selection (mirrors Runtime::LodScreenSize + SelectLodLevel) ----
 
-// The finest level the object is big enough for, or its last. Plain thresholds:
-// with no remembered level, the dead band has nothing to hold.
-uint selectLod(MeshDesc mesh, uint named, vec3 center, float radius)
+// The finest level an object of @p size is big enough for, or its last. Plain
+// thresholds: with no remembered level, the dead band has nothing to hold.
+uint selectLod(MeshDesc mesh, float size)
 {
-    if (named != MEASURE_LOD)
-        return named;
-    // The CPU names LOD0 in a frame with no view, so this only guards against
-    // an unset view reading as "tiny" and picking the coarsest level.
-    if (!(view.eye.w > 0.0))
-        return 0u;
-
-    float biased = lodScreenSize(center, radius, view.eye.xyz, view.eye.w) * view.lod.x;
     for (uint level = 0u; level < mesh.lodCount; ++level)
-        if (biased >= lods[mesh.firstLod + level].screenSizeThreshold)
+        if (size >= lods[mesh.firstLod + level].screenSizeThreshold)
             return level;
     return mesh.lodCount - 1u;
+}
+
+// One more instance of each of @p level's submeshes, and whether it drew any.
+// @p fade is mesh/fade.glsl's.
+//
+// The batch index IS the global submesh index; the draw command it grows is that
+// index within its material's pipeline block of the pre-built command table. A
+// submesh whose slot has no resolved material is skipped, as on the CPU path.
+bool draw(Object obj, Lod level, float fade)
+{
+    bool drewAny = false;
+    for (uint s = 0u; s < level.submeshCount; ++s)
+    {
+        uint g = level.firstSubmesh + s;
+
+        uint packed = NO_MATERIAL;
+        if (subMeshes[g].materialSlot < obj.materialCount)
+            packed = objectMaterials[obj.materialBase + subMeshes[g].materialSlot];
+        if (packed == NO_MATERIAL)
+            continue;
+
+        // The material's pipeline decides which command this batch grows: the same
+        // batch index within that pipeline's own block. A fading instance leaves
+        // pixels out, which only a masked pipeline can. A frame using only the
+        // opaque pipeline leaves every base at 0, so this is the batch index itself.
+        uint pipeline = packed >> PIPELINE_SHIFT;
+        if (fade != 0.0)
+            pipeline |= PIPELINE_MASKED_BIT;
+        uint command = pc.pipelineBase[pipeline] + g;
+
+        // Grow this command's instance count and take the old value as our index
+        // within its reserved region [firstInstance, firstInstance + reserved). The
+        // CPU sized that region by counting every instance that could reach this
+        // command — at every level it could land on — so it never overflows.
+        uint old  = atomicAdd(outDraws[command].instanceCount, 1u);
+        uint slot = outDraws[command].firstInstance + old;
+
+        outInstances[slot].model         = obj.model;
+        outInstances[slot].materialIndex = packed & MATERIAL_ID_MASK;
+        outInstances[slot].fade          = fade;
+
+        drewAny = true;
+        atomicAdd(statsInstances, 1u);
+        if (old == 0u)
+            atomicAdd(statsBatches, 1u); // first instance of this batch — one live draw
+    }
+    return drewAny;
 }
 
 void main()
@@ -184,47 +227,24 @@ void main()
         return;
     }
 
-    uint level = selectLod(mesh, obj.lodLevel, center, radius);
-    Lod  range = lods[mesh.firstLod + level];
-
-    // Survivor: append this instance to each of its level's submeshes' batch. The
-    // batch index IS the global submesh index (range.firstSubmesh + s); the draw
-    // command it grows is that index within its material's pipeline block of the
-    // pre-built command table. A submesh whose slot has no resolved material is
-    // skipped (mirrors the CPU path).
-    bool drewAny = false;
-    for (uint s = 0u; s < range.submeshCount; ++s)
+    // The CPU names LOD0 in a frame with no view, so the second test only guards
+    // against an unset view reading as "tiny" and picking the coarsest level.
+    uint  level = obj.lodLevel == MEASURE_LOD ? 0u : obj.lodLevel;
+    float share = 1.0;
+    if (obj.lodLevel == MEASURE_LOD && view.eye.w > 0.0)
     {
-        uint g = range.firstSubmesh + s;
-
-        uint packed = NO_MATERIAL;
-        if (subMeshes[g].materialSlot < obj.materialCount)
-            packed = objectMaterials[obj.materialBase + subMeshes[g].materialSlot];
-        if (packed == NO_MATERIAL)
-            continue;
-
-        // The material's pipeline decides which command this batch grows: the same
-        // batch index within that pipeline's own block. A frame using only the
-        // opaque pipeline leaves every base at 0, so this is the batch index itself.
-        uint command = pc.pipelineBase[packed >> PIPELINE_SHIFT] + g;
-
-        // Grow this command's instance count and take the old value as our index
-        // within its reserved region [firstInstance, firstInstance + reserved). The
-        // CPU sized that region by counting every instance that could reach this
-        // command — at every level it could land on — so it never overflows.
-        uint old  = atomicAdd(outDraws[command].instanceCount, 1u);
-        uint slot = outDraws[command].firstInstance + old;
-
-        outInstances[slot].model         = model;
-        outInstances[slot].materialIndex = packed & MATERIAL_ID_MASK;
-
-        drewAny = true;
-        atomicAdd(statsInstances, 1u);
-        if (old == 0u)
-            atomicAdd(statsBatches, 1u); // first instance of this batch — one live draw
+        float size = lodScreenSize(center, radius, view.eye.xyz, view.eye.w) * view.lod.x;
+        level = selectLod(mesh, size);
+        if (level + 1u < mesh.lodCount)
+            share = fadeShare(size, lods[mesh.firstLod + level].screenSizeThreshold, view.lod.y);
     }
 
-    // After the loop, as the CPU path counts it: an object whose every slot went
+    bool fading = share < 1.0;
+    bool drewAny = draw(obj, lods[mesh.firstLod + level], fading ? share : 0.0);
+    if (fading)
+        draw(obj, lods[mesh.firstLod + level + 1u], -share);
+
+    // After the draw, as the CPU path counts it: an object whose every slot went
     // unresolved drew nothing, at no level.
     if (drewAny)
         atomicAdd(statsLods[min(level, LOD_BUCKETS - 1u)], 1u);

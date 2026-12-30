@@ -114,17 +114,17 @@ std::vector<unsigned char> ReadBack(nvrhi::IDevice *device, nvrhi::IStagingTextu
     return texels;
 }
 
-/// The submeshes of @p mesh's finest level.
-std::span<const Geometry::SubMesh> FinestLevel(const MeshBuffer &mesh)
+/// The submeshes of the level of @p mesh its photos are of.
+std::span<const Geometry::SubMesh> PhotographedLevel(const MeshBuffer &mesh)
 {
     const std::span<const Geometry::SubMesh> all(mesh.SubMeshes());
     if (mesh.Lods().empty())
     {
         return all;
     }
-    const Geometry::LodRange &finest = mesh.Lods().front();
-    const size_t first = std::min<size_t>(finest.FirstSubMesh, all.size());
-    return all.subspan(first, std::min<size_t>(finest.SubMeshCount, all.size() - first));
+    const Geometry::LodRange &level = mesh.Lods()[LevelBeforeImpostor(mesh.Lods())];
+    const size_t first = std::min<size_t>(level.FirstSubMesh, all.size());
+    return all.subspan(first, std::min<size_t>(level.SubMeshCount, all.size() - first));
 }
 
 /// The triangles in @p mesh's coarsest level.
@@ -157,7 +157,7 @@ Geometry::MaterialData LookOf(const MeshBuffer &mesh, std::span<const Material *
 {
     Geometry::MaterialData look;
     uint32_t most = 0u;
-    for (const Geometry::SubMesh &submesh : FinestLevel(mesh))
+    for (const Geometry::SubMesh &submesh : PhotographedLevel(mesh))
     {
         const Material *const material = MaterialOf(submesh, materials);
         if (material != nullptr && submesh.IndexCount > most)
@@ -466,7 +466,7 @@ void ImpostorMaker::TakePhoto(nvrhi::ICommandList *commandList, const Request &r
         nvrhi::Viewport(static_cast<float>(kTakenSize), static_cast<float>(kTakenSize)));
     state.addVertexBuffer(nvrhi::VertexBufferBinding{mesh.VertexBuffer(), 0, 0});
     state.indexBuffer = nvrhi::IndexBufferBinding{mesh.IndexBuffer(), nvrhi::Format::R32_UINT, 0};
-    for (const Geometry::SubMesh &submesh : FinestLevel(mesh))
+    for (const Geometry::SubMesh &submesh : PhotographedLevel(mesh))
     {
         const Material *const material = MaterialOf(submesh, request.materials);
         if (material == nullptr)
