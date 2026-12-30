@@ -13,6 +13,7 @@
 
 #include <Assisi/Render/ShadowCadence.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -24,11 +25,12 @@ namespace
 constexpr std::uint32_t kResolution = 2048;
 
 /// One cascade of @p radius centred at @p center, as the real fit builds it for
-/// a sun straight down: a box padded by kCascadePadding on every side, as deep
+/// a sun straight down: a box padded by @p padding of the radius on every side, as deep
 /// as it is wide, and a texel of that box divided by the map's width.
-ShadowCascade CascadeOf(float radius, const glm::vec3 &center, float splitNear, float splitFar)
+ShadowCascade CascadeOf(float radius, const glm::vec3 &center, float splitNear, float splitFar,
+                        float padding = kCascadePadding)
 {
-    const float extent = radius * (1.f + kCascadePadding);
+    const float extent = radius * (1.f + padding);
     const glm::vec3 eye = center + glm::vec3(0.f, extent, 0.f);
     const glm::mat4 view = glm::lookAt(eye, center, glm::vec3(0.f, 0.f, 1.f));
     const glm::mat4 projection = glm::ortho(-extent, extent, -extent, extent, 0.f, 2.f * extent);
@@ -220,8 +222,19 @@ TEST_CASE("SunShadowCadence: the sun's rotation trips every cascade at once")
     cadence.Plan(FrameAt(2, {}, SunTiltedBy(threshold * 0.5f)), fit, plan);
     CHECK(plan.redrawCount == 0);
 
-    cadence.Plan(FrameAt(3, {}, SunTiltedBy(threshold * 2.f)), fit, plan);
-    CHECK(plan.redrawCount == 4);
+    // All four are due, the farthest first since it stands in for the rest, and
+    // they are drawn over the next four frames instead of in one.
+    std::uint32_t drawn = 0;
+    for (std::uint32_t frame = 3; frame < 7; ++frame)
+    {
+        cadence.Plan(FrameAt(frame, {}, SunTiltedBy(threshold * 2.f)), fit, plan);
+        REQUIRE(plan.redrawCount == 1);
+        CHECK(cadence.Stats().waiting == 6 - frame);
+        drawn |= 1u << plan.redraw[0];
+    }
+    CHECK(drawn == 0xFu);
+    cadence.Plan(FrameAt(7, {}, SunTiltedBy(threshold * 2.f)), fit, plan);
+    CHECK(plan.redrawCount == 0);
 }
 
 TEST_CASE("SunShadowCadence: a day-length sun turns slowly enough to be kept for minutes")
@@ -280,7 +293,8 @@ TEST_CASE("SunShadowCadence: a wider tolerance keeps a rotation a narrower one r
     frame = FrameAt(2, {}, SunTiltedBy(rotation));
     frame.settings.driftTexels = 0.5f;
     tight.Plan(frame, fit, plan);
-    CHECK(plan.redrawCount == 2);
+    CHECK(plan.redrawCount == 1);
+    CHECK(tight.Stats().waiting == 1);
 
     SunShadowCadence loose;
     frame = FrameAt(1);
@@ -298,7 +312,7 @@ TEST_CASE("SunShadowCadence: a changed split redraws whatever the drift says")
     SunShadowCadencePlan plan;
     cadence.Plan(FrameAt(1), FitOf(2), plan);
 
-    // The camera's field of view or its far plane moved, so the slice this
+    // The camera's far plane or the shadow distance moved, so the slice this
     // cascade covers is a different slice. Nothing about the depth it holds
     // describes it any more, and no tolerance applies to that.
     CascadeFit candidate = FitOf(2);
@@ -512,4 +526,227 @@ TEST_CASE("SunShadowCadence: raising the cascade count draws the new ones")
     REQUIRE(plan.redrawCount == 2);
     CHECK(plan.redraw[0] == 2);
     CHECK(plan.redraw[1] == 3);
+}
+
+namespace
+{
+/// @p cascades cascades and two zoom maps @p ahead metres down -Z, each of
+/// @p zoomRadius.
+CascadeFit ZoomedFitOf(std::uint32_t cascades, float ahead, float zoomRadius = 8.f)
+{
+    CascadeFit fit = FitOf(cascades);
+    for (std::uint32_t i = 0; i < kMaxZoomShadowMaps; ++i)
+    {
+        const float near = ahead + static_cast<float>(i) * zoomRadius;
+        fit.cascades[fit.count++] =
+            CascadeOf(zoomRadius, glm::vec3(0.f, 0.f, -near), near, near + zoomRadius, kZoomPadding);
+    }
+    fit.zoomCount = kMaxZoomShadowMaps;
+    return fit;
+}
+
+bool PutsEverythingOutside(const ShadowCascade &cascade)
+{
+    for (const float at : {-100.f, 0.f, 100.f})
+    {
+        const glm::vec4 clip = cascade.viewProjection * glm::vec4(at, at, at, 1.f);
+        if (std::abs(clip.x / clip.w) <= 1.f)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+TEST_CASE("SunShadowCadence: a camera that leaves several maps redraws one a frame")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    const CascadeFit drawn = FitOf(4);
+    cadence.Plan(FrameAt(1), drawn, plan);
+    REQUIRE(plan.redrawCount == 4);
+    CHECK(plan.fit.partialMask == 0u);
+
+    // Past the margins of the three nearest and inside the farthest's.
+    const CascadeFit moved = FitOf(4, glm::vec3(2.f, 0.f, 0.f));
+    const std::uint32_t partial[] = {0x6u, 0x4u, 0x0u};
+    for (std::uint32_t i = 0; i < 3; ++i)
+    {
+        cadence.Plan(FrameAt(2 + i), moved, plan);
+        REQUIRE(plan.redrawCount == 1);
+        CHECK(plan.redraw[0] == i);
+        // The ones still waiting are named, so nothing reads past their edge.
+        CHECK(plan.fit.partialMask == partial[i]);
+        CHECK(cadence.Stats().waiting == 2 - i);
+    }
+}
+
+TEST_CASE("SunShadowCadence: the farthest cascade never waits")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    cadence.Plan(FrameAt(1), FitOf(4), plan);
+
+    // Out of every map. A place no cascade holds would have no shadow at all,
+    // so the one the others fall back to is drawn first.
+    cadence.Plan(FrameAt(2), FitOf(4, glm::vec3(50.f, 0.f, 0.f)), plan);
+    REQUIRE(plan.redrawCount == 1);
+    CHECK(plan.redraw[0] == 3);
+    CHECK(plan.fit.partialMask == 0x7u);
+}
+
+TEST_CASE("SunShadowCadence: a map that keeps waiting is not passed over")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    cadence.Plan(FrameAt(1), FitOf(3), plan);
+
+    // The nearest cascade is left behind again every frame. The second is left
+    // behind once, and still has to have its turn.
+    bool secondDrawn = false;
+    for (std::uint32_t frame = 2; frame < 6; ++frame)
+    {
+        cadence.Plan(FrameAt(frame), FitOf(3, glm::vec3(1.f + 0.45f * static_cast<float>(frame - 2), 0.f, 0.f)), plan);
+        REQUIRE(plan.redrawCount == 1);
+        secondDrawn |= plan.redraw[0] == 1;
+    }
+    CHECK(secondDrawn);
+}
+
+TEST_CASE("SunShadowCadence: a map is drawn a little before it is left")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    const CascadeFit drawn = FitOf(1);
+    cadence.Plan(FrameAt(1), drawn, plan);
+    const float margin = drawn.cascades[0].radius * kCascadePadding;
+
+    cadence.Plan(FrameAt(2), FitOf(1, glm::vec3(margin * 0.7f, 0.f, 0.f)), plan);
+    CHECK(plan.redrawCount == 0);
+    cadence.Plan(FrameAt(3), FitOf(1, glm::vec3(margin * 0.9f, 0.f, 0.f)), plan);
+    CHECK(plan.redrawCount == 1);
+    CHECK(cadence.Stats().waiting == 0);
+}
+
+TEST_CASE("SunShadowCadence: zooming in draws the zoom maps one a frame and leaves the cascades")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    cadence.Plan(FrameAt(1), FitOf(3), plan);
+
+    const CascadeFit zoomed = ZoomedFitOf(3, 20.f);
+    cadence.Plan(FrameAt(2), zoomed, plan);
+    REQUIRE(plan.redrawCount == 1);
+    CHECK(plan.redraw[0] == 3);
+    CHECK(plan.fit.zoomCount == 2);
+    // The one not drawn yet must not be read: its layer holds anything.
+    CHECK_FALSE(PutsEverythingOutside(plan.fit.cascades[3]));
+    CHECK(PutsEverythingOutside(plan.fit.cascades[4]));
+
+    cadence.Plan(FrameAt(3), zoomed, plan);
+    REQUIRE(plan.redrawCount == 1);
+    CHECK(plan.redraw[0] == 4);
+    CHECK_FALSE(PutsEverythingOutside(plan.fit.cascades[4]));
+
+    // Zooming out costs nothing, and what they held is not trusted again.
+    cadence.Plan(FrameAt(4), FitOf(3), plan);
+    CHECK(plan.redrawCount == 0);
+    CHECK(plan.fit.zoomCount == 0);
+    cadence.Plan(FrameAt(5), zoomed, plan);
+    CHECK(plan.redrawCount == 1);
+    CHECK(PutsEverythingOutside(plan.fit.cascades[4]));
+}
+
+TEST_CASE("SunShadowCadence: a zoom map is read over the view's stretch, not the one it was drawn for")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    const CascadeFit drawn = ZoomedFitOf(3, 20.f);
+    cadence.Plan(FrameAt(1), drawn, plan);
+    cadence.Plan(FrameAt(2), drawn, plan);
+    cadence.Plan(FrameAt(3), drawn, plan);
+    cadence.Plan(FrameAt(4), drawn, plan);
+    REQUIRE(plan.redrawCount == 0);
+
+    // The field of view changed by a hair, and the stretches with it.
+    CascadeFit wider = drawn;
+    wider.cascades[3].splitFarView += 0.25f;
+    wider.cascades[4].splitNearView += 0.25f;
+    cadence.Plan(FrameAt(5), wider, plan);
+    CHECK(plan.redrawCount == 0);
+    CHECK(plan.fit.cascades[3].splitFarView == wider.cascades[3].splitFarView);
+    CHECK(plan.fit.cascades[3].viewProjection == drawn.cascades[3].viewProjection);
+}
+
+TEST_CASE("SunShadowCadence: zooming in further redraws a zoom map grown too coarse")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    cadence.Plan(FrameAt(1), ZoomedFitOf(3, 20.f, 8.f), plan);
+    cadence.Plan(FrameAt(2), ZoomedFitOf(3, 20.f, 8.f), plan);
+    cadence.Plan(FrameAt(3), ZoomedFitOf(3, 20.f, 8.f), plan);
+    cadence.Plan(FrameAt(4), ZoomedFitOf(3, 20.f, 8.f), plan);
+    REQUIRE(plan.redrawCount == 0);
+
+    // The same place through half the view: the map still holds it, at half the
+    // sharpness it could have.
+    CascadeFit closer = ZoomedFitOf(3, 20.f, 8.f);
+    closer.cascades[3] = CascadeOf(4.f, glm::vec3(0.f, 0.f, -20.f), 20.f, 28.f, kZoomPadding);
+    cadence.Plan(FrameAt(5), closer, plan);
+    REQUIRE(plan.redrawCount == 1);
+    CHECK(plan.redraw[0] == 3);
+}
+
+TEST_CASE("SunShadowCadence: a caster changing sides under a zoom map sends it to the queue")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    const CascadeFit zoomed = ZoomedFitOf(4, 20.f);
+    for (std::uint32_t frame = 1; frame < 5; ++frame)
+    {
+        cadence.Plan(FrameAt(frame), zoomed, plan);
+    }
+    REQUIRE(plan.redrawCount == 0);
+
+    // In the two farthest cascades and the first zoom map. The cascades answer
+    // at once, and the zoom map is out of use until it is drawn, so its old
+    // shadow is not left on screen over their new one.
+    const ShadowMover changed[] = {CasterAt(9, glm::vec3(0.f, 0.f, -20.f), 0.25f)};
+    cadence.Plan(ChangedAt(5, changed), zoomed, plan);
+    CHECK_FALSE(plan.IsRedrawn(4));
+    CHECK(plan.IsRedrawn(3));
+    CHECK(PutsEverythingOutside(plan.fit.cascades[4]));
+    cadence.Plan(FrameAt(6), zoomed, plan);
+    REQUIRE(plan.redrawCount == 1);
+    CHECK(plan.redraw[0] == 4);
+}
+
+TEST_CASE("SunShadowCadence: measuring from elsewhere keeps every map and where it lies")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    cadence.Plan(FrameAt(1), FitOf(3), plan);
+    const SunShadowCadencePlan before = plan;
+
+    // A world cell to the side and one down, as the camera crosses into it.
+    const glm::vec3 offset(-512.f, 512.f, 0.f);
+    cadence.Shift(offset);
+    cadence.Plan(FrameAt(2), FitOf(3, offset), plan);
+    CHECK(plan.redrawCount == 0);
+    CHECK(plan.fit.partialMask == 0u);
+    const glm::vec3 place(0.3f, 0.2f, -0.4f);
+    for (std::uint32_t i = 0; i < 3; ++i)
+    {
+        const glm::vec4 was = before.fit.cascades[i].viewProjection * glm::vec4(place, 1.f);
+        const glm::vec4 is = plan.fit.cascades[i].viewProjection * glm::vec4(place + offset, 1.f);
+        // A quarter of a texel of the test's maps.
+        constexpr float kTolerance = 2.4e-4f;
+        CHECK(glm::distance(was, is) < kTolerance);
+    }
+
+    // A caster is looked for where it now stands.
+    const ShadowMover changed[] = {CasterAt(1, offset)};
+    cadence.Plan(ChangedAt(3, changed), FitOf(3, offset), plan);
+    CHECK(plan.redrawCount == 3);
 }

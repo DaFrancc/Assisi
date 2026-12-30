@@ -21,21 +21,38 @@ namespace Assisi::Runtime
 void SceneRenderer::PlaceOrigins(const ECS::WorldMatrix &cameraWorld)
 {
     _viewOrigin = ECS::WorldPositionOf(cameraWorld);
-    _shadowOrigin = Math::WorldCellCentre(cameraWorld.cell);
-    if (_shadowCell != cameraWorld.cell)
+    const glm::dvec3 origin = Math::WorldCellCentre(cameraWorld.cell);
+    if (!_shadowCell.has_value())
     {
-        _shadowCell = cameraWorld.cell;
         ForgetKeptShadows();
     }
+    else if (_shadowCell != cameraWorld.cell)
+    {
+        // The sun's maps are carried over: drawing all of them again at every
+        // cell wall would be a stutter for walking. The lamps' are drawn within
+        // a budget, and only where there are lamps.
+        const glm::vec3 offset = glm::vec3(_shadowOrigin - origin);
+        _graph->passes.sunShadow.cadence.Shift(offset);
+        _casterMobility.Shift(offset);
+        ForgetKeptLampShadows();
+    }
+    _shadowCell = cameraWorld.cell;
+    _shadowOrigin = origin;
 }
 
 void SceneRenderer::ForgetKeptShadows()
 {
     // A kept cascade or atlas tile holds its casters where and at the levels
     // they were when it was drawn, and nothing about a still scene would ever
-    // redraw it. The selector only remembers the tiles' sizes; the tiles
-    // themselves are the pass's.
+    // redraw it.
     _graph->passes.sunShadow.cadence.Forget();
+    ForgetKeptLampShadows();
+}
+
+void SceneRenderer::ForgetKeptLampShadows()
+{
+    // The selector only remembers the tiles' sizes; the tiles themselves are
+    // the pass's.
     _graph->passes.shadowAtlas.selector.Forget();
     _graph->passes.shadowAtlas.atlas.ForgetKeptTiles();
 }

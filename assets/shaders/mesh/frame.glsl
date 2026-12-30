@@ -33,10 +33,13 @@ layout(binding = 256) uniform FrameConstants
     // The sun's contact hardening: x = penumbra UV per unit depth (0 = off),
     // y = reach cap in UV, z = one texel of depth, w = world-space penumbra cap.
     vec4  shadowPcss;
-    // Per cascade: x = view distance it ends at, y = depth bias, z = normal
+    // x = how many zoom maps follow the cascades in the two arrays below, y = the
+    // cascades a surface may be outside of, a bit each.
+    uvec4 sunMaps;
+    // Per map: x = distance from the camera it ends at, y = depth bias, z = normal
     // offset in world units, w = depth range in world units.
-    vec4  shadowCascade[8];
-    mat4  shadowViewProjection[8];
+    vec4  shadowCascade[10];
+    mat4  shadowViewProjection[10];
     // The level's fog; view.x is zero without one.
     FogConstants fog;
     // The placed fog volumes: x = how many (zero skips them), y = screen square

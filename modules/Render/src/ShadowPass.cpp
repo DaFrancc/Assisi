@@ -82,88 +82,18 @@ void ShadowPass::ReleaseTargets()
         tiles.clear();
     }
     _builtCascades = 0;
+    _builtLayers = 0;
+    _zoomMapsRefused = false;
     _builtResolution = 0;
     ++_allocationGeneration;
 }
 
 bool ShadowPass::RebuildTargets()
 {
-    _cascadeFramebuffers.clear();
-    _stillFramebuffers.clear();
-
-    const auto makeArray = [this](const char *name)
-                           {
-                               nvrhi::TextureDesc desc;
-                               desc.width = _settings.resolution;
-                               desc.height = _settings.resolution;
-                               desc.arraySize = _settings.cascadeCount;
-                               desc.dimension = nvrhi::TextureDimension::Texture2DArray;
-                               desc.format = DepthFormat(_settings.format);
-                               desc.isRenderTarget = true;
-                               desc.isShaderResource = true;
-                               // Written as depth, copied between, and read as an
-                               // SRV in the same frame; nvrhi's automatic barriers
-                               // move it between them and restore this after.
-                               desc.initialState = nvrhi::ResourceStates::DepthWrite;
-                               desc.keepInitialState = true;
-                               desc.debugName = name;
-                               return _device->createTexture(desc);
-                           };
-    nvrhi::TextureHandle texture = makeArray("ShadowPass::Cascades");
-    nvrhi::TextureHandle still = makeArray("ShadowPass::StillCascades");
-    if (texture == nullptr || still == nullptr)
+    if (!AllocateTargets(_settings.cascadeCount))
     {
-        Core::Log::Error("ShadowPass: failed to allocate the {}x{} x{} cascade arrays.", _settings.resolution,
-                         _settings.resolution, _settings.cascadeCount);
         return false;
     }
-
-    // One framebuffer per slice rather than one layered framebuffer: each
-    // cascade is drawn with its own matrix, so there is nothing for a
-    // layered pass to amortise without a geometry stage this does not have.
-    const auto makeFramebuffers = [this](nvrhi::ITexture *array, std::vector<nvrhi::FramebufferHandle> &out)
-                                  {
-                                      out.reserve(_settings.cascadeCount);
-                                      for (std::uint32_t i = 0; i < _settings.cascadeCount; ++i)
-                                      {
-                                          nvrhi::FramebufferDesc framebufferDesc;
-                                          framebufferDesc.setDepthAttachment(
-                                              nvrhi::FramebufferAttachment().setTexture(array).setArraySlice(
-                                                  static_cast<nvrhi::ArraySlice>(i)));
-                                          nvrhi::FramebufferHandle framebuffer =
-                                              _device->createFramebuffer(framebufferDesc);
-                                          if (framebuffer == nullptr)
-                                          {
-                                              Core::Log::Error(
-                                                  "ShadowPass: failed to create the framebuffer for cascade {}.", i);
-                                              out.clear();
-                                              return false;
-                                          }
-                                          out.push_back(std::move(framebuffer));
-                                      }
-                                      return true;
-                                  };
-    if (!makeFramebuffers(texture, _cascadeFramebuffers) || !makeFramebuffers(still, _stillFramebuffers))
-    {
-        _cascadeFramebuffers.clear();
-        _stillFramebuffers.clear();
-        return false;
-    }
-
-    nvrhi::BindingSetDesc restoreSet;
-    restoreSet.addItem(nvrhi::BindingSetItem::Texture_SRV(0, still));
-    restoreSet.addItem(nvrhi::BindingSetItem::PushConstants(0, sizeof(RestorePush)));
-    _restoreSet = _device->createBindingSet(restoreSet, _restoreLayout);
-    if (_restoreSet == nullptr)
-    {
-        Core::Log::Error("ShadowPass: failed to create the still-depth restore binding set.");
-        _cascadeFramebuffers.clear();
-        _stillFramebuffers.clear();
-        return false;
-    }
-
-    _cascadeTexture = std::move(texture);
-    _stillTexture = std::move(still);
     const std::uint32_t tilesPerSide = MoverTilesPerSide(_settings.resolution);
     for (std::vector<std::uint8_t> &tiles : _moverTiles)
     {
@@ -172,7 +102,123 @@ bool ShadowPass::RebuildTargets()
     _builtCascades = _settings.cascadeCount;
     _builtResolution = _settings.resolution;
     _builtFormat = _settings.format;
+    _zoomMapsRefused = false;
     ++_allocationGeneration;
+    return true;
+}
+
+bool ShadowPass::ReserveZoomMaps(nvrhi::ICommandList *commandList)
+{
+    const std::uint32_t layers = _builtCascades + kMaxZoomShadowMaps;
+    if (_builtLayers >= layers)
+    {
+        return true;
+    }
+    if (!_active || _zoomMapsRefused)
+    {
+        return false;
+    }
+
+    // Held here until the copies below are recorded; the command list keeps
+    // them from then until the graphics card is done with them.
+    const nvrhi::TextureHandle cascades = _cascadeTexture;
+    const nvrhi::TextureHandle still = _stillTexture;
+    if (!AllocateTargets(layers))
+    {
+        Core::Log::Warn("ShadowPass: no memory for the zoom maps; a zoomed-in view keeps the cascades' shadows.");
+        _zoomMapsRefused = true;
+        return false;
+    }
+    for (std::uint32_t i = 0; i < _builtCascades; ++i)
+    {
+        const nvrhi::TextureSlice slice = nvrhi::TextureSlice().setArraySlice(static_cast<nvrhi::ArraySlice>(i));
+        commandList->copyTexture(_cascadeTexture, slice, cascades, slice);
+        commandList->copyTexture(_stillTexture, slice, still, slice);
+    }
+    // Clearing a map this frame draws writes the same texture in the same state
+    // as the copy, which gets no wait between the two; leaving that state does.
+    for (nvrhi::ITexture *const texture : {_cascadeTexture.Get(), _stillTexture.Get()})
+    {
+        commandList->setTextureState(texture, nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
+    }
+    commandList->commitBarriers();
+    return true;
+}
+
+bool ShadowPass::AllocateTargets(std::uint32_t layers)
+{
+    const auto makeArray = [this, layers](const char *name)
+    {
+        nvrhi::TextureDesc desc;
+        desc.width = _settings.resolution;
+        desc.height = _settings.resolution;
+        desc.arraySize = layers;
+        desc.dimension = nvrhi::TextureDimension::Texture2DArray;
+        desc.format = DepthFormat(_settings.format);
+        desc.isRenderTarget = true;
+        desc.isShaderResource = true;
+        // Written as depth, copied between, and read as an
+        // SRV in the same frame; nvrhi's automatic barriers
+        // move it between them and restore this after.
+        desc.initialState = nvrhi::ResourceStates::DepthWrite;
+        desc.keepInitialState = true;
+        desc.debugName = name;
+        return _device->createTexture(desc);
+    };
+    nvrhi::TextureHandle texture = makeArray("ShadowPass::Cascades");
+    nvrhi::TextureHandle still = makeArray("ShadowPass::StillCascades");
+    if (texture == nullptr || still == nullptr)
+    {
+        Core::Log::Error("ShadowPass: failed to allocate the {}x{} x{} cascade arrays.", _settings.resolution,
+                         _settings.resolution, layers);
+        return false;
+    }
+
+    // One framebuffer per slice rather than one layered framebuffer: each
+    // cascade is drawn with its own matrix, so there is nothing for a
+    // layered pass to amortise without a geometry stage this does not have.
+    std::vector<nvrhi::FramebufferHandle> cascadeFramebuffers;
+    std::vector<nvrhi::FramebufferHandle> stillFramebuffers;
+    const auto makeFramebuffers = [this, layers](nvrhi::ITexture *array, std::vector<nvrhi::FramebufferHandle> &out)
+    {
+        out.reserve(layers);
+        for (std::uint32_t i = 0; i < layers; ++i)
+        {
+            nvrhi::FramebufferDesc framebufferDesc;
+            framebufferDesc.setDepthAttachment(
+                nvrhi::FramebufferAttachment().setTexture(array).setArraySlice(static_cast<nvrhi::ArraySlice>(i)));
+            nvrhi::FramebufferHandle framebuffer = _device->createFramebuffer(framebufferDesc);
+            if (framebuffer == nullptr)
+            {
+                Core::Log::Error("ShadowPass: failed to create the framebuffer for cascade {}.", i);
+                return false;
+            }
+            out.push_back(std::move(framebuffer));
+        }
+        return true;
+    };
+    if (!makeFramebuffers(texture, cascadeFramebuffers) || !makeFramebuffers(still, stillFramebuffers))
+    {
+        return false;
+    }
+
+    nvrhi::BindingSetDesc restoreSet;
+    restoreSet.addItem(nvrhi::BindingSetItem::Texture_SRV(0, still));
+    restoreSet.addItem(nvrhi::BindingSetItem::PushConstants(0, sizeof(RestorePush)));
+    nvrhi::BindingSetHandle restoreBindings = _device->createBindingSet(restoreSet, _restoreLayout);
+    if (restoreBindings == nullptr)
+    {
+        Core::Log::Error("ShadowPass: failed to create the still-depth restore binding set.");
+        return false;
+    }
+
+    // Only now, so a failure leaves what was there in use.
+    _cascadeTexture = std::move(texture);
+    _stillTexture = std::move(still);
+    _cascadeFramebuffers = std::move(cascadeFramebuffers);
+    _stillFramebuffers = std::move(stillFramebuffers);
+    _restoreSet = std::move(restoreBindings);
+    _builtLayers = layers;
     return true;
 }
 
@@ -318,7 +364,7 @@ ShadowPass::Stats ShadowPass::Render(nvrhi::ICommandList *commandList, const Sun
         return stats;
     }
 
-    const std::uint32_t cascadeCount = std::min<std::uint32_t>(fit.count, _builtCascades);
+    const std::uint32_t cascadeCount = std::min<std::uint32_t>(fit.count, _builtLayers);
     const std::span<const std::uint32_t> redraw(plan.redraw.data(), plan.redrawCount);
     const std::span<const std::uint32_t> movingRedraw(plan.movingRedraw.data(), plan.movingRedrawCount);
     for (const std::uint32_t cascade : redraw)

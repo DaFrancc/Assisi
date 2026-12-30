@@ -67,7 +67,8 @@ void MeshPass::UpdateFrameConstants(nvrhi::ICommandList *commandList, const Fram
     // scene pays one comparison against a constant.
     const SunShadowFrame &shadows = params.sunShadows;
     const LocalShadowFrame &local = params.localShadows;
-    const uint32_t cascadeCount = shadows.fit != nullptr ? shadows.fit->count : 0u;
+    const uint32_t cascadeCount = shadows.fit != nullptr ? shadows.fit->CascadeCount() : 0u;
+    const uint32_t mapCount = shadows.fit != nullptr ? shadows.fit->count : 0u;
     constants.shadowCounts = glm::uvec4(cascadeCount, shadows.sunLightIndex,
                                         static_cast<uint32_t>(shadows.settings.filter),
                                         static_cast<uint32_t>(params.shadowDebugView));
@@ -76,13 +77,15 @@ void MeshPass::UpdateFrameConstants(nvrhi::ICommandList *commandList, const Fram
     // and neither should pay for the other's lookup.
     constants.localShadowCounts = glm::uvec4(static_cast<uint32_t>(local.settings.filter), local.active ? 1u : 0u,
                                              local.pcss ? 1u : 0u, 0u);
-    for (uint32_t i = 0; i < kMaxShadowCascades; ++i)
+    constants.sunMaps =
+        glm::uvec4(mapCount - cascadeCount, shadows.fit != nullptr ? shadows.fit->partialMask : 0u, 0u, 0u);
+    for (uint32_t i = 0; i < kMaxSunShadowMaps; ++i)
     {
         constants.shadowCascade[i] = glm::vec4(0.f);
         constants.shadowViewProjection[i] = glm::mat4(1.f);
     }
     const glm::mat4 fromSampler = glm::translate(glm::mat4(1.f), shadows.sampledFrom);
-    for (uint32_t i = 0; i < cascadeCount && i < kMaxShadowCascades; ++i)
+    for (uint32_t i = 0; i < mapCount && i < kMaxSunShadowMaps; ++i)
     {
         const ShadowCascade &cascade = shadows.fit->cascades[i];
         // w is the cascade's depth range in world units, which is what turns the

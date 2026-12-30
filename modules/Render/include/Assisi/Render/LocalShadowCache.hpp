@@ -258,6 +258,11 @@ public:
     /// no longer holds them.
     void Clear();
 
+    /// @brief Measure every recorded place from elsewhere: what stood at a point
+    /// stands at the point plus @p offset from now on. A caster that has come to
+    /// rest is not reported again, so nothing else would correct where it is.
+    void Shift(const glm::vec3 &offset);
+
 private:
     struct Record
     {

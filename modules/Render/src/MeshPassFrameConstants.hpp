@@ -81,7 +81,11 @@ struct MeshPassFrameConstants
     /// which is quoted over the selected filter's radius; this path's kernel is
     /// always the Vogel disk.
     glm::vec4 shadowPcss;
-    /// One record per cascade: x = the view-space distance it ends at (what the
+    /// x = how many zoom maps follow the cascades in the two arrays below,
+    /// y = the cascades a surface may be outside of, a bit each (see
+    /// CascadeFit::partialMask), z and w unused.
+    glm::uvec4 sunMaps;
+    /// One record per cascade: x = the distance from the camera it ends at (what the
     /// shader selects on), y = its constant depth bias already in the [0, 1]
     /// depth the shader compares in, z = its normal offset in world units,
     /// w = the world span of its depth range, which is also how wide its ortho
@@ -94,11 +98,11 @@ struct MeshPassFrameConstants
     /// float array to a 16-byte stride anyway, so three of them would cost the
     /// same and read as three places to keep in step instead of one. Entries
     /// past the live count are unread.
-    std::array<glm::vec4, kMaxShadowCascades> shadowCascade;
+    std::array<glm::vec4, kMaxSunShadowMaps> shadowCascade;
     /// World space to each cascade's clip space. Last because it is the only
     /// member whose size is not one lane, and appending keeps every offset
     /// above it fixed.
-    std::array<glm::mat4, kMaxShadowCascades> shadowViewProjection;
+    std::array<glm::mat4, kMaxSunShadowMaps> shadowViewProjection;
     /// The level's fog (see FogConstants); view.x is zero without one, and the
     /// shader then takes none of it. After the cascades so mesh.vert's copy,
     /// which never reads it, can stop short of it.
@@ -136,7 +140,8 @@ ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowCounts, indirectSpecular);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, localShadowCounts, shadowCounts);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowParams, localShadowCounts);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowPcss, shadowParams);
-ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowCascade, shadowPcss);
+ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, sunMaps, shadowPcss);
+ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowCascade, sunMaps);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowViewProjection, shadowCascade);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, fog, shadowViewProjection);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, fogVolumes, fog);

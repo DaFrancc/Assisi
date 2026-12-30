@@ -4,6 +4,8 @@
 #include <Assisi/Math/Float.hpp>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 
 namespace Assisi::Render
@@ -26,47 +28,62 @@ glm::vec3 SafeDirection(const glm::vec3 &direction)
 ///
 /// Exactly, never within a tolerance: the splits are recomputed from unchanged
 /// inputs by the same arithmetic every frame, so any difference at all is a
-/// changed field of view, clip range or setting the kept map was not fitted for.
+/// changed clip range or setting the kept map was not fitted for.
 bool SameSplits(const ShadowCascade &lhs, const ShadowCascade &rhs)
 {
     return lhs.splitNearView == rhs.splitNearView && lhs.splitFarView == rhs.splitFarView;
 }
 
-/// Whether @p candidate's sphere lies inside the box @p kept's map covers.
+/// Whether a sphere lies inside the box @p kept's map covers.
 ///
 /// Tested in the kept map's own clip space, where its box is [-1, 1] across and
 /// [0, 1] along the light. The projection is orthographic, so a sphere maps to
 /// an axis-aligned box of the radius over the extent across, and the radius over
 /// the depth range along.
-bool Contains(const ShadowCascade &kept, const ShadowCascade &candidate)
+bool Contains(const ShadowCascade &kept, const glm::vec3 &center, float radius)
 {
-    if (!(kept.extent > 0.f) || candidate.radius > kept.extent)
+    if (!(kept.extent > 0.f) || radius > kept.extent)
     {
         return false;
     }
-    const glm::vec4 clip = kept.viewProjection * glm::vec4(candidate.center, 1.f);
-    const float across = candidate.radius / kept.extent;
-    const float along = candidate.radius / kept.depthRange;
+    const glm::vec4 clip = kept.viewProjection * glm::vec4(center, 1.f);
+    const float across = radius / kept.extent;
+    const float along = radius / kept.depthRange;
     return std::abs(clip.x) + across <= 1.f && std::abs(clip.y) + across <= 1.f && clip.z - along >= 0.f &&
            clip.z + along <= 1.f;
 }
+
+/// The share of its margin a map has to have left. With less, it is drawn ahead
+/// of need where nothing else wants the frame: enough that a runner's nearest
+/// maps are ready in time, and little enough that a walk is not redrawn for
+/// margin it never uses.
+constexpr float kRoomLeft = 0.2f;
+
+/// How far past the tolerated drift the sun may turn before a map is no longer
+/// worth waiting with. A day of ten minutes stays well inside it with every map
+/// taking turns; one of seconds does not, and is drawn whole every frame.
+constexpr float kMostDriftOverTolerance = 16.f;
+
+/// A zoom map this much larger than the view now needs is too coarse to keep.
+constexpr float kTooCoarse = 1.4f;
+
+/// Puts every place outside the map, for one that holds nothing yet.
+const glm::mat4 kNowhere{glm::vec4{0.f}, glm::vec4{0.f}, glm::vec4{0.f}, glm::vec4{2.f, 2.f, 2.f, 1.f}};
+
+constexpr std::uint32_t Bit(std::uint32_t index)
+{
+    return 1u << index;
+}
 } // namespace
 
-bool SunShadowCadence::WithinTolerance(const Slice &slice, const ShadowCascade &candidate,
-                                       const glm::vec3 &lightDirection, float driftTexels)
+SunShadowCadence::Fitness SunShadowCadence::Judge(const Slice &slice, const ShadowCascade &candidate, bool zoomMap,
+                                                  const glm::vec3 &lightDirection, float driftTexels)
 {
-    if (!SameSplits(slice.cascade, candidate))
+    // A zoom map's splits follow the field of view, so while a scope is raised
+    // they change every frame; where it reaches is what counts for one.
+    if (!slice.valid || (!zoomMap && !SameSplits(slice.cascade, candidate)))
     {
-        return false;
-    }
-
-    // The map covers the slice with a margin (see kCascadePadding), so it stays
-    // right for as long as the slice the camera now sees is inside it. The
-    // candidate's own snapped centre does not matter: the kept map is sampled
-    // through its own matrix, on its own texel lattice.
-    if (!Contains(slice.cascade, candidate))
-    {
-        return false;
+        return Fitness::Useless;
     }
 
     // Measured against the texel of the depth actually held rather than the
@@ -79,13 +96,147 @@ bool SunShadowCadence::WithinTolerance(const Slice &slice, const ShadowCascade &
     // times that range.
     //
     // It trips every cascade at once, and that is arithmetic rather than an
-    // oversight. A cascade's depth range is twice its radius and its texel is
-    // twice its radius over the resolution, so the ratio between them is the
+    // oversight. A cascade's depth range is twice its extent and its texel is
+    // twice its extent over the resolution, so the ratio between them is the
     // resolution in every cascade alike — the same identity that lets one bias
-    // setting hold across all of them. Only the centre term above separates the
+    // setting hold across all of them. Only where the camera is separates the
     // cascades' cadences.
-    const float rotation = Math::AngleBetween(slice.lightDirection, lightDirection);
-    return rotation * slice.cascade.depthRange <= allowance;
+    const float drift = Math::AngleBetween(slice.lightDirection, lightDirection) * slice.cascade.depthRange;
+    if (drift > allowance * kMostDriftOverTolerance)
+    {
+        return Fitness::Useless;
+    }
+
+    // The map covers its sphere with a margin (see kCascadePadding), so it stays
+    // right for as long as the sphere the camera now needs is inside it. The
+    // candidate's own snapped centre does not matter: the kept map is sampled
+    // through its own matrix, on its own texel lattice.
+    const bool coarse = zoomMap && slice.cascade.extent > candidate.extent * kTooCoarse;
+    if (drift > allowance || coarse || !Contains(slice.cascade, candidate.center, candidate.radius))
+    {
+        return Fitness::Late;
+    }
+    const float roomy = candidate.radius + (candidate.extent - candidate.radius) * kRoomLeft;
+    return Contains(slice.cascade, candidate.center, roomy) ? Fitness::Current : Fitness::Early;
+}
+
+SunShadowCadence::Queue SunShadowCadence::Sort(const SunShadowCadenceFrame &frame, const CascadeFit &candidate,
+                                               const glm::vec3 &lightDirection) const
+{
+    Queue queue;
+    if (!frame.settings.enabled)
+    {
+        queue.now = ShadowViewBits(candidate.count);
+        return queue;
+    }
+    const std::uint32_t cascades = candidate.CascadeCount();
+    for (std::uint32_t i = 0; i < candidate.count; ++i)
+    {
+        const bool zoomMap = i >= cascades;
+        switch (Judge(_slices[i], candidate.cascades[i], zoomMap, lightDirection, frame.settings.driftTexels))
+        {
+        case Fitness::Useless:
+            // The cascades under a zoom map shadow all it would.
+            (zoomMap ? queue.late : queue.now) |= Bit(i);
+            break;
+        case Fitness::Late:
+            // The farthest cascade is what stands in for every other, so a
+            // place it does not hold would have no shadow at all.
+            (i + 1u == cascades ? queue.now : queue.late) |= Bit(i);
+            break;
+        case Fitness::Early:
+            queue.early |= Bit(i);
+            break;
+        case Fitness::Current:
+            break;
+        }
+    }
+    return queue;
+}
+
+void SunShadowCadence::Invalidate(std::span<const ShadowMover> changed, const CascadeFit &candidate, Queue &queue)
+{
+    // The volume a caster has to reach to matter to each slice — the slice's
+    // own, not the candidate's, because a slice being kept is a slice whose
+    // depth is what the caster would be missing from.
+    std::array<Geometry::BoundingSphere, kMaxSunShadowMaps> volumes{};
+    for (std::uint32_t i = 0; i < candidate.count; ++i)
+    {
+        volumes[i] = CascadeVolumeBounds(_slices[i].cascade);
+    }
+
+    // A caster changing sides is the only motion a still layer answers to. Its
+    // sphere already covers both the pose the layer holds it at and the one it
+    // takes, so a caster leaving the layer is erased from where it was, not
+    // only drawn where it went.
+    for (const ShadowMover &mover : changed)
+    {
+        for (std::uint32_t i = 0; i < candidate.count; ++i)
+        {
+            if (!_slices[i].valid || (queue.now & Bit(i)) != 0u ||
+                !CasterReachesShadowedVolume(mover.worldSphere, volumes[i], _slices[i].lightDirection))
+            {
+                continue;
+            }
+            ++_stats.dirtiedByMotion;
+            if (i < candidate.CascadeCount())
+            {
+                queue.now |= Bit(i);
+                continue;
+            }
+            // A zoom map gives way to the cascades under it, which are drawn
+            // this frame, and comes back when its turn does.
+            const std::uint32_t waited = _slices[i].waited;
+            _slices[i] = Slice{};
+            _slices[i].waited = waited;
+            _movingSignature[i] = 0;
+            queue.late |= Bit(i);
+        }
+    }
+}
+
+std::uint32_t SunShadowCadence::TakeTurn(const Queue &queue, std::uint32_t count)
+{
+    std::uint32_t drawn = queue.now;
+    for (const std::uint32_t waiting : {queue.late, queue.early})
+    {
+        if (drawn != 0u)
+        {
+            break;
+        }
+        std::uint32_t chosen = count;
+        for (std::uint32_t i = 0; i < count; ++i)
+        {
+            if ((waiting & Bit(i)) != 0u && (chosen == count || _slices[i].waited > _slices[chosen].waited))
+            {
+                chosen = i;
+            }
+        }
+        drawn = chosen < count ? Bit(chosen) : 0u;
+    }
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
+        const bool queued = ((queue.late | queue.early) & ~drawn & Bit(i)) != 0u;
+        _slices[i].waited = queued ? _slices[i].waited + 1u : 0u;
+    }
+    _stats.waiting = static_cast<std::uint32_t>(std::popcount(queue.late & ~drawn));
+    return drawn;
+}
+
+ShadowCascade SunShadowCadence::Published(const CascadeFit &candidate, std::uint32_t index) const
+{
+    const Slice &slice = _slices[index];
+    if (index < candidate.CascadeCount())
+    {
+        return slice.cascade;
+    }
+    // Where a zoom map is read follows the view it is read for; what is in it
+    // is still the depth it was drawn with.
+    ShadowCascade published = slice.valid ? slice.cascade : candidate.cascades[index];
+    published.viewProjection = slice.valid ? slice.cascade.viewProjection : kNowhere;
+    published.splitNearView = candidate.cascades[index].splitNearView;
+    published.splitFarView = candidate.cascades[index].splitFarView;
+    return published;
 }
 
 void SunShadowCadence::Forget()
@@ -95,13 +246,20 @@ void SunShadowCadence::Forget()
     _stats = SunShadowCadenceStats{};
 }
 
+void SunShadowCadence::Shift(const glm::vec3 &offset)
+{
+    for (Slice &slice : _slices)
+    {
+        slice.cascade.center += offset;
+        slice.cascade.viewProjection = glm::translate(slice.cascade.viewProjection, -offset);
+    }
+}
+
 void SunShadowCadence::Plan(const SunShadowCadenceFrame &frame, const CascadeFit &candidate, SunShadowCadencePlan &out)
 {
     _stats = SunShadowCadenceStats{};
     out = SunShadowCadencePlan{};
-
-    const std::uint32_t count = std::min<std::uint32_t>(candidate.count, kMaxShadowCascades);
-    if (count == 0)
+    if (candidate.count == 0)
     {
         // Nothing is fitted, so nothing holds depth worth keeping. Dropping the
         // slices here is what stops a cascade fitted before the sun went out
@@ -109,55 +267,24 @@ void SunShadowCadence::Plan(const SunShadowCadenceFrame &frame, const CascadeFit
         Forget();
         return;
     }
-    out.fit.count = count;
+    out.fit.count = candidate.count;
+    out.fit.zoomCount = candidate.zoomCount;
+
+    // Nothing says what changed around a map while it was not asked for.
+    for (std::uint32_t i = candidate.count; i < kMaxSunShadowMaps; ++i)
+    {
+        _slices[i] = Slice{};
+        _movingSignature[i] = 0;
+    }
 
     const glm::vec3 lightDirection = SafeDirection(frame.lightDirection);
+    Queue queue = Sort(frame, candidate, lightDirection);
+    Invalidate(frame.invalidations, candidate, queue);
+    const std::uint32_t drawn = TakeTurn(queue, candidate.count);
 
-    // Which cascades this frame must draw, as a mask so one dirtied twice is
-    // still drawn once. First pass: what the fit and the sun have done.
-    std::uint32_t dirty = 0;
-    for (std::uint32_t i = 0; i < count; ++i)
+    for (std::uint32_t i = 0; i < candidate.count; ++i)
     {
-        const Slice &slice = _slices[i];
-        if (!frame.settings.enabled || !slice.valid ||
-            !WithinTolerance(slice, candidate.cascades[i], lightDirection, frame.settings.driftTexels))
-        {
-            dirty |= 1u << i;
-        }
-    }
-
-    // The volume a caster has to reach to matter to each slice — the slice's
-    // own, not the candidate's, because a slice being kept is a slice whose
-    // depth is what the caster would be missing from.
-    std::array<Geometry::BoundingSphere, kMaxShadowCascades> volumes{};
-    for (std::uint32_t i = 0; i < count; ++i)
-    {
-        volumes[i] = CascadeVolumeBounds(_slices[i].cascade);
-    }
-
-    // A caster changing sides is the only motion a still layer answers to. Its
-    // sphere already covers both the pose the layer holds it at and the one it
-    // takes, so a caster leaving the layer is erased from where it was, not
-    // only drawn where it went.
-    for (const ShadowMover &changed : frame.invalidations)
-    {
-        for (std::uint32_t i = 0; i < count; ++i)
-        {
-            if (!_slices[i].valid || (dirty & (1u << i)) != 0u)
-            {
-                continue;
-            }
-            if (CasterReachesShadowedVolume(changed.worldSphere, volumes[i], _slices[i].lightDirection))
-            {
-                dirty |= 1u << i;
-                ++_stats.dirtiedByMotion;
-            }
-        }
-    }
-
-    for (std::uint32_t i = 0; i < count; ++i)
-    {
-        if ((dirty & (1u << i)) != 0u)
+        if ((drawn & Bit(i)) != 0u)
         {
             _slices[i] = Slice{.cascade = candidate.cascades[i],
                                .lightDirection = lightDirection,
@@ -166,7 +293,6 @@ void SunShadowCadence::Plan(const SunShadowCadenceFrame &frame, const CascadeFit
             // The sampled slice is copied whole from the new still depth, which
             // carries no movers until they are drawn over it again.
             _movingSignature[i] = 0;
-            volumes[i] = CascadeVolumeBounds(_slices[i].cascade);
             out.redraw[out.redrawCount++] = i;
             ++_stats.redrawn;
         }
@@ -174,14 +300,31 @@ void SunShadowCadence::Plan(const SunShadowCadenceFrame &frame, const CascadeFit
         {
             ++_stats.kept;
         }
-        out.fit.cascades[i] = _slices[i].cascade;
-        out.ageFrames[i] = frame.frameIndex - _slices[i].drawFrame;
+        out.fit.cascades[i] = Published(candidate, i);
+        out.ageFrames[i] = _slices[i].valid ? frame.frameIndex - _slices[i].drawFrame : 0u;
+        if (i < candidate.CascadeCount() &&
+            !Contains(_slices[i].cascade, candidate.cascades[i].center, candidate.cascades[i].radius))
+        {
+            out.fit.partialMask |= Bit(i);
+        }
     }
 
-    // The movers. Walked as movers times cascades, like the rest of this, and
-    // on a frame they stand where they stood nothing is drawn.
-    std::array<std::uint64_t, kMaxShadowCascades> signature{};
-    for (const ShadowMover &mover : frame.dynamic)
+    PlanMovers(frame.dynamic, out);
+}
+
+void SunShadowCadence::PlanMovers(std::span<const ShadowMover> dynamic, SunShadowCadencePlan &out)
+{
+    const std::uint32_t count = out.fit.count;
+    std::array<Geometry::BoundingSphere, kMaxSunShadowMaps> volumes{};
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
+        volumes[i] = CascadeVolumeBounds(_slices[i].cascade);
+    }
+
+    // Walked as movers times cascades, like the rest of this, and on a frame
+    // they stand where they stood nothing is drawn.
+    std::array<std::uint64_t, kMaxSunShadowMaps> signature{};
+    for (const ShadowMover &mover : dynamic)
     {
         const std::uint64_t contribution = ShadowMoverSignature(mover);
         for (std::uint32_t i = 0; i < count; ++i)

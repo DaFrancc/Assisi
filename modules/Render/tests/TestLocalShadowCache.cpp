@@ -639,6 +639,34 @@ TEST_CASE("Mobility: a caster's first moved frame demotes it, and it invalidates
     CHECK(glm::length(span.center - glm::vec3(6.f, 0.f, 0.f)) + 1.f <= span.radius + 0.001f);
 }
 
+TEST_CASE("Mobility: measuring from elsewhere moves every recorded place")
+{
+    ShadowCasterMobility mobility;
+    std::vector<ShadowMover> dynamic;
+    std::vector<ShadowMover> invalidate;
+    mobility.NoteBaked(CasterAt(1, glm::vec3(0.f)));
+    mobility.NoteBaked(CasterAt(2, glm::vec3(3.f, 0.f, 0.f)));
+    mobility.Update(1, 4, std::vector<ShadowMover>{CasterAt(7, glm::vec3(6.f, 0.f, 0.f))}, dynamic, invalidate);
+    mobility.Drop(1);
+
+    const glm::vec3 offset(-512.f, 0.f, 512.f);
+    mobility.Shift(offset);
+
+    // One that stopped is not reported again: it is drawn, and settles, where it
+    // stands as measured now. One that is gone is cleared from there too.
+    mobility.Update(2, 4, {}, dynamic, invalidate);
+    REQUIRE(dynamic.size() == 1);
+    CHECK(dynamic[0].worldSphere.center == glm::vec3(6.f, 0.f, 0.f) + offset);
+    REQUIRE(invalidate.size() == 1);
+    CHECK(invalidate[0].worldSphere.center == offset);
+
+    // And one still in the still layers leaves them from where it is now.
+    mobility.Update(3, 4, std::vector<ShadowMover>{CasterAt(2, glm::vec3(3.f, 0.f, 0.f) + offset)}, dynamic,
+                    invalidate);
+    REQUIRE(invalidate.size() == 1);
+    CHECK(glm::distance(invalidate[0].worldSphere.center, glm::vec3(3.f, 0.f, 0.f) + offset) < 1e-3f);
+}
+
 TEST_CASE("Mobility: a caster never baked invalidates only where it now stands")
 {
     ShadowCasterMobility mobility;

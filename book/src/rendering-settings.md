@@ -167,7 +167,8 @@ The sun's shadow, under `shadows.sun`:
 
 - **`cascades`** and **`maxDistance`**: your game can start players with other
   values than these, with `sunShadowCascades` and `sunShadowDistance` in
-  [`game.json`](game-settings.md#gamejson).
+  [`game.json`](game-settings.md#gamejson). A zoomed-in view reaches past
+  `maxDistance`; see [Zooming in](rendering-shadows.md#zooming-in).
 - **`splitLambda`** sets where the cascades split. `1` makes each cascade a fixed
   number of times longer than the one before it, which keeps every boundary the
   same size; `0` makes them all the same length.

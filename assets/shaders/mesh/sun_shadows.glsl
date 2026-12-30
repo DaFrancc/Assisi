@@ -1,5 +1,6 @@
-// The sun's cascaded shadow: one array slice per cascade, each an orthographic
-// map fitted to a slice of the camera's view distance.
+// The sun's cascaded shadow: one array slice per map, each orthographic. The
+// cascades come first, each around the camera out to a distance, then the zoom
+// maps, which lie over the far part of a zoomed-in view.
 //
 // Each texel the filter reads is compared against the receiver's own plane at
 // that texel (see shadow_filters.glsl), which is what keeps a surface the sun
@@ -257,63 +258,157 @@ ShadowProbe ProbeCascade(uint cascade, ShadowSurface surface)
     return probe;
 }
 
-// The cascade covering @p viewDepth: the number of splits at or below it,
-// counted without a break so the loop stays uniform.
-uint SelectCascade(float viewDepth)
+// No map holds the place: nothing recorded, so lit.
+const uint kNoSunMap = 0xFFFFFFFFu;
+
+// How far a surface is from the camera, which is what the maps are cut up by.
+float SunMapDistance()
 {
-    uint cascadeCount = uFrame.shadowCounts.x;
-    uint cascade      = 0u;
-    for (uint i = 0u; i + 1u < cascadeCount; ++i)
-    {
-        cascade += viewDepth >= uFrame.shadowCascade[i].x ? 1u : 0u;
-    }
-    return cascade;
+    return length(vWorldPos - uFrame.cameraPosition.xyz);
 }
 
-// The sun's visibility, blended over the end of each cascade into the next.
-float SunVisibility(uint cascade, ShadowSurface surface)
+// Whether @p map holds this surface and what its filter reads around it.
+bool InSunMap(uint map)
 {
-    uint  cascadeCount = uFrame.shadowCounts.x;
-    float viewDepth    = abs(vViewZ);
+    const float kEdgeTexels = 4.0;
+    float edge  = kEdgeTexels / float(textureSize(uShadowCascades, 0).x);
+    vec3  coord = ShadowCoord(map, vWorldPos);
+    return all(greaterThan(coord, vec3(edge, edge, 0.0))) && all(lessThan(coord, vec3(1.0 - edge, 1.0 - edge, 1.0)));
+}
 
-    // Past the last cascade the blend band has already faded to lit.
-    if (viewDepth >= uFrame.shadowCascade[cascadeCount - 1u].x)
+// The first cascade from @p cascade on that holds this surface. Only one that
+// is waiting to be drawn has to be asked.
+uint HeldCascade(uint cascade)
+{
+    for (uint i = cascade; i < uFrame.shadowCounts.x; ++i)
+    {
+        if ((uFrame.sunMaps.y & (1u << i)) == 0u || InSunMap(i))
+        {
+            return i;
+        }
+    }
+    return kNoSunMap;
+}
+
+// The first cascade the zoom maps take over from. As many as there are of them.
+uint FirstZoomedCascade()
+{
+    return uFrame.shadowCounts.x - uFrame.sunMaps.x;
+}
+
+// Where @p map starts being read.
+float SunMapNear(uint map)
+{
+    uint cascade = map == uFrame.shadowCounts.x ? FirstZoomedCascade() : map;
+    return cascade == 0u ? 0.0 : uFrame.shadowCascade[cascade - 1u].x;
+}
+
+// The zoom map over this surface, where it is @p distance from the camera.
+uint SelectZoomMap(float distance)
+{
+    uint first = uFrame.shadowCounts.x;
+    uint end   = first + uFrame.sunMaps.x;
+    if (distance < SunMapNear(first))
+    {
+        return kNoSunMap;
+    }
+    for (uint i = first; i < end; ++i)
+    {
+        if (distance < uFrame.shadowCascade[i].x)
+        {
+            return InSunMap(i) ? i : kNoSunMap;
+        }
+    }
+    return kNoSunMap;
+}
+
+// The map this surface is shadowed from: a zoom map where one holds it, else
+// the cascade its distance falls in. The cascade is the number of splits at or
+// below the distance, counted without a break so the loop stays uniform.
+uint SelectSunMap()
+{
+    float distance     = SunMapDistance();
+    uint  cascadeCount = uFrame.shadowCounts.x;
+    if (uFrame.sunMaps.x > 0u)
+    {
+        uint zoomed = SelectZoomMap(distance);
+        if (zoomed != kNoSunMap)
+        {
+            return zoomed;
+        }
+    }
+    if (distance >= uFrame.shadowCascade[cascadeCount - 1u].x)
+    {
+        return kNoSunMap;
+    }
+    uint cascade = 0u;
+    for (uint i = 0u; i + 1u < cascadeCount; ++i)
+    {
+        cascade += distance >= uFrame.shadowCascade[i].x ? 1u : 0u;
+    }
+    return HeldCascade(cascade);
+}
+
+// The map that takes over where @p map ends, or none where the shadows end.
+uint NextSunMap(uint map)
+{
+    uint cascadeCount = uFrame.shadowCounts.x;
+    if (map >= cascadeCount)
+    {
+        return map + 1u < cascadeCount + uFrame.sunMaps.x ? map + 1u : kNoSunMap;
+    }
+    if (uFrame.sunMaps.x > 0u && map + 1u == FirstZoomedCascade() && InSunMap(cascadeCount))
+    {
+        return cascadeCount;
+    }
+    return map + 1u < cascadeCount ? HeldCascade(map + 1u) : kNoSunMap;
+}
+
+// The sun's visibility through @p map, blended over the end of its stretch into
+// the next, and over the end of the last into lit.
+float SunVisibility(uint map, ShadowSurface surface)
+{
+    if (map == kNoSunMap)
     {
         return 1.0;
     }
 
-    float visibility = SampleCascade(cascade, surface);
-
-    float splitFar  = uFrame.shadowCascade[cascade].x;
-    float splitNear = cascade == 0u ? 0.0 : uFrame.shadowCascade[cascade - 1u].x;
-    float band      = (splitFar - splitNear) * uFrame.shadowParams.y;
-    if (band > 0.0 && viewDepth > splitFar - band)
+    float visibility = SampleCascade(map, surface);
+    float distance   = SunMapDistance();
+    float end        = uFrame.shadowCascade[map].x;
+    float band       = (end - SunMapNear(map)) * uFrame.shadowParams.y;
+    if (!(band > 0.0 && distance > end - band))
     {
-        float t = clamp((viewDepth - (splitFar - band)) / band, 0.0, 1.0);
-        if (cascade + 1u < cascadeCount)
-        {
-            // Blend toward the darker of the two: the coarser cascade can only
-            // miss occluders, never add them. Nothing to blend below zero.
-            if (visibility > 0.0)
-            {
-                float next = SampleCascade(cascade + 1u, surface);
-                visibility = mix(visibility, min(visibility, next), t);
-            }
-        }
-        else
-        {
-            visibility = mix(visibility, 1.0, t);
-        }
+        return visibility;
     }
 
+    float t    = clamp((distance - (end - band)) / band, 0.0, 1.0);
+    uint  next = NextSunMap(map);
+    if (next == kNoSunMap)
+    {
+        return mix(visibility, 1.0, t);
+    }
+    // Only a zoom map after a cascade is the finer of the two.
+    if (next >= uFrame.shadowCounts.x && map < uFrame.shadowCounts.x)
+    {
+        return mix(visibility, SampleCascade(next, surface), t);
+    }
+    // Blend toward the darker of the two: the coarser map can only miss
+    // occluders, never add them. Nothing to blend below zero.
+    if (visibility > 0.0)
+    {
+        visibility = mix(visibility, min(visibility, SampleCascade(next, surface)), t);
+    }
     return visibility;
 }
 
 // Flat tints for the cascade debug view, one per slice, as many as the frame
-// constants hold cascades: red, green, blue, yellow, magenta, cyan, orange, grey.
-const vec3 kCascadeTints[8] = vec3[8](vec3(1.0, 0.45, 0.45), vec3(0.45, 1.0, 0.45), vec3(0.45, 0.6, 1.0),
+// constants hold maps: red, green, blue, yellow, magenta, cyan, orange, grey,
+// then brown and teal, which a zoom map can only take after eight cascades.
+const vec3 kCascadeTints[10] = vec3[10](vec3(1.0, 0.45, 0.45), vec3(0.45, 1.0, 0.45), vec3(0.45, 0.6, 1.0),
                                       vec3(1.0, 0.95, 0.45), vec3(1.0, 0.45, 1.0), vec3(0.45, 1.0, 1.0),
-                                      vec3(1.0, 0.7, 0.3), vec3(0.75, 0.75, 0.75));
+                                      vec3(1.0, 0.7, 0.3), vec3(0.75, 0.75, 0.75),
+                                      vec3(0.7, 0.5, 0.35), vec3(0.4, 0.75, 0.65));
 
 vec3 CascadeTint(uint cascade)
 {

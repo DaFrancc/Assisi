@@ -4,7 +4,8 @@
 /// @file ShadowPass.hpp
 /// @brief The sun's cascade array, and the strategy that fills it.
 ///
-/// Two texture arrays, one slice per cascade in each, one framebuffer each: the
+/// Two texture arrays, one slice per cascade in each and two more once a view
+/// has zoomed in (see ReserveZoomMaps), one framebuffer each: the
 /// still casters' depth, and the slice the shader reads, which is that with the
 /// moving casters drawn over it (see Render). The drawing
 /// itself belongs to ShadowDepthRenderer, which knows nothing about cascades —
@@ -95,11 +96,11 @@ public:
         std::uint32_t drawCalls = 0; ///< drawIndexedIndirect calls issued — one per cascade with anything in it.
         std::uint32_t culled = 0;    ///< Caster-cascade pairs no cascade drew, classification and frustum together.
 
-        /// Casters each cascade drew, nearest first. The split @ref instances
+        /// Casters each cascade drew, nearest first, then each zoom map. The split @ref instances
         /// sums away: a near cascade covering a courtyard and a far one covering
         /// the district cost very differently, and only the per-cascade figure
         /// says which of them a rise in the total came from.
-        std::array<std::uint32_t, kMaxShadowCascades> cascadeCasters{};
+        std::array<std::uint32_t, kMaxSunShadowMaps> cascadeCasters{};
 
         /// Cascades whose movers were drawn again over their still depth.
         std::uint32_t moverCascades = 0;
@@ -159,8 +160,18 @@ public:
     /// the rule about which of them force a reallocation.
     [[nodiscard]] std::uint32_t AllocationGeneration() const { return _allocationGeneration; }
 
-private:
+    /// @brief Make room for the zoom maps after the cascades, keeping what the
+    /// cascades hold. Does nothing where there is room already.
+    ///
+    /// Taken the first time a view zooms in rather than with the cascades, so a
+    /// game that never does pays no memory for it.
+    /// @return whether there is room.
+    [[nodiscard]] bool ReserveZoomMaps(nvrhi::ICommandList *commandList);
+
+  private:
     [[nodiscard]] bool RebuildTargets();
+    /// @brief Replace both arrays with ones of @p layers slices.
+    [[nodiscard]] bool AllocateTargets(std::uint32_t layers);
     [[nodiscard]] bool RebuildPipeline();
     /// @brief The handles as the renderer wants them, one per pipeline class.
     [[nodiscard]] ShadowPipelines PipelineSet() const;
@@ -188,7 +199,7 @@ private:
     // The cascade array, and one framebuffer per slice. Empty while inactive.
     nvrhi::TextureHandle _cascadeTexture;
     std::vector<nvrhi::FramebufferHandle> _cascadeFramebuffers;
-    // The still layers, one slice per cascade: the still casters' depth alone,
+    // The still layers, one slice per map: the still casters' depth alone,
     // which the read slices above are put back from. Empty while inactive.
     nvrhi::TextureHandle _stillTexture;
     std::vector<nvrhi::FramebufferHandle> _stillFramebuffers;
@@ -208,9 +219,14 @@ private:
     bool _active = false;
     // Whether Stats::cascadeCasters is filled. See SetCascadeCountsEnabled.
     bool _cascadeCounts = false;
+    // Whether the zoom maps were refused memory, so it is not asked for again
+    // every frame.
+    bool _zoomMapsRefused = false;
     // What the current allocation was built for, so Configure can tell an edit
     // that needs a reallocation from one that only needs a pipeline rebuild.
     std::uint32_t _builtCascades = 0;
+    /// Slices in each array: the cascades, and the zoom maps once reserved.
+    std::uint32_t _builtLayers = 0;
     std::uint32_t _builtResolution = 0;
     // Bumped by every allocation and every release. See AllocationGeneration.
     std::uint32_t _allocationGeneration = 0;
@@ -223,10 +239,10 @@ private:
     mutable std::vector<ShadowDepthTarget> _scratchTargets;
     mutable std::vector<ShadowCaster> _stillCasters;
     mutable std::vector<ShadowCaster> _movingCasters;
-    // Per cascade, which tiles of its read slice movers were last drawn into, a
+    // Per map, which tiles of its read slice movers were last drawn into, a
     // byte per tile row-major: what has to be put back before they are drawn
     // again. Cleared by a whole-slice copy.
-    mutable std::array<std::vector<std::uint8_t>, kMaxShadowCascades> _moverTiles;
+    mutable std::array<std::vector<std::uint8_t>, kMaxSunShadowMaps> _moverTiles;
 };
 
 } // namespace Assisi::Render

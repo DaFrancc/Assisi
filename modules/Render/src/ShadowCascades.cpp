@@ -27,6 +27,9 @@ constexpr float kMinSliceLength = 1.0e-6f;
 /// here straight from a hand-edited level file.
 constexpr glm::vec3 kFallbackLightDirection{0.f, -1.f, 0.f};
 
+/// tan(fovY / 2) of a view that is not zoomed in: 60 degrees, a camera's default.
+constexpr float kUnzoomedTanHalfFovY = 0.5773503f;
+
 glm::vec3 SafeLightDirection(const glm::vec3 &direction)
 {
     const float lengthSq = glm::dot(direction, direction);
@@ -190,6 +193,109 @@ glm::vec3 SnapToTexelGrid(const glm::vec3 &center, const glm::mat4 &lightRotatio
     return glm::vec3(glm::transpose(lightRotation) * glm::vec4(lightSpace, 1.f));
 }
 
+float ZoomReach(float shadowDistance, float tanHalfFovY)
+{
+    if (!(tanHalfFovY > 0.f))
+    {
+        return shadowDistance;
+    }
+    const float zoom = std::max(kUnzoomedTanHalfFovY / tanHalfFovY, 1.f);
+    return std::max(shadowDistance, std::min(shadowDistance * zoom, kMaxZoomReach));
+}
+
+namespace
+{
+/// The light's own axes, which every map of a frame is laid out on.
+struct LightBasis
+{
+    glm::mat4 rotation{1.f};
+    glm::vec3 direction{0.f};
+};
+
+/// The stretch of distance from the camera a map is read over.
+struct Stretch
+{
+    float near = 0.f;
+    float far = 0.f;
+};
+
+/// A map of @p resolution texels a side over @p sphere and @p padding of its
+/// radius around it.
+ShadowCascade FitMap(const LightBasis &light, const Geometry::BoundingSphere &sphere, float padding,
+                     const Stretch &stretch, std::uint32_t resolution)
+{
+    // The box is the padded sphere, the same size along the light as across
+    // it, so the depth range equals the box's width — the identity the
+    // shader's contact-hardening scale rests on.
+    const float extent = sphere.radius * (1.f + padding);
+
+    // The box is 2 * extent across and `resolution` texels wide, so this is
+    // what one texel covers — the scale every bias in this map is quoted in.
+    const float worldUnitsPerTexel = 2.f * extent / static_cast<float>(resolution);
+    const glm::vec3 center = SnapToTexelGrid(sphere.center, light.rotation, worldUnitsPerTexel);
+
+    // The box's own extent along the light, and nothing more. A caster
+    // upstream of the near plane still reaches the map: the depth pass clamps
+    // it onto the plane rather than letting it clip, which costs it
+    // an ordering it does not need — nothing upstream of the near plane is a
+    // receiver in this view.
+    //
+    // The range stays the box's because every depth-unit bias is quoted
+    // against it. Stretching it to reach the furthest caster in the scene
+    // makes the range the scene's extent for every map, which a float
+    // map absorbs and a 16-bit one does not: the quantisation step grows
+    // with it until it passes the constant bias meant to cover it.
+    const float depthRange = 2.f * extent;
+
+    // The eye moves only along the light, so its light-space XY still match
+    // the snapped centre's and the texel lattice survives the pull-back.
+    const glm::vec3 eye = center - light.direction * extent;
+    const glm::mat4 lightView = light.rotation * glm::translate(glm::mat4(1.f), -eye);
+    const glm::mat4 lightProjection = glm::ortho(-extent, extent, -extent, extent, 0.f, depthRange);
+
+    return ShadowCascade{.viewProjection = lightProjection * lightView,
+                         .center = center,
+                         .radius = sphere.radius,
+                         .extent = extent,
+                         .splitNearView = stretch.near,
+                         .splitFarView = stretch.far,
+                         .worldUnitsPerTexel = worldUnitsPerTexel,
+                         .depthRange = depthRange};
+}
+
+/// Adds the zoom maps to @p fit's cascades where they are worth having. They
+/// take over from the last kMaxZoomShadowMaps cascades, which are the coarsest,
+/// and from there reach as far as the zoom does.
+void AddZoomMaps(const CascadeFitParams &params, const SunShadowSettings &settings, const LightBasis &light,
+                 CascadeFit &fit)
+{
+    const glm::mat4 inverseCameraView = glm::inverse(params.cameraView);
+    const std::uint32_t cascades = fit.count;
+    const ShadowCascade &farthest = fit.cascades[cascades - 1u];
+    const Geometry::BoundingSphere ahead = FrustumSliceSphere(inverseCameraView, params.tanHalfFovY, params.aspectRatio,
+                                                              farthest.splitNearView, farthest.splitFarView);
+    const float gain = farthest.extent / (ahead.radius * (1.f + kZoomPadding));
+    if (!(gain >= (params.zoomed ? kZoomGainOff : kZoomGainOn)))
+    {
+        return;
+    }
+
+    const std::uint32_t maps = std::min(kMaxZoomShadowMaps, cascades);
+    const float from = fit.cascades[cascades - maps].splitNearView;
+    const float reach = std::min(params.farZ, ZoomReach(settings.maxDistance, params.tanHalfFovY));
+    for (std::uint32_t i = 0; i < maps; ++i)
+    {
+        const Stretch stretch{.near = PracticalSplitDistance(from, reach, i, maps, kMaxSplitLambda),
+                              .far = PracticalSplitDistance(from, reach, i + 1u, maps, kMaxSplitLambda)};
+        const Geometry::BoundingSphere sphere =
+            FrustumSliceSphere(inverseCameraView, params.tanHalfFovY, params.aspectRatio, stretch.near, stretch.far);
+        fit.cascades[cascades + i] = FitMap(light, sphere, kZoomPadding, stretch, settings.resolution);
+    }
+    fit.count = cascades + maps;
+    fit.zoomCount = maps;
+}
+} // namespace
+
 CascadeFit FitCascades(const CascadeFitParams &params)
 {
     CascadeFit fit;
@@ -209,9 +315,9 @@ CascadeFit FitCascades(const CascadeFitParams &params)
         return fit;
     }
 
-    const glm::mat4 inverseCameraView = glm::inverse(params.cameraView);
-    const glm::mat4 lightRotation = LightRotation(params.lightDirection);
-    const glm::vec3 lightDirection = SafeLightDirection(params.lightDirection);
+    const glm::vec3 camera = glm::vec3(glm::inverse(params.cameraView)[3]);
+    const LightBasis light{.rotation = LightRotation(params.lightDirection),
+                           .direction = SafeLightDirection(params.lightDirection)};
 
     // The distribution is measured from here rather than from the camera's near
     // plane, so a logarithmic split has a sane ratio to work with instead of one
@@ -225,63 +331,23 @@ CascadeFit FitCascades(const CascadeFitParams &params)
         // Cascade zero covers from the camera, whatever the distribution says:
         // moving where the splits are placed must not leave close geometry with
         // no cascade to be shadowed by.
-        const float splitNear =
-            i == 0 ? nearZ
-                   : PracticalSplitDistance(distributionNear, farZ, i, settings.cascadeCount, settings.splitLambda);
-        const float splitFar =
-            PracticalSplitDistance(distributionNear, farZ, i + 1u, settings.cascadeCount, settings.splitLambda);
-
-        const Geometry::BoundingSphere sphere =
-            FrustumSliceSphere(inverseCameraView, params.tanHalfFovY, params.aspectRatio, splitNear, splitFar);
-
-        // The box is the padded sphere, the same size along the light as across
-        // it, so the depth range equals the box's width — the identity the
-        // shader's contact-hardening scale rests on.
-        const float extent = sphere.radius * (1.f + kCascadePadding);
-
-        // The box is 2 * extent across and `resolution` texels wide, so this is
-        // what one texel covers — the scale every bias in this cascade is quoted in.
-        const float worldUnitsPerTexel = 2.f * extent / static_cast<float>(settings.resolution);
-        const glm::vec3 center = SnapToTexelGrid(sphere.center, lightRotation, worldUnitsPerTexel);
-
-        // The slice's own extent along the light, and nothing more. A caster
-        // upstream of the near plane still reaches the map: the depth pass clamps
-        // it onto the plane rather than letting it clip, which costs it
-        // an ordering it does not need — nothing upstream of the near plane is a
-        // receiver in this view.
-        //
-        // The range stays the slice's because every depth-unit bias is quoted
-        // against it. Stretching it to reach the furthest caster in the scene
-        // makes the range the scene's extent for every cascade, which a float
-        // map absorbs and a 16-bit one does not: the quantisation step grows
-        // with it until it passes the constant bias meant to cover it.
-        const float centerAlongLight = glm::dot(center, lightDirection);
-        const float nearAlongLight = centerAlongLight - extent;
-        const float depthRange = 2.f * extent;
-
-        // The eye moves only along the light, so its light-space XY still match
-        // the snapped centre's and the texel lattice survives the pull-back.
-        const glm::vec3 eye = center - lightDirection * (centerAlongLight - nearAlongLight);
-        const glm::mat4 lightView = lightRotation * glm::translate(glm::mat4(1.f), -eye);
-        const glm::mat4 lightProjection = glm::ortho(-extent, extent, -extent, extent, 0.f, depthRange);
-
-        fit.cascades[i] = ShadowCascade{.viewProjection = lightProjection * lightView,
-                                        .center = center,
-                                        .radius = sphere.radius,
-                                        .extent = extent,
-                                        .splitNearView = splitNear,
-                                        .splitFarView = splitFar,
-                                        .worldUnitsPerTexel = worldUnitsPerTexel,
-                                        .depthRange = depthRange};
+        const Stretch stretch{
+            .near =
+                i == 0 ? nearZ
+                       : PracticalSplitDistance(distributionNear, farZ, i, settings.cascadeCount, settings.splitLambda),
+            .far = PracticalSplitDistance(distributionNear, farZ, i + 1u, settings.cascadeCount, settings.splitLambda)};
+        const Geometry::BoundingSphere sphere{.center = camera, .radius = stretch.far};
+        fit.cascades[i] = FitMap(light, sphere, kCascadePadding, stretch, settings.resolution);
     }
-
     fit.count = settings.cascadeCount;
+
+    AddZoomMaps(params, settings, light, fit);
     return fit;
 }
 
 namespace
 {
-/// Half the diagonal of a unit cube: what a cascade's radius becomes when the
+/// Half the diagonal of a unit cube: what a cascade's extent becomes when the
 /// sphere wanted is the one around its ortho box rather than inside it.
 constexpr float kBoxCircumradiusPerHalfExtent = 1.7320508f;
 } // namespace
@@ -297,7 +363,7 @@ Geometry::BoundingSphere CascadeVolumeBounds(const ShadowCascade &cascade)
 std::uint32_t CascadeVolumeBounds(const CascadeFit &fit, std::span<Geometry::BoundingSphere> out)
 {
     const std::uint32_t count =
-        std::min({fit.count, static_cast<std::uint32_t>(out.size()), static_cast<std::uint32_t>(kMaxShadowCascades)});
+        std::min({fit.count, static_cast<std::uint32_t>(out.size()), static_cast<std::uint32_t>(kMaxSunShadowMaps)});
     for (std::uint32_t i = 0; i < count; ++i)
     {
         out[i] = CascadeVolumeBounds(fit.cascades[i]);

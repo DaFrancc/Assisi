@@ -12,15 +12,19 @@
 ///
 /// Two invariants carry that:
 ///
-///   * A slice is bounded by a **sphere**, not by the eight corners of its
-///     sub-frustum. A sphere's radius depends only on the two split distances
-///     and the field of view, so turning the camera cannot change how much
-///     world one texel covers. Fitting the corners directly gives a box that
-///     grows and shrinks as the frustum rotates inside it, and the shadow
-///     shimmers at exactly that rate.
+///   * A cascade covers a **sphere around the camera**, out to the distance it
+///     ends at. Turning the camera therefore changes nothing: not how much world
+///     one texel covers, and not whether the map still covers what is seen. In
+///     an ordinary view it is also no coarser than a map fitted to the slice
+///     ahead, whose far corners are further from its middle than from the
+///     camera.
 ///   * The sphere's centre is **snapped** to the cascade's own texel lattice in
 ///     light space before the matrices are built. Without it, a translation of
 ///     half a texel resamples every edge in the map and the shadow crawls.
+///
+/// A zoomed-in view sees a sliver of those spheres, where maps fitted to the
+/// sliver are several times sharper. While they are, two are added over the far
+/// part of the view, and the cascades stay under them.
 
 #include <array>
 #include <cstdint>
@@ -86,6 +90,22 @@ struct ShadowMover
 /// quarter of the radius breaks that where a tenth does not.
 inline constexpr float kCascadePadding = 0.1f;
 
+/// @brief The same margin for a zoom map, which turning the camera does move.
+/// A narrow view's sphere is mostly its length, so at three tenths of the radius
+/// a scope can swing over seven degrees each way before a redraw, for texels a
+/// fifth larger than the smaller margin would give.
+inline constexpr float kZoomPadding = 0.3f;
+
+/// @brief How many times finer than the farthest cascade the zoom maps have to
+/// be before they are used, and below which they are dropped again. Apart, so a
+/// view resting between the two does not switch back and forth.
+inline constexpr float kZoomGainOn = 1.5f;
+inline constexpr float kZoomGainOff = 1.35f;
+
+/// @brief The furthest a zoom alone extends the sun's shadows, in world units.
+/// Past it the zoom maps grow coarse enough to lose what the zoom gained.
+inline constexpr float kMaxZoomReach = 350.f;
+
 /// @brief One fitted cascade: the matrix the depth pass draws with, and the
 /// scalars the mesh shader needs to sample and bias it.
 struct ShadowCascade
@@ -94,19 +114,21 @@ struct ShadowCascade
     /// with and what the mesh shader looks up with.
     glm::mat4 viewProjection{1.f};
 
-    /// The slice's bounding sphere, after snapping. The centre moves in whole
-    /// texels; the radius is fixed for a given split pair and field of view.
+    /// The sphere the map has to hold: for a cascade, everything as near the
+    /// camera as its far split; for a zoom map, its stretch of the view. The
+    /// centre is snapped and moves in whole texels.
     glm::vec3 center{0.f};
     float radius = 0.f;
 
     /// Half the side of the box the map covers, in every direction including
-    /// along the light: the radius padded by kCascadePadding. The margin is what
-    /// lets the map be kept while the camera moves, until the slice's sphere
-    /// leaves the box.
+    /// along the light: the radius padded by kCascadePadding or kZoomPadding.
+    /// The margin is what lets the map be kept while the camera moves, until the
+    /// sphere leaves the box.
     float extent = 0.f;
 
-    /// View-space distances this cascade covers. The mesh shader selects on
-    /// `splitFarView`, and fades into the next cascade over the end of the range.
+    /// Distances from the camera this map is read between. The mesh shader
+    /// selects on `splitFarView`, and fades into the next map over the end of
+    /// the range.
     float splitNearView = 0.f;
     float splitFarView = 0.f;
 
@@ -120,12 +142,21 @@ struct ShadowCascade
     float depthRange = 0.f;
 };
 
-/// @brief The fitted set. `count` is zero when shadows are off or the camera's
-/// depth range is degenerate, and the pass draws nothing.
+/// @brief The fitted set: the cascades, nearest first, then the zoom maps,
+/// nearest first. `count` is all of them, and zero when shadows are off or the
+/// camera's depth range is degenerate, and the pass draws nothing.
 struct CascadeFit
 {
-    std::array<ShadowCascade, kMaxShadowCascades> cascades{};
+    std::array<ShadowCascade, kMaxSunShadowMaps> cascades{};
     std::uint32_t count = 0;
+    /// How many of `count` are zoom maps.
+    std::uint32_t zoomCount = 0;
+    /// Cascades that no longer hold all of what they are read for, one bit
+    /// each: the shader checks before reading one, and takes the next that
+    /// holds the place. Always checked for a zoom map.
+    std::uint32_t partialMask = 0;
+
+    [[nodiscard]] std::uint32_t CascadeCount() const { return count - zoomCount; }
 };
 
 /// @brief What FitCascades needs to know about the camera, the sun and the scene.
@@ -145,7 +176,18 @@ struct CascadeFitParams
     glm::vec3 lightDirection{0.f, -1.f, 0.f};
 
     SunShadowSettings settings;
+
+    /// Whether the last frame had zoom maps, which keeps them down to
+    /// kZoomGainOff instead of kZoomGainOn.
+    bool zoomed = false;
 };
+
+/// @brief How far the sun's shadows reach in a view of @p tanHalfFovY.
+///
+/// The shadow distance times the zoom, because something four times as large on
+/// screen shows its missing shadow like something four times as near. Never past
+/// kMaxZoomReach on the zoom's account, and never less than @p shadowDistance.
+[[nodiscard]] float ZoomReach(float shadowDistance, float tanHalfFovY);
 
 /// @brief View-space distance to split @p index of @p count, counting the near
 /// plane as 0 and the far plane as `count`.
@@ -162,7 +204,7 @@ struct CascadeFitParams
 ///
 /// The radius is a function of the two distances and the field of view alone,
 /// so it is invariant under every camera rotation and translation — which is
-/// what makes the cascade's world-per-texel constant and its edges still.
+/// what makes a zoom map's world-per-texel constant and its edges still.
 [[nodiscard]] Geometry::BoundingSphere FrustumSliceSphere(const glm::mat4 &inverseCameraView, float tanHalfFovY,
                                                           float aspectRatio, float nearView, float farView);
 
@@ -182,15 +224,16 @@ struct CascadeFitParams
 [[nodiscard]] glm::vec3 SnapToTexelGrid(const glm::vec3 &center, const glm::mat4 &lightRotation,
                                         float worldUnitsPerTexel);
 
-/// @brief Fit every cascade for this frame.
+/// @brief Fit every cascade for this frame, and the zoom maps where the view is
+/// narrow enough for them to be worth drawing.
 [[nodiscard]] CascadeFit FitCascades(const CascadeFitParams &params);
 
 /// @brief The volume a caster has to reach to matter to @p cascade. Radius zero
 /// for an unfitted one.
 ///
-/// Bounds the cascade's **ortho box**, not its slice sphere. The box is a
-/// light-space cube of half-extent `radius` centred on `center`, so its
-/// circumscribed sphere is `radius * sqrt(3)`: the slice sphere is inscribed in
+/// Bounds the cascade's **ortho box**, not its sphere. The box is a
+/// light-space cube of half-extent `extent` centred on `center`, so its
+/// circumscribed sphere is `extent * sqrt(3)`: the sphere is inside
 /// the box, and bounding that instead would cut the box's corners off a volume
 /// the depth pass still rasterizes into. Bounding the box is what makes a cull
 /// against this strictly weaker than the frustum test the shadow draw list
@@ -203,7 +246,7 @@ struct CascadeFitParams
 /// views by index, and the index is the cascade's own.
 ///
 /// @return how many were written — the smallest of the fit's count, @p out's
-/// size, and kMaxShadowCascades.
+/// size, and kMaxSunShadowMaps.
 [[nodiscard]] std::uint32_t CascadeVolumeBounds(const CascadeFit &fit, std::span<Geometry::BoundingSphere> out);
 
 /// @brief How many views a caster's mask can name, one bit each.

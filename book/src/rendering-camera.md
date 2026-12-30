@@ -33,8 +33,8 @@ same camera in a hazier level draws 800 m.
 The draw distance also sets two other limits:
 
 - **The sun's shadows** reach no further than `farZ`, or than the player's
-  shadow distance setting if that is shorter. See
-  [Shadows](rendering-shadows.md#the-suns-shadow-cascades).
+  shadow distance setting if that is shorter. Zooming in with `fovDegrees`
+  makes them reach further. See [Shadows](rendering-shadows.md#zooming-in).
 - **The light clusters** are spread from `nearZ` to `farZ` (see
   [What lights cost](rendering-lights.md#what-lights-cost)). A far plane much
   further than you need makes each cluster deeper, so each pixel checks more
