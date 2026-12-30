@@ -10,7 +10,11 @@
 #include "sky/fog.glsl"
 #include "sky/fog_volumes.glsl"
 #include "mesh/cloud_shadow.glsl"
+#ifdef ASSISI_IMPOSTOR
+#include "impostor/varyings.glsl"
+#else
 #include "mesh/varyings.glsl"
+#endif
 #include "mesh/frame.glsl"
 #ifdef ASSISI_TERRAIN
 #include "terrain/normal.glsl"
@@ -74,7 +78,11 @@ vec3 SmoothingDebugColor(bool followSmoothing)
 
 void main()
 {
+    // An impostor's triangles are a flat card's, which say nothing about the
+    // surface in its photo: the lookups go by the photo's normal alone.
+#ifndef ASSISI_IMPOSTOR
     CaptureSurfacePlane();
+#endif
     Surface surf = SampleMaterial();
 
     // Material debug views write one channel straight out; the tone map passes

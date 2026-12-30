@@ -502,6 +502,14 @@ TEST_CASE("What the player changed survives a restart")
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("The size of impostors' photos survives a write and a read, and is brought into range on load")
+{
+    OptionsConfig written;
+    written.impostors.photoSize = 256;
+    CHECK(OptionsConfig::FromJsonText(written.ToJsonText()).impostors == written.impostors);
+    CHECK(OptionsConfig::FromJsonText(R"({"impostors": {"photoSize": 7}})").impostors.photoSize == 128);
+}
+
 TEST_CASE("The clouds' quality survives a write and a read, and is brought into range on load")
 {
     OptionsConfig written;

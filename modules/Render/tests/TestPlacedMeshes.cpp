@@ -5,6 +5,7 @@
 #include <Assisi/Geometry/MeshData.hpp>
 #include <Assisi/Geometry/PlacementList.hpp>
 #include <Assisi/Math/GLM.hpp>
+#include <Assisi/Render/Impostor.hpp>
 #include <Assisi/Render/MeshBuffer.hpp>
 #include <Assisi/Render/PlacedMeshes.hpp>
 
@@ -306,9 +307,96 @@ TEST_CASE("A sun shadow view has room for a level coarser than on screen, and le
 
     frame.bodies[0].models = {ModelOf(mesh)};
     tables.Build(frame);
-    CHECK(tables.Kinds()[0].cutout == 1u);
+    CHECK(tables.Kinds()[0].traits.Has(Render::PlacedKindTrait::Cutout));
     Render::PlanPlacedViews(tables, frame, views, plan);
     CHECK(plan.instances == 1u);
+}
+
+/// Of TreeMesh, with a card of its own mesh id.
+Render::Impostor ImpostorOf(uint32_t cardId)
+{
+    Render::Impostor impostor;
+    impostor.card.KeepWithoutGpu(Render::MakeImpostorCard(Geometry::BoundingSphere{glm::vec3(0.f), kRadius}, {}, 1.f));
+    impostor.card.SetId(cardId);
+    return impostor;
+}
+
+TEST_CASE("An impostor is one more level, drawn after every mesh")
+{
+    const Render::MeshBuffer mesh = TreeMesh(1u);
+    const Render::Impostor impostor = ImpostorOf(7u);
+    const std::array<glm::vec3, 1> positions{glm::vec3(0.f)};
+    Render::PlacedFrame frame;
+    frame.bodies.push_back(Render::PlacedBody{.list = ListOf({"pine"}, positions), .models = {ModelOf(mesh)}});
+    Render::PlacedTables tables;
+    tables.Build(frame);
+    CHECK(tables.ImpostorDraws() == 0u);
+    CHECK_FALSE(tables.Kinds()[0].traits.Has(Render::PlacedKindTrait::Impostor));
+
+    // The photos arrive a while after the mesh, and the tables have to notice.
+    frame.bodies[0].models[0].impostor = &impostor;
+    CHECK_FALSE(tables.Describe(frame));
+    tables.Build(frame);
+    CHECK(tables.Describe(frame));
+    CHECK(tables.ImpostorDraws() == 1u);
+    CHECK(tables.DrawCounts() == std::array<uint32_t, Render::kMeshPipelineCount>{2u, 0u, 0u, 1u});
+    CHECK(tables.Kinds()[0].traits.Has(Render::PlacedKindTrait::Impostor));
+    CHECK(tables.Kinds()[0].levelCount == 2u);
+    REQUIRE(tables.Levels().size() == 3u);
+    REQUIRE(tables.Draws().size() == 4u);
+    CHECK(tables.Draws()[3].block == Render::PlacedTables::kImpostorBlock);
+    CHECK(tables.Batches()[tables.Levels()[2].firstBatch].command == 3u);
+
+    // Taken again, after a material was edited.
+    const Render::Impostor again = ImpostorOf(8u);
+    frame.bodies[0].models[0].impostor = &again;
+    CHECK_FALSE(tables.Describe(frame));
+}
+
+TEST_CASE("Room for impostors is kept only where a copy can be small enough")
+{
+    const Render::MeshBuffer mesh = TreeMesh(1u);
+    const Render::Impostor impostor = ImpostorOf(7u);
+    Render::PlacedView view = Camera(glm::dvec3(0.0));
+    view.impostorsUnder = 0.1f;
+    // A copy is this share of the screen's height at this distance.
+    const float edge = kRadius / (view.impostorsUnder * view.tanHalfFovY);
+    // The instances kept for the whole view, with one copy @p away metres off.
+    const auto roomAt = [&](float away, const Render::PlacedView &seen)
+    {
+        const std::array<glm::vec3, 1> positions{glm::vec3(0.f, 0.f, -away)};
+        Render::PlacedFrame frame;
+        Render::PlacedModel model = ModelOf(mesh);
+        model.impostor = &impostor;
+        frame.bodies.push_back(Render::PlacedBody{.list = ListOf({"pine"}, positions), .models = {model}});
+        Render::PlacedTables tables;
+        tables.Build(frame);
+        Render::PlacedPlan plan;
+        Render::PlanPlacedViews(tables, frame, std::span<const Render::PlacedView>(&seen, 1u), plan);
+        return plan.levelTotals;
+    };
+    using Totals = std::vector<uint32_t>;
+    CHECK(roomAt(0.5f * edge, view) == Totals{0u, 1u, 0u});
+    CHECK(roomAt(2.f * edge, view) == Totals{0u, 0u, 1u});
+    // A hair to either side of the switch, the shader may find it either.
+    CHECK(roomAt(0.995f * edge, view) == Totals{0u, 1u, 1u});
+    CHECK(roomAt(1.005f * edge, view) == Totals{0u, 1u, 1u});
+
+    // A view that shows none, such as a lamp's shadow map.
+    Render::PlacedView without = view;
+    without.impostorsUnder = 0.f;
+    CHECK(roomAt(2.f * edge, without) == Totals{0u, 1u, 0u});
+
+    // A mesh's shadow is a mesh's however coarse, never its impostor's.
+    Render::PlacedView shadow = view;
+    shadow.shadowExtent = 1000.f;
+    CHECK(roomAt(0.5f * edge, shadow) == Totals{0u, 1u, 0u});
+    CHECK(roomAt(2.f * edge, shadow) == Totals{0u, 0u, 1u});
+
+    // Every copy at a level somebody asked for is a mesh.
+    Render::PlacedView named = view;
+    named.namedLevel = 5u;
+    CHECK(roomAt(2.f * edge, named) == Totals{0u, 1u, 0u});
 }
 
 TEST_CASE("A default frustum leaves nothing out")

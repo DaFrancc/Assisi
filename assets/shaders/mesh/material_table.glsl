@@ -26,7 +26,12 @@ const uint kMatFlagShadowsFollowSmoothing  = 8u;
 const uint kMatFlagHasEmissive             = 16u;
 const uint kMatFlagHasOcclusion            = 32u;
 
-layout(std430, binding = 0) readonly buffer Materials
+// Where the includer's binding set holds the table.
+#ifndef MATERIALS_BINDING
+#define MATERIALS_BINDING 0
+#endif
+
+layout(std430, binding = MATERIALS_BINDING) readonly buffer Materials
 {
     MaterialRow materials[];
 };

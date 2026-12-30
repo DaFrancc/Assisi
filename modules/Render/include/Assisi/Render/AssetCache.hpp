@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -48,6 +49,7 @@
 #include <Assisi/Render/AssetSource.hpp>
 #include <Assisi/Render/Buffer.hpp>
 #include <Assisi/Render/GeometryArena.hpp>
+#include <Assisi/Render/Impostor.hpp>
 #include <Assisi/Render/Material.hpp>
 #include <Assisi/Render/MeshBuffer.hpp>
 #include <Assisi/Render/SkinScratch.hpp>
@@ -233,6 +235,33 @@ public:
     /// brief stall is better than a frame of the fallback material.
     bool ReloadMaterial(const Core::AssetId &id, const Geometry::MaterialData &data);
 
+    /// @brief The impostor kept for @p subject, or null. The pointer stays valid
+    /// until Clear().
+    [[nodiscard]] const Impostor *FindImpostor(const ImpostorSubject &subject) const;
+
+    /// @brief What an impostor is made of (see ImpostorMaker).
+    struct ImpostorParts
+    {
+        ImpostorSubject subject;
+        Geometry::MeshData card;
+        /// The card's material, but for its textures, which are the photos.
+        Geometry::MaterialData look;
+        ImpostorPhotos photos;
+        std::vector<MaterialConstants> taken;
+        uint32_t photoSize = 0u;
+    };
+
+    /// @brief Keeps an impostor, in place of one already kept for its subject.
+    ///
+    /// Replacing one waits for the graphics card to finish the frames that draw
+    /// it, which is felt. It happens only when a material or the player's
+    /// settings change.
+    void KeepImpostor(const ImpostorParts &parts);
+
+    /// @brief The format photos' colour is to be handed over in: compressed, unless
+    /// the device cannot sample it.
+    [[nodiscard]] Image::PixelFormat PhotoFormat() const { return EffectiveFormat(Image::PixelFormat::Bc7); }
+
     /// @brief Whether any async mesh/material load is still in flight — decoding on
     /// a worker, OR decoded and waiting in the publish queue for its GPU upload (a
     /// path stays in _meshLoading/_materialLoading until it is actually resident, so
@@ -342,6 +371,10 @@ private:
     /// further texture saturates onto slot 0 (wrong-looking but defined) after a
     /// one-time warning.
     uint32_t RegisterBindlessTexture(Texture &texture);
+
+    /// @brief Uploads @p photo into @p texture and returns its slot, the one it
+    /// had if it had one. @pre No frame that reads it is still being drawn.
+    uint32_t ShowPhoto(Texture &texture, const Image::DecodedImage &photo, const char *name);
 
     /// @brief Populates @p material's textures + constants from @p data, assigning
     /// it @p id, then writes its row into the material table.
@@ -466,6 +499,10 @@ private:
         }
     };
     std::unordered_map<ShownKey, Material, ShownKeyHash> _shownMaterials;
+
+    // By pointer, so one handed out stays put as others are added. One for each
+    // kind of placed model, so few enough to search in turn.
+    std::vector<std::unique_ptr<Impostor>> _impostors;
 
     std::unordered_map<Core::AssetId, MeshBuffer>           _meshes;
     std::unordered_map<TextureKey, Texture, TextureKeyHash> _textures;

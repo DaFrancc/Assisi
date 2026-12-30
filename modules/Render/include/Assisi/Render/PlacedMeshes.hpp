@@ -7,6 +7,7 @@
 ///
 /// Nothing here touches the graphics card; PlacedMeshRenderer does.
 
+#include <Assisi/Core/Bitmask.hpp>
 #include <Assisi/Geometry/Bounds.hpp>
 #include <Assisi/Geometry/PlacementList.hpp>
 #include <Assisi/Math/GLM.hpp>
@@ -23,6 +24,7 @@
 namespace Assisi::Render
 {
 class MeshBuffer;
+struct Impostor;
 
 /// @brief What the copies of one kind are drawn as.
 struct PlacedModel
@@ -31,6 +33,9 @@ struct PlacedModel
     std::vector<uint32_t> materials;
     /// Null draws nothing.
     const MeshBuffer *mesh = nullptr;
+    /// What copies small on screen are drawn as instead, or null for the mesh's
+    /// own levels all the way out.
+    const Impostor *impostor = nullptr;
     bool castsShadows = true;
 };
 
@@ -92,6 +97,15 @@ struct GpuPlacement
 };
 static_assert(sizeof(GpuPlacement) == 32, "GpuPlacement must match placed_cull.comp's std430 Placement.");
 
+/// @brief What is so of a kind. Must match placed_cull.comp's KIND_ constants.
+enum class PlacedKindTrait : uint32_t
+{
+    CastsShadows,
+    Cutout,   ///< A submesh has holes, as leaves do.
+    Impostor, ///< One more level follows its own, a flat card.
+    Count_,
+};
+
 /// @brief One kind of one list. Must match placed_cull.comp's Kind.
 struct GpuPlacedKind
 {
@@ -99,9 +113,9 @@ struct GpuPlacedKind
     glm::vec4 aabbMin{0.f};
     glm::vec4 aabbMax{0.f};
     uint32_t firstLevel = 0u;
-    uint32_t levelCount = 0u; ///< 0 for a kind that draws nothing.
-    uint32_t castsShadows = 0u;
-    uint32_t cutout = 0u; ///< 1 when a submesh has holes, as leaves do.
+    uint32_t levelCount = 0u; ///< The mesh's own; 0 for a kind that draws nothing.
+    Core::Bitmask<PlacedKindTrait> traits{};
+    uint32_t _pad0 = 0u;
 };
 static_assert(sizeof(GpuPlacedKind) == 64, "GpuPlacedKind must match placed_cull.comp's std430 Kind.");
 
@@ -129,7 +143,9 @@ struct GpuPlacedView
 {
     std::array<glm::vec4, 6> planes{};
     glm::vec4 eye{0.f}; ///< xyz = what sizes are measured from, w = tan(fovY / 2).
-    glm::vec4 lod{0.f}; ///< x = bias, y = the width of a sun shadow view or 0, zw unused.
+    /// x = bias, y = the width of a sun shadow view or 0, z = PlacedView's
+    /// impostorsUnder, w unused.
+    glm::vec4 lod{0.f};
     uint32_t firstCommand = 0u;
     uint32_t namedLevel = kMeasurePlacedLevel;
     uint32_t castersOnly = 0u;
@@ -194,8 +210,12 @@ class PlacedTables
         /// Into Levels() and Batches().
         uint32_t level = 0u;
         uint32_t batch = 0u;
-        MeshPipeline pipeline = MeshPipeline::Opaque;
+        /// The MeshPipeline it draws through, or kImpostorBlock.
+        uint32_t block = 0u;
     };
+
+    /// @brief Draw::block for an impostor's card, after every MeshPipeline's.
+    static constexpr uint32_t kImpostorBlock = kMeshPipelineCount;
 
     /// @brief Whether these are the tables of @p frame's lists and models. Where
     /// the lists stand and what is hidden are not part of the tables' identity.
@@ -218,10 +238,12 @@ class PlacedTables
     [[nodiscard]] std::span<const GpuPlacedBatch> Batches() const { return _batches; }
     [[nodiscard]] std::span<const Square> Squares() const { return _squares; }
     [[nodiscard]] std::span<const KindCount> KindCounts() const { return _kindCounts; }
-    /// @brief One view's draw commands, in MeshPipeline order.
+    /// @brief One view's draw commands, in MeshPipeline order and then the
+    /// impostors'.
     [[nodiscard]] std::span<const Draw> Draws() const { return _draws; }
     /// @brief How many of Draws() each MeshPipeline has.
     [[nodiscard]] const std::array<uint32_t, kMeshPipelineCount> &DrawCounts() const { return _drawCounts; }
+    [[nodiscard]] uint32_t ImpostorDraws() const { return _impostorDraws; }
 
   private:
     /// What a kind was built from, to notice when it changes.
@@ -231,6 +253,8 @@ class PlacedTables
         uint32_t mesh = 0u;
         uint32_t vertexBase = 0u;
         uint32_t indexBase = 0u;
+        /// Its card's mesh id, or 0 without one.
+        uint32_t impostor = 0u;
         bool drawn = false;
         bool castsShadows = false;
 
@@ -248,6 +272,7 @@ class PlacedTables
 
     [[nodiscard]] static ModelKey KeyOf(const PlacedModel &model);
     void AddKind(const PlacedModel &model);
+    void AddImpostor(const Impostor &impostor);
     void AddPlacements(const Body &body, uint32_t bodyIndex);
     void AddSquare(const Body &body, uint32_t bodyIndex, const Geometry::PlacementSquare &square);
     void OrderDraws();
@@ -265,6 +290,7 @@ class PlacedTables
     std::vector<Draw> _draws;
     std::vector<PlacedToggle> _toggled;
     std::array<uint32_t, kMeshPipelineCount> _drawCounts{};
+    uint32_t _impostorDraws = 0u;
 };
 
 /// @brief One view to draw the copies into.
@@ -283,6 +309,11 @@ struct PlacedView
     /// Metres across a sun shadow view whose copies may be drawn a level
     /// coarser; zero for any other view.
     float shadowExtent = 0.f;
+    /// Copies smaller than this share of the screen's height are drawn as their
+    /// impostors, where they have them; zero for a view that shows none. The
+    /// measure is the camera's in every view, so a tree and its shadow change
+    /// together.
+    float impostorsUnder = 0.f;
     /// The level every copy draws at, or kMeasurePlacedLevel.
     uint32_t namedLevel = kMeasurePlacedLevel;
     /// Whether only kinds that cast shadows are drawn.

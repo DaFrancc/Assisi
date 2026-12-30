@@ -139,7 +139,10 @@
                 "guid": "83b76ec3-3abe-5c26-b373-8076a6077648",
                 "path": "meshes/placed_check_tree.gltf"
               },
-              "castsShadows": true
+              "options": [
+                "CastsShadows",
+                "Impostor"
+              ]
             },
             {
               "kind": "stone",
@@ -147,7 +150,10 @@
                 "guid": "00000000-0000-0000-0000-000000000001",
                 "path": "prim://cube"
               },
-              "castsShadows": true
+              "options": [
+                "CastsShadows",
+                "Impostor"
+              ]
             },
             {
               "kind": "post",
@@ -155,7 +161,9 @@
                 "guid": "00000000-0000-0000-0000-000000000001",
                 "path": "prim://cube"
               },
-              "castsShadows": false
+              "options": [
+                "Impostor"
+              ]
             }
           ],
           "hidden": [

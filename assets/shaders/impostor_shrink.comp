@@ -1,0 +1,60 @@
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+
+// Brings a photo down to the size it is kept at, in its place among the others.
+// Each texel's colour is the average of what the model covers of it, so the
+// background never mixes into the model's edge; how much it covers goes in
+// alpha. The rest is that of one point, the nearest to the texel's middle: the
+// average of a tree's leaves would be a smooth ball, which catches more light
+// than leaves turned every way do.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D uColor;
+layout(binding = 1) uniform texture2D uShape;
+layout(binding = 384, rgba8) uniform writeonly image2D uOutColor;
+layout(binding = 385, rgba8) uniform writeonly image2D uOutShape;
+
+layout(push_constant) uniform PushConstants
+{
+    ivec2 corner;   // the photo's first texel
+    int   oversize; // how many times smaller it is kept, each way
+} pc;
+
+vec3 EncodeSrgb(vec3 linear)
+{
+    return mix(12.92 * linear, 1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055, greaterThan(linear, vec3(0.0031308)));
+}
+
+void main()
+{
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    vec4  color   = vec4(0.0);
+    vec4  shape   = vec4(0.5);
+    float nearest = float(pc.oversize * pc.oversize);
+    for (int y = 0; y < pc.oversize; ++y)
+    {
+        for (int x = 0; x < pc.oversize; ++x)
+        {
+            ivec2 at = texel * pc.oversize + ivec2(x, y);
+            vec4  taken = texelFetch(uColor, at, 0);
+            if (taken.a == 0.0)
+            {
+                continue;
+            }
+            color += vec4(taken.rgb, 1.0);
+            vec2  off  = vec2(x, y) + 0.5 - 0.5 * float(pc.oversize);
+            float away = dot(off, off);
+            if (away < nearest)
+            {
+                nearest = away;
+                shape   = texelFetch(uShape, at, 0);
+            }
+        }
+    }
+    float covered = max(color.a, 1.0);
+    float share   = color.a / float(pc.oversize * pc.oversize);
+    imageStore(uOutColor, pc.corner + texel, vec4(EncodeSrgb(color.rgb / covered), share));
+    imageStore(uOutShape, pc.corner + texel, shape);
+}

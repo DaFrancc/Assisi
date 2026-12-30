@@ -53,6 +53,8 @@ Things to know:
   difference. [Placed models](rendering-placed-meshes.md) with masked leaves always
   do.
 - **A model with one level** is always drawn in full.
+- **[Placed models](rendering-placed-meshes.md#far-copies-are-flat-pictures) have
+  one more step.** Small enough on screen, they become a flat picture.
 
 ## Making a model with detail levels
 

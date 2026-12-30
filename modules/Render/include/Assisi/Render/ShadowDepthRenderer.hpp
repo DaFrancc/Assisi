@@ -274,6 +274,9 @@ void BuildShadowDrawList(std::span<const ShadowDepthTarget> targets, std::span<c
 struct ShadowPipelines
 {
     std::array<nvrhi::IGraphicsPipeline *, kMeshPipelineCount> byPipeline{};
+    /// Draws impostors' cards, which only RenderIndirect is given. Null leaves
+    /// them out.
+    nvrhi::IGraphicsPipeline *impostor = nullptr;
 
     [[nodiscard]] nvrhi::IGraphicsPipeline *For(MeshPipeline pipeline) const
     {
@@ -299,6 +302,10 @@ public:
         /// working with alpha-tested casters drawing solid.
         std::string maskedVertexShaderSpvPath = {};
         std::string maskedPixelShaderSpvPath = {};
+        /// An impostor's card, turned to the light and cut to its outline.
+        /// Without them impostors cast no shadow.
+        std::string impostorVertexShaderSpvPath = {};
+        std::string impostorPixelShaderSpvPath = {};
         /// The AssetCache's material table and bindless texture table, which the
         /// alpha test reads the cutoff and the base-colour texture from. Not
         /// owned, and both must outlive the renderer. Absent, the alpha-testing
@@ -354,6 +361,13 @@ public:
     [[nodiscard]] nvrhi::GraphicsPipelineHandle CreatePipeline(nvrhi::IFramebuffer *prototype, MeshPipeline pipeline,
                                                                float slopeBias, float slopeBiasClamp,
                                                                ShadowProjection projection) const;
+
+    /// @brief The pipeline impostors are drawn through into targets shaped like
+    /// @p prototype, biased as CreatePipeline's are, or null when it cannot be
+    /// built. For orthographic views alone: a card turns to face the one
+    /// direction a whole view is seen from.
+    [[nodiscard]] nvrhi::GraphicsPipelineHandle CreateImpostorPipeline(nvrhi::IFramebuffer *prototype, float slopeBias,
+                                                                       float slopeBiasClamp) const;
 
     /// @brief Start a frame's view table.
     ///
@@ -427,6 +441,7 @@ private:
     /// Never fails the renderer: what it cannot build leaves alpha-tested
     /// casters drawing through the opaque pipeline.
     void InitializeAlphaTest(const InitParams &params);
+    void InitializeImpostors(const InitParams &params);
 
     /// @brief The sets that bind one instance buffer, and which it is.
     struct InstanceSets
@@ -474,6 +489,10 @@ private:
     nvrhi::InputLayoutHandle _maskedInputLayout;
     nvrhi::BindingLayoutHandle _maskedBindingLayout;
     nvrhi::SamplerHandle _maskedSampler;
+    // An impostor's, which reads the bindings the alpha test does.
+    nvrhi::ShaderHandle _impostorVertexShader;
+    nvrhi::ShaderHandle _impostorPixelShader;
+    nvrhi::InputLayoutHandle _impostorInputLayout;
     nvrhi::IBuffer *_materialTable = nullptr;
     nvrhi::BindingLayoutHandle _bindlessLayout;
     nvrhi::DescriptorTableHandle _bindlessTable;

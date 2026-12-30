@@ -4,6 +4,7 @@
 
 #include <Assisi/Chiara/Profile.hpp>
 #include <Assisi/Core/Logger.hpp>
+#include <Assisi/Render/Impostor.hpp>
 #include <Assisi/Render/MeshBuffer.hpp>
 
 #include <algorithm>
@@ -262,6 +263,7 @@ void PlacedMeshRenderer::Cull(nvrhi::ICommandList *commandList, const PlacedFram
     work.draws.instanceBuffer = work.instances.NativeBuffer();
     work.draws.indirectBuffer = work.commands;
     work.draws.commandCounts = _tables.DrawCounts();
+    work.draws.impostorCommands = _tables.ImpostorDraws();
     FindGeometry(frame, work.draws);
 }
 
@@ -274,6 +276,7 @@ void PlacedMeshRenderer::CullForCamera(nvrhi::ICommandList *commandList, const P
                           .tanHalfFovY = frame.detail.tanHalfFovY,
                           .lodBias = frame.detail.lodBias,
                           .shadowExtent = 0.f,
+                          .impostorsUnder = kImpostorScreenSize,
                           .namedLevel = frame.detail.namedLevel,
                           .castersOnly = false};
     Cull(commandList, frame, std::span<const PlacedView>(&view, 1u), _camera);
@@ -298,6 +301,9 @@ void PlacedMeshRenderer::DrawShadows(nvrhi::ICommandList *commandList, const Sha
                                           .tanHalfFovY = detail.tanHalfFovY,
                                           .lodBias = detail.lodBias,
                                           .shadowExtent = detail.coarserInShadow ? ShadowExtent(target.view) : 0.f,
+                                          // A lamp sees each copy from another side, and a card turns
+                                          // to one side for the whole map.
+                                          .impostorsUnder = target.view.orthographic ? kImpostorScreenSize : 0.f,
                                           .namedLevel = detail.namedLevel,
                                           .castersOnly = true});
     }

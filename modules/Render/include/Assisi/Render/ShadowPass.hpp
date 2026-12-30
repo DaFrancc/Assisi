@@ -195,6 +195,7 @@ public:
     // alpha-testing variant to build it from, which leaves cutouts casting a
     // solid silhouette rather than nothing.
     std::array<nvrhi::GraphicsPipelineHandle, kMeshPipelineCount> _pipelines;
+    nvrhi::GraphicsPipelineHandle _impostorPipeline;
 
     // The cascade array, and one framebuffer per slice. Empty while inactive.
     nvrhi::TextureHandle _cascadeTexture;

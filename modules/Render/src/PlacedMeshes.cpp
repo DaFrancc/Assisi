@@ -3,6 +3,7 @@
 #include <Assisi/Render/PlacedMeshes.hpp>
 
 #include <Assisi/Geometry/MeshData.hpp>
+#include <Assisi/Render/Impostor.hpp>
 #include <Assisi/Render/MeshBuffer.hpp>
 
 #include <glm/gtc/packing.hpp>
@@ -43,11 +44,19 @@ constexpr uint32_t kMaybeShown = 2u;
 /// landed on a level with no room for it would write over another's.
 constexpr float kSizeMargin = 1.01f;
 
-/// The levels copies of one kind in one square may draw at.
+/// The levels copies of one kind in one square may draw at: from first up to
+/// but not including end, of the kind's own or the impostor after them.
 struct LevelRange
 {
-    uint32_t finest = 0u;
-    uint32_t coarsest = 0u;
+    uint32_t first = 0u;
+    uint32_t end = 0u;
+};
+
+/// Its own levels, and then the impostor's.
+struct ReachableRanges
+{
+    LevelRange own;
+    LevelRange impostor;
 };
 
 /// placed_cull.comp's levelFor.
@@ -70,39 +79,53 @@ float ScreenSize(float radius, float distance, float tanHalfFovY)
 }
 
 /// The levels placed_cull.comp could pick in @p view for copies @p held of
-/// @p kind, whose levels are @p levels, standing in @p box.
-LevelRange ReachableLevels(const PlacedView &view, const GpuPlacedKind &kind, std::span<const GpuPlacedLevel> levels,
-                           const PlacedTables::KindCount &held, const Geometry::Aabb &box)
+/// @p kind, whose own levels are @p levels, standing in @p box.
+ReachableRanges ReachableLevels(const PlacedView &view, const GpuPlacedKind &kind,
+                                std::span<const GpuPlacedLevel> levels, const PlacedTables::KindCount &held,
+                                const Geometry::Aabb &box)
 {
     const uint32_t last = static_cast<uint32_t>(levels.size()) - 1u;
     if (view.namedLevel != kMeasurePlacedLevel)
     {
         const uint32_t named = std::min(view.namedLevel, last);
-        return LevelRange{named, named};
+        return ReachableRanges{.own = {named, named + 1u}, .impostor = {}};
     }
-    LevelRange range;
+    uint32_t finest = 0u;
+    uint32_t coarsest = 0u;
+    ReachableRanges ranges;
     if (view.tanHalfFovY > 0.f)
     {
         const float nearest = glm::distance(view.eye, glm::clamp(view.eye, box.min, box.max));
         const float farthest = glm::length(glm::max(glm::abs(box.min - view.eye), glm::abs(box.max - view.eye)));
-        const float largest = ScreenSize(held.largest, nearest, view.tanHalfFovY);
-        const float smallest = ScreenSize(held.smallest, farthest, view.tanHalfFovY);
-        range.finest = LevelFor(levels, view.lodBias * largest * kSizeMargin);
-        range.coarsest = LevelFor(levels, view.lodBias * smallest / kSizeMargin);
+        const float largest = view.lodBias * ScreenSize(held.largest, nearest, view.tanHalfFovY) * kSizeMargin;
+        float smallest = view.lodBias * ScreenSize(held.smallest, farthest, view.tanHalfFovY) / kSizeMargin;
+        if (kind.traits.Has(PlacedKindTrait::Impostor) && smallest < view.impostorsUnder)
+        {
+            const uint32_t card = static_cast<uint32_t>(levels.size());
+            ranges.impostor = LevelRange{card, card + 1u};
+            if (largest < view.impostorsUnder)
+            {
+                return ranges;
+            }
+            smallest = view.impostorsUnder / kSizeMargin;
+        }
+        finest = LevelFor(levels, largest);
+        coarsest = LevelFor(levels, smallest);
     }
     if (view.shadowExtent > 0.f)
     {
-        range.coarsest = std::min(range.coarsest + 1u, last);
-        range.finest = kind.cutout != 0u ? std::min(range.finest + 1u, last) : range.finest;
+        coarsest = std::min(coarsest + 1u, last);
+        finest = kind.traits.Has(PlacedKindTrait::Cutout) ? std::min(finest + 1u, last) : finest;
     }
-    return range;
+    ranges.own = LevelRange{finest, coarsest + 1u};
+    return ranges;
 }
 
 GpuPlacedView PackView(const PlacedView &view, uint32_t firstCommand)
 {
     return GpuPlacedView{.planes = view.frustum.Planes(),
                          .eye = glm::vec4(view.eye, view.tanHalfFovY),
-                         .lod = glm::vec4(view.lodBias, view.shadowExtent, 0.f, 0.f),
+                         .lod = glm::vec4(view.lodBias, view.shadowExtent, view.impostorsUnder, 0.f),
                          .firstCommand = firstCommand,
                          .namedLevel = view.namedLevel,
                          .castersOnly = view.castersOnly ? 1u : 0u};
@@ -130,6 +153,7 @@ PlacedTables::ModelKey PlacedTables::KeyOf(const PlacedModel &model)
         key.mesh = model.mesh->Id();
         key.vertexBase = model.mesh->VertexBase();
         key.indexBase = model.mesh->IndexBase();
+        key.impostor = model.impostor != nullptr ? model.impostor->card.Id() : 0u;
     }
     return key;
 }
@@ -192,7 +216,7 @@ void PlacedTables::AddKind(const PlacedModel &model)
         kind.aabbMin = glm::vec4(mesh.LocalAabb().min, 0.f);
         kind.aabbMax = glm::vec4(mesh.LocalAabb().max, 0.f);
         kind.firstLevel = static_cast<uint32_t>(_levels.size());
-        kind.castsShadows = model.castsShadows ? 1u : 0u;
+        kind.traits.Set(PlacedKindTrait::CastsShadows, model.castsShadows);
 
         const uint32_t submeshCount = static_cast<uint32_t>(submeshes.size());
         const Geometry::LodRange whole{0, submeshCount};
@@ -216,7 +240,7 @@ void PlacedTables::AddKind(const PlacedModel &model)
                 }
                 if ((static_cast<uint32_t>(CullMaterialPipeline(packed)) & kMeshPipelineMaskedBit) != 0u)
                 {
-                    kind.cutout = 1u;
+                    kind.traits.Set(PlacedKindTrait::Cutout);
                 }
                 _draws.push_back(Draw{.args = GpuDrawArgs{.indexCount = submesh.IndexCount,
                                                           .instanceCount = 0u,
@@ -225,7 +249,7 @@ void PlacedTables::AddKind(const PlacedModel &model)
                                                           .firstInstance = 0u},
                                       .level = static_cast<uint32_t>(_levels.size()),
                                       .batch = static_cast<uint32_t>(_batches.size()),
-                                      .pipeline = CullMaterialPipeline(packed)});
+                                      .block = static_cast<uint32_t>(CullMaterialPipeline(packed))});
                 _batches.push_back(GpuPlacedBatch{.command = 0u, .material = packed & kCullMaterialIdMask});
             }
             _levels.push_back(
@@ -233,8 +257,29 @@ void PlacedTables::AddKind(const PlacedModel &model)
                                .batchCount = static_cast<uint32_t>(_batches.size()) - firstBatch,
                                .screenSizeThreshold = Geometry::LodScreenSizeThreshold(chain[level], level)});
         }
+        if (model.impostor != nullptr)
+        {
+            kind.traits.Set(PlacedKindTrait::Impostor);
+            AddImpostor(*model.impostor);
+        }
     }
     _kinds.push_back(kind);
+}
+
+void PlacedTables::AddImpostor(const Impostor &impostor)
+{
+    const MeshBuffer &card = impostor.card;
+    const uint32_t batch = static_cast<uint32_t>(_batches.size());
+    _draws.push_back(Draw{.args = GpuDrawArgs{.indexCount = card.IndexCount(),
+                                              .instanceCount = 0u,
+                                              .firstIndex = card.IndexBase(),
+                                              .vertexOffset = static_cast<int32_t>(card.VertexBase()),
+                                              .firstInstance = 0u},
+                          .level = static_cast<uint32_t>(_levels.size()),
+                          .batch = batch,
+                          .block = kImpostorBlock});
+    _batches.push_back(GpuPlacedBatch{.command = 0u, .material = impostor.material.Id()});
+    _levels.push_back(GpuPlacedLevel{.firstBatch = batch, .batchCount = 1u});
 }
 
 void PlacedTables::AddPlacements(const Body &body, uint32_t bodyIndex)
@@ -292,12 +337,14 @@ void PlacedTables::AddSquare(const Body &body, uint32_t bodyIndex, const Geometr
 
 void PlacedTables::OrderDraws()
 {
-    std::ranges::stable_sort(_draws, {}, &Draw::pipeline);
+    std::ranges::stable_sort(_draws, {}, &Draw::block);
     _drawCounts.fill(0u);
+    _impostorDraws = 0u;
     for (uint32_t command = 0u; command < _draws.size(); ++command)
     {
         _batches[_draws[command].batch].command = command;
-        ++_drawCounts[static_cast<uint32_t>(_draws[command].pipeline)];
+        const uint32_t block = _draws[command].block;
+        ++(block == kImpostorBlock ? _impostorDraws : _drawCounts[block]);
     }
 }
 
@@ -393,15 +440,18 @@ void PlanPlacedViews(const PlacedTables &tables, const PlacedFrame &frame, std::
                  tables.KindCounts().subspan(square.firstKindCount, square.kindCounts))
             {
                 const GpuPlacedKind &kind = tables.Kinds()[held.kind];
-                if (view.castersOnly && kind.castsShadows == 0u)
+                if (view.castersOnly && !kind.traits.Has(PlacedKindTrait::CastsShadows))
                 {
                     continue;
                 }
-                const LevelRange reachable =
+                const ReachableRanges reachable =
                     ReachableLevels(view, kind, tables.Levels().subspan(kind.firstLevel, kind.levelCount), held, box);
-                for (uint32_t level = reachable.finest; level <= reachable.coarsest; ++level)
+                for (const LevelRange &range : {reachable.own, reachable.impostor})
                 {
-                    plan.levelTotals[kind.firstLevel + level] += held.count;
+                    for (uint32_t level = range.first; level < range.end; ++level)
+                    {
+                        plan.levelTotals[kind.firstLevel + level] += held.count;
+                    }
                 }
             }
         }

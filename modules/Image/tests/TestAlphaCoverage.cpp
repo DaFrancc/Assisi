@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <vector>
 
-#include <Assisi/Image/Decode.hpp>
+#include <Assisi/Image/Mips.hpp>
 #include <Assisi/Image/Image.hpp>
 
 using namespace Assisi::Image;

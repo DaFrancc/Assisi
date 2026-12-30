@@ -138,8 +138,15 @@ bool MeshPass::Initialize(const InitParams &params)
         LoadSpirvShader(device, params.maskedDepthVertexShaderSpvPath, nvrhi::ShaderType::Vertex);
     _maskedDepthPixelShader = LoadSpirvShader(device, params.maskedDepthPixelShaderSpvPath, nvrhi::ShaderType::Pixel);
     _invariantVertexShader = LoadSpirvShader(device, params.invariantVertexShaderSpvPath, nvrhi::ShaderType::Vertex);
+    _impostorDepthVertexShader =
+        LoadSpirvShader(device, params.impostorDepthVertexShaderSpvPath, nvrhi::ShaderType::Vertex);
+    _impostorDepthPixelShader =
+        LoadSpirvShader(device, params.impostorDepthPixelShaderSpvPath, nvrhi::ShaderType::Pixel);
+    _impostorVertexShader = LoadSpirvShader(device, params.impostorVertexShaderSpvPath, nvrhi::ShaderType::Vertex);
+    _impostorPixelShader = LoadSpirvShader(device, params.impostorPixelShaderSpvPath, nvrhi::ShaderType::Pixel);
     if (!_vertexShader || !_pixelShaders[kPixelShaderOpaque] || !_pixelShaders[kPixelShaderBlended] ||
-        !_depthVertexShader || !_maskedDepthVertexShader || !_maskedDepthPixelShader || !_invariantVertexShader)
+        !_depthVertexShader || !_maskedDepthVertexShader || !_maskedDepthPixelShader || !_invariantVertexShader ||
+        !_impostorDepthVertexShader || !_impostorDepthPixelShader || !_impostorVertexShader || !_impostorPixelShader)
     {
         return false;
     }
@@ -346,9 +353,14 @@ bool MeshPass::RebuildPipeline(const nvrhi::FramebufferInfo &framebufferInfo)
     StagePipelines &lit = _pipelines[std::to_underlying(MeshPassStage::Lit)];
     const nvrhi::ShaderHandle maskedDepthPixelShader =
         SpecializeForSamples(_maskedDepthPixelShader, framebufferInfo.sampleCount);
-    for (uint32_t i = 0; i < kMeshPipelineCount; ++i)
+    const nvrhi::ShaderHandle impostorDepthPixelShader =
+        SpecializeForSamples(_impostorDepthPixelShader, framebufferInfo.sampleCount);
+    // The classes of mesh, and after them the impostors' cards, which are drawn
+    // as a cutout with one side is but through shaders of their own.
+    for (uint32_t i = 0; i <= kMeshPipelineCount; ++i)
     {
-        const MeshPipeline pipeline = static_cast<MeshPipeline>(i);
+        const bool impostor = i == kMeshPipelineCount;
+        const MeshPipeline pipeline = impostor ? MeshPipeline::Mask : static_cast<MeshPipeline>(i);
         const bool masked = MeshPipelineIsMasked(pipeline);
         pipelineDesc.renderState.rasterState.cullMode =
             MeshPipelineIsDoubleSided(pipeline) ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
@@ -361,11 +373,18 @@ bool MeshPass::RebuildPipeline(const nvrhi::FramebufferInfo &framebufferInfo)
         // depth only to the samples its coverage keeps.
         pipelineDesc.VS = masked ? _maskedDepthVertexShader : _depthVertexShader;
         pipelineDesc.PS = masked ? maskedDepthPixelShader : nullptr;
+        if (impostor)
+        {
+            pipelineDesc.VS = _impostorDepthVertexShader;
+            pipelineDesc.PS = impostorDepthPixelShader;
+        }
         pipelineDesc.renderState.depthStencilState.depthWriteEnable = true;
         pipelineDesc.renderState.depthStencilState.depthFunc = kSceneDepthNearer;
         pipelineDesc.renderState.blendState.targets[0].colorWriteMask = static_cast<nvrhi::ColorMask>(0);
         pipelineDesc.renderState.blendState.alphaToCoverageEnable = masked && framebufferInfo.sampleCount > 1;
-        prepass[i] = _device->createGraphicsPipeline(pipelineDesc, framebufferInfo);
+        nvrhi::GraphicsPipelineHandle &prepassPipeline =
+            impostor ? _impostorPipelines[std::to_underlying(MeshPassStage::DepthPrepass)] : prepass[i];
+        prepassPipeline = _device->createGraphicsPipeline(pipelineDesc, framebufferInfo);
 
         // Shades each pixel once, for the surface the prepass kept there: equal
         // passes it and everything behind fails. The depth is already written,
@@ -373,15 +392,17 @@ bool MeshPass::RebuildPipeline(const nvrhi::FramebufferInfo &framebufferInfo)
         // alpha test here, so it gets the shader that keeps early depth
         // rejection; multisampled, the per-sample depth test already confines
         // it to the samples the prepass covered.
-        pipelineDesc.VS = _invariantVertexShader;
-        pipelineDesc.PS = _pixelShaders[kPixelShaderOpaque];
+        pipelineDesc.VS = impostor ? _impostorVertexShader : _invariantVertexShader;
+        pipelineDesc.PS = impostor ? _impostorPixelShader : _pixelShaders[kPixelShaderOpaque];
         pipelineDesc.renderState.blendState.alphaToCoverageEnable = false;
         pipelineDesc.renderState.depthStencilState.depthWriteEnable = false;
         pipelineDesc.renderState.depthStencilState.depthFunc = AfterPrepassDepthTest(pipeline);
         pipelineDesc.renderState.blendState.targets[0].colorWriteMask = nvrhi::ColorMask::All;
-        lit[i] = _device->createGraphicsPipeline(pipelineDesc, framebufferInfo);
+        nvrhi::GraphicsPipelineHandle &litPipeline =
+            impostor ? _impostorPipelines[std::to_underlying(MeshPassStage::Lit)] : lit[i];
+        litPipeline = _device->createGraphicsPipeline(pipelineDesc, framebufferInfo);
 
-        if (prepass[i] == nullptr || lit[i] == nullptr)
+        if (prepassPipeline == nullptr || litPipeline == nullptr)
         {
             Core::Log::Error("MeshPass: failed to create the graphics pipelines ({}, {}).", masked ? "masked" : "opaque",
                              MeshPipelineIsDoubleSided(pipeline) ? "double-sided" : "back-face culled");
@@ -789,7 +810,7 @@ MeshPass::SubmitStats MeshPass::RecordIndirectDraws(const RenderFrame &frame, co
                                                     MeshPassStage stage, CachedBindingSet &cache) const
 {
     SubmitStats stats;
-    uint32_t totalCommands = 0;
+    uint32_t totalCommands = in.impostorCommands;
     for (const uint32_t count : in.commandCounts)
     {
         totalCommands += count;
@@ -822,14 +843,15 @@ MeshPass::SubmitStats MeshPass::RecordIndirectDraws(const RenderFrame &frame, co
     state.indirectParams = in.indirectBuffer;
 
     uint32_t firstCommand = 0;
-    for (uint32_t p = 0; p < kMeshPipelineCount; ++p)
+    for (uint32_t p = 0; p <= kMeshPipelineCount; ++p)
     {
-        const uint32_t count = in.commandCounts[p];
+        const bool impostors = p == kMeshPipelineCount;
+        const uint32_t count = impostors ? in.impostorCommands : in.commandCounts[p];
         if (count == 0)
         {
             continue; // a pipeline nothing was placed for has no block to draw
         }
-        state.pipeline = PipelinesFor(stage)[p];
+        state.pipeline = impostors ? _impostorPipelines[std::to_underlying(stage)] : PipelinesFor(stage)[p];
         commandList->setGraphicsState(state);
         commandList->drawIndexedIndirect(firstCommand * sizeof(nvrhi::DrawIndexedIndirectArguments), count);
         ++stats.drawCalls;

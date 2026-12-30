@@ -7,6 +7,7 @@
 #include <Assisi/App/AppConfig.hpp>
 #include <Assisi/Audio/Speakers.hpp>
 #include <Assisi/Render/CloudQuality.hpp>
+#include <Assisi/Render/ImpostorSettings.hpp>
 #include <Assisi/Render/EnvironmentSettings.hpp>
 #include <Assisi/Render/PostProcess.hpp>
 #include <Assisi/Render/ShadowSettings.hpp>
@@ -93,6 +94,9 @@ struct OptionsConfig
     /// @brief Whether the player chose to draw the level's fog, or nullopt to
     /// leave it on. Read only when the game lets players choose: see FogEnabled.
     std::optional<bool> fogEnabled;
+
+    /// @brief How sharp models far off are. Sanitized on load: it sizes textures.
+    Render::ImpostorSettings impostors;
 
     /// @brief How finely the clouds are drawn. Sanitized on load: the
     /// resolution sizes the clouds' sky map.

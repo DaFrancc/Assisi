@@ -26,6 +26,7 @@
 #include <Assisi/Math/GLM.hpp>
 #include <Assisi/Render/FogVolume.hpp>
 #include <Assisi/Render/FogVolumeBuffers.hpp>
+#include <Assisi/Render/ImpostorMaker.hpp>
 #include <Assisi/Render/PostProcessSettings.hpp>
 #include <Assisi/Render/RenderFrame.hpp>
 #include <Assisi/Render/ShadowDiagnostics.hpp>
@@ -319,6 +320,15 @@ public:
         return TerrainsLoading(scene, _terrainAssets) || placing;
     }
 
+    /// @brief How sharp models far off are. Their photos are taken again over the
+    /// next frames, with a short stall as each replaces its last.
+    void SetImpostorSettings(const Render::ImpostorSettings &settings) { _impostorMaker.Configure(settings); }
+    [[nodiscard]] const Render::ImpostorSettings &ImpostorSettings() const { return _impostorMaker.Settings(); }
+
+    /// @brief Whether a model far off is still waiting for its photos, and is
+    /// drawn as its mesh meanwhile.
+    [[nodiscard]] bool ImpostorsPending() const { return _impostorMaker.IsBusy(); }
+
     /// @brief How finely the clouds are drawn. Applied on the next Render().
     void SetCloudQuality(const Render::CloudQuality &quality);
     [[nodiscard]] const Render::CloudQuality &CloudQuality() const { return _settings.cloudQuality; }
@@ -542,6 +552,7 @@ private:
     std::vector<glm::dvec3> _shadowedPlaced;
     PlacedAssets _placedAssets;
     Render::PlacedMeshRenderer _placedRenderer;
+    Render::ImpostorMaker _impostorMaker;
     // See SetViewingCamera.
     ECS::Entity _viewingCamera = ECS::NullEntity;
     // Entities that lost their Transform or MeshRenderer since the last look,

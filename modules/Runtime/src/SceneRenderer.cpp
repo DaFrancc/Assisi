@@ -42,6 +42,19 @@ constexpr const char *kSceneMaskedDepthVertexShader = "shaders/mesh.vert.depth.m
 constexpr const char *kSceneMaskedDepthPixelShader = "shaders/mesh_depth.frag.spv";
 constexpr const char *kSceneInvariantVertexShader = "shaders/mesh.vert.invariant.spv";
 
+// A copy far off as a flat card showing a photo of its model: in the prepass,
+// lit, and in a sun shadow map. The last three take the photos (see
+// Render::ImpostorMaker).
+constexpr const char *kImpostorDepthVertexShader = "shaders/impostor.vert.depth.spv";
+constexpr const char *kImpostorDepthPixelShader = "shaders/impostor_depth.frag.spv";
+constexpr const char *kImpostorVertexShader = "shaders/impostor.vert.spv";
+constexpr const char *kImpostorPixelShader = "shaders/mesh.frag.impostor.spv";
+constexpr const char *kImpostorShadowVertexShader = "shaders/impostor.vert.shadow.spv";
+constexpr const char *kImpostorShadowPixelShader = "shaders/impostor_depth.frag.shadow.spv";
+constexpr const char *kImpostorPhotoVertexShader = "shaders/impostor_photo.vert.spv";
+constexpr const char *kImpostorPhotoPixelShader = "shaders/impostor_photo.frag.spv";
+constexpr const char *kImpostorShrinkShader = "shaders/impostor_shrink.comp.spv";
+
 // The prepass's depth as a distance per pixel (see Render::SceneDistancePass).
 constexpr const char *kFullscreenVertexShader = "shaders/fullscreen.vert.spv";
 constexpr const char *kSceneDistanceShader = "shaders/scene_distance.frag.spv";
@@ -149,6 +162,8 @@ bool SceneRenderer::Initialize(const InitParams &params)
                                                     .vertexShaderSpvPath = kShadowVertexShader,
                                                     .maskedVertexShaderSpvPath = kShadowMaskedVertexShader,
                                                     .maskedPixelShaderSpvPath = kShadowMaskedPixelShader,
+                                                    .impostorVertexShaderSpvPath = kImpostorShadowVertexShader,
+                                                    .impostorPixelShaderSpvPath = kImpostorShadowPixelShader,
                                                     .materialTable = params.materialTable,
                                                     .bindlessLayout = params.bindlessLayout,
                                                     .bindlessTable = params.bindlessTable}))
@@ -174,6 +189,10 @@ bool SceneRenderer::Initialize(const InitParams &params)
                                          .maskedDepthVertexShaderSpvPath = kSceneMaskedDepthVertexShader,
                                          .maskedDepthPixelShaderSpvPath = kSceneMaskedDepthPixelShader,
                                          .invariantVertexShaderSpvPath = kSceneInvariantVertexShader,
+                                         .impostorDepthVertexShaderSpvPath = kImpostorDepthVertexShader,
+                                         .impostorDepthPixelShaderSpvPath = kImpostorDepthPixelShader,
+                                         .impostorVertexShaderSpvPath = kImpostorVertexShader,
+                                         .impostorPixelShaderSpvPath = kImpostorPixelShader,
                                          .clusterGrid = &_lighting.Grid(),
                                          .fogVolumes = &_fogVolumeBuffers,
                                          .bindlessLayout = params.bindlessLayout,
@@ -253,6 +272,23 @@ bool SceneRenderer::Initialize(const InitParams &params)
     if (!_placedRenderer.Initialize(_device))
     {
         Core::Log::Warn("SceneRenderer: placement lists unavailable (their cull shader failed to initialise).");
+    }
+
+    // Non-fatal: without it copies far off are drawn as their meshes.
+    if (_impostorMaker.Initialize(Render::ImpostorMaker::InitParams{.device = _device,
+                                                                    .jobs = params.jobs,
+                                                                    .bindlessLayout = params.bindlessLayout,
+                                                                    .bindlessTable = params.bindlessTable,
+                                                                    .materialTable = params.materialTable,
+                                                                    .photoVertexSpvPath = kImpostorPhotoVertexShader,
+                                                                    .photoPixelSpvPath = kImpostorPhotoPixelShader,
+                                                                    .shrinkSpvPath = kImpostorShrinkShader}))
+    {
+        _placedAssets.impostors = &_impostorMaker;
+    }
+    else
+    {
+        Core::Log::Warn("SceneRenderer: impostors unavailable (their pipelines failed to initialise).");
     }
 
     // The passes' own pieces; each that fails to start says so and stays off.
@@ -616,6 +652,10 @@ void SceneRenderer::PreparePlaced(nvrhi::ICommandList *commandList, const ECS::S
     if (_placedRenderer.IsValid())
     {
         GatherPlacedMeshes(scene, _placedAssets, _placedFrame.bodies);
+    }
+    if (_placedAssets.impostors != nullptr && _placedAssets.models != nullptr)
+    {
+        _impostorMaker.Update(*_placedAssets.models);
     }
     _placedFrame.detail =
         PlacedDetailFor(_lodSelector.Settings(), _viewOrigin, std::tan(glm::radians(camera.fovDegrees) * 0.5f));

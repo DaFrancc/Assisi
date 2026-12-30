@@ -93,7 +93,7 @@ TEST_CASE("A level waits for its placement list, and then has one body of it")
     ECS::Scene scene;
     PlacedMeshes placed{.list = kForest, .hidden = {1u}};
     // The other way round from the list, with one it does not have.
-    placed.models.push_back(ECS::PlacedModel{.kind = Core::InternedString("tree"), .castsShadows = false});
+    placed.models.push_back(ECS::PlacedModel{.kind = Core::InternedString("tree"), .options = {}});
     placed.models.push_back(ECS::PlacedModel{.kind = Core::InternedString("fence")});
     Place(scene, placed, glm::dvec3(7.0, 0.0, -3.0));
     (void)ECS::PropagateTransforms(scene, 0u);

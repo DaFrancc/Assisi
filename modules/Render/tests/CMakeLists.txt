@@ -10,6 +10,7 @@ add_executable(Assisi-Render-Tests
   TestGroundCache.cpp
   TestGroundNoise.cpp
   TestGusts.cpp
+  TestImpostor.cpp
   TestIndirectLighting.cpp
   TestLocalShadowCache.cpp
   TestLocalShadowViews.cpp
