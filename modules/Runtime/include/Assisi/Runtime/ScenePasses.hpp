@@ -22,6 +22,8 @@
 #include <Assisi/Render/MeshPass.hpp>
 #include <Assisi/Render/MeshSkinner.hpp>
 #include <Assisi/Render/SceneDistancePass.hpp>
+#include <Assisi/Render/PlacedMeshRenderer.hpp>
+#include <Assisi/Render/PlacedMeshes.hpp>
 #include <Assisi/Render/ShadowCadence.hpp>
 #include <Assisi/Render/ShadowCascades.hpp>
 #include <Assisi/Render/ShadowDepthRenderer.hpp>
@@ -60,6 +62,7 @@ namespace Assisi::Runtime::Passes
 // signatures use, which is how reflectgen tells one resource from another.
 using Render::MeshCuller;
 using Render::MeshPass;
+using Render::PlacedMeshRenderer;
 using Render::Reads;
 using Render::Recorder;
 using Render::SceneDistancePass;
@@ -110,6 +113,8 @@ struct SceneFrame
     double waterSeconds = 0.0;
     /// The level's ground, already uploaded.
     const Render::TerrainFrame *terrain = nullptr;
+    /// The level's placement lists, already uploaded.
+    const Render::PlacedFrame *placed = nullptr;
     ScreenOcclusion occlusion;
     Render::FogConstants fog;
     /// The camera measured from the shadow origin.
@@ -167,6 +172,7 @@ struct SceneImports
     SceneDistancePass &sceneDistancePass;
     SsaoPass &ssaoPass;
     TerrainRenderer &terrainRenderer;
+    PlacedMeshRenderer &placedRenderer;
     SceneColor &sceneColor;
     SceneDepth &sceneDepth;
     DrawStats &drawStats;
@@ -236,7 +242,8 @@ struct SunShadowPass
     bool Wanted(const SceneFrame &frame) const;
     void Release();
     bool Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVertices> in,
-                Writes<SunShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector, TerrainRenderer> out);
+                Writes<SunShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector, TerrainRenderer,
+                       PlacedMeshRenderer> out);
 
     Render::ShadowPass shadowPass;
     /// The fit the mesh pass samples with, kept because it borrows it.
@@ -264,7 +271,7 @@ struct ShadowAtlasPass
     bool Wanted(const SceneFrame &frame) const;
     void Release();
     bool Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVertices> in,
-                Writes<LocalShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector> out);
+                Writes<LocalShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector, PlacedMeshRenderer> out);
 
     Render::LocalShadowPass atlas;
     Render::LocalShadowSelector selector;
@@ -309,6 +316,17 @@ struct DepthPrepassPass
     Render::CullTableBuilder cullTables;
 };
 
+/// @brief Picks the copies of the placement lists that are in view and draws
+/// their depth, before the ground they hide some of.
+APASS(name = "placed-depth", after = "depth-prepass", before = "terrain-depth",
+      timers = {"placed-cull", "placed-depth"})
+struct PlacedDepthPass
+{
+    bool Wanted(const SceneFrame &frame) const;
+    void Record(Recorder &rec, const SceneFrame &frame, const ViewFrame &view, Reads<FrameConstants> in,
+                Writes<SceneDepth, MeshPass, PlacedMeshRenderer, DrawStats> out);
+};
+
 /// @brief Draws the depth of the ground in view, after the meshes that hide
 /// some of it.
 APASS(name = "terrain-depth", after = "depth-prepass")
@@ -344,6 +362,16 @@ struct LitPass
 {
     void Record(Recorder &rec, const SceneFrame &frame, const ViewFrame &view,
                 Reads<OpaqueDraws, SceneDepth, Occlusion, FrameConstants, LightingSystem> in,
+                Writes<SceneColor, MeshPass, DrawStats> out);
+};
+
+/// @brief Shades the copies PlacedDepthPass kept.
+APASS(name = "draw-placed", after = "draw-scene", before = "draw-terrain")
+struct PlacedPass
+{
+    bool Wanted(const SceneFrame &frame) const;
+    void Record(Recorder &rec, const SceneFrame &frame, const ViewFrame &view,
+                Reads<SceneDepth, Occlusion, FrameConstants, LightingSystem, PlacedMeshRenderer> in,
                 Writes<SceneColor, MeshPass, DrawStats> out);
 };
 

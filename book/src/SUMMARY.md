@@ -31,6 +31,7 @@
     - [Sky and time of day](rendering-sky.md)
     - [Wind](rendering-wind.md)
     - [Ground from a heightmap](rendering-terrain.md)
+    - [Forests and other repeated models](rendering-placed-meshes.md)
     - [Water](rendering-water.md)
     - [Detail levels](rendering-lod.md)
     - [The level's look](rendering-post-processing.md)

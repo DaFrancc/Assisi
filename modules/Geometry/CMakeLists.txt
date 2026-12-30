@@ -14,6 +14,7 @@ target_sources(Assisi-Geometry
     "include/Assisi/Geometry/GroundRules.hpp"
     "include/Assisi/Geometry/Heightmap.hpp"
     "include/Assisi/Geometry/MeshValidate.hpp"
+    "include/Assisi/Geometry/PlacementList.hpp"
     "include/Assisi/Geometry/MaterialFile.hpp"
     "include/Assisi/Geometry/AnimationClip.hpp"
     "include/Assisi/Geometry/AnimationFile.hpp"
@@ -33,6 +34,7 @@ target_sources(Assisi-Geometry
     "src/GroundRules.cpp"
     "src/Heightmap.cpp"
     "src/MeshValidate.cpp"
+    "src/PlacementList.cpp"
     "src/Pose.cpp"
     "src/MaterialFile.cpp"
     "src/Spline.cpp"
@@ -70,6 +72,7 @@ target_sources(Assisi-GeometryImport
     "include/Assisi/Geometry/AnimationImport.hpp"
     "include/Assisi/Geometry/GroundMaskImport.hpp"
     "include/Assisi/Geometry/HeightmapImport.hpp"
+    "include/Assisi/Geometry/PlacementListImport.hpp"
     "include/Assisi/Geometry/SmoothingCheck.hpp"
   PRIVATE
     "src/AnimationCooking.cpp"
@@ -82,6 +85,7 @@ target_sources(Assisi-GeometryImport
     "src/HeightmapImport.cpp"
     "src/MeshImporter.cpp"
     "src/AssetImport.cpp"
+    "src/PlacementListImport.cpp"
     "src/SmoothingCheck.cpp"
 )
 
@@ -98,13 +102,16 @@ target_link_libraries(Assisi-GeometryImport
 
 add_library(Assisi::GeometryImport ALIAS Assisi-GeometryImport)
 
-# The animation, blend space, heightmap and ground mask kinds load in every
-# build; cooking a clip file parses glTF and the last two decode an image, so the
-# cook steps link the import library a shipped game never does.
+# The animation, blend space, heightmap, ground mask and placement list kinds load
+# in every build; cooking a clip file parses glTF, the next two decode an image
+# and the last reads text, so the cook steps link the import library a shipped
+# game never does.
 assisi_asset_kind(
   TARGET      Assisi-Geometry
   LOAD        src/AnimationKind.cpp src/BlendSpaceKind.cpp src/GroundMaskKind.cpp src/HeightmapKind.cpp
+              src/PlacementListKind.cpp
   COOK        src/AnimationCook.cpp src/BlendSpaceCook.cpp src/GroundMaskCook.cpp src/HeightmapCook.cpp
+              src/PlacementListCook.cpp
   COOK_TARGET Assisi-GeometryImport
 )
 

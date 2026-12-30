@@ -1,4 +1,5 @@
 #version 460 core
+#extension GL_GOOGLE_include_directive : require
 
 /// mesh_cull.comp
 /// GPU-driven draw-list build. One thread per scene object: whole-mesh frustum
@@ -137,44 +138,10 @@ layout(push_constant) uniform PushConstants
     uvec4 pipelineBase; // lane p = where MeshPipeline p's command block starts
 } pc;
 
-// ---- Culling helpers (mirror Render::Frustum + Geometry bounds transforms) ----
-
-bool sphereCulled(vec3 center, float radius)
-{
-    for (uint i = 0u; i < 6u; ++i)
-        if (dot(view.planes[i].xyz, center) + view.planes[i].w < -radius)
-            return true;
-    return false;
-}
-
-bool aabbCulled(vec3 aabbMin, vec3 aabbMax)
-{
-    for (uint i = 0u; i < 6u; ++i)
-    {
-        vec3 n = view.planes[i].xyz;
-        vec3 positiveVertex = vec3(n.x >= 0.0 ? aabbMax.x : aabbMin.x,
-                                   n.y >= 0.0 ? aabbMax.y : aabbMin.y,
-                                   n.z >= 0.0 ? aabbMax.z : aabbMin.z);
-        if (dot(n, positiveVertex) + view.planes[i].w < 0.0)
-            return true;
-    }
-    return false;
-}
+#define CULL_PLANE(i) view.planes[i]
+#include "mesh/culling.glsl"
 
 // ---- LOD selection (mirrors Runtime::LodScreenSize + SelectLodLevel) ----
-
-// The sphere's diameter as a fraction of the viewport's height, capped at 1
-// where it fills the view. 0 when there is nothing to measure.
-float lodScreenSize(vec3 center, float radius)
-{
-    float tanHalfFovY = view.eye.w;
-    if (!(tanHalfFovY > 0.0) || !(radius > 0.0))
-        return 0.0;
-    float distance = length(center - view.eye.xyz);
-    if (distance <= radius)
-        return 1.0;
-    return min(radius / (distance * tanHalfFovY), 1.0);
-}
 
 // The finest level the object is big enough for, or its last. Plain thresholds:
 // with no remembered level, the dead band has nothing to hold.
@@ -187,7 +154,7 @@ uint selectLod(MeshDesc mesh, uint named, vec3 center, float radius)
     if (!(view.eye.w > 0.0))
         return 0u;
 
-    float biased = lodScreenSize(center, radius) * view.lod.x;
+    float biased = lodScreenSize(center, radius, view.eye.xyz, view.eye.w) * view.lod.x;
     for (uint level = 0u; level < mesh.lodCount; ++level)
         if (biased >= lods[mesh.firstLod + level].screenSizeThreshold)
             return level;
@@ -211,24 +178,10 @@ void main()
     float maxScale = max(length(model[0].xyz), max(length(model[1].xyz), length(model[2].xyz)));
     float radius   = mesh.sphere.w * maxScale;
 
-    if (pc.counts.y != 0u)
+    if (pc.counts.y != 0u && meshCulled(model, center, radius, mesh.aabbMin.xyz, mesh.aabbMax.xyz))
     {
-        if (sphereCulled(center, radius))
-        {
-            atomicAdd(statsCulled, 1u);
-            return;
-        }
-
-        vec3 localCenter = 0.5 * (mesh.aabbMin.xyz + mesh.aabbMax.xyz);
-        vec3 localExtent = 0.5 * (mesh.aabbMax.xyz - mesh.aabbMin.xyz);
-        vec3 worldCenter = vec3(model * vec4(localCenter, 1.0));
-        mat3 absBasis    = mat3(abs(model[0].xyz), abs(model[1].xyz), abs(model[2].xyz));
-        vec3 worldExtent = absBasis * localExtent;
-        if (aabbCulled(worldCenter - worldExtent, worldCenter + worldExtent))
-        {
-            atomicAdd(statsCulled, 1u);
-            return;
-        }
+        atomicAdd(statsCulled, 1u);
+        return;
     }
 
     uint level = selectLod(mesh, obj.lodLevel, center, radius);

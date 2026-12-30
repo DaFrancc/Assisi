@@ -32,6 +32,7 @@
 #include <Assisi/Render/TerrainRenderer.hpp>
 #include <Assisi/Runtime/ScenePasses.hpp>
 #include <Assisi/Runtime/GroundMaps.hpp>
+#include <Assisi/Runtime/PlacedMeshesGather.hpp>
 #include <Assisi/Runtime/TerrainGather.hpp>
 
 #include <nvrhi/nvrhi.h>
@@ -306,9 +307,17 @@ public:
     /// in view.
     [[nodiscard]] const Render::TerrainFrame &LastTerrain() const { return _terrainFrame; }
 
+    /// @brief The placement lists the last Render() drew.
+    [[nodiscard]] const Render::PlacedFrame &LastPlaced() const { return _placedFrame; }
+
     /// @brief Whether any Terrain in @p scene is still waiting for a file or for
-    /// its materials to be worked out, starting on both.
-    [[nodiscard]] bool GroundLoading(const ECS::Scene &scene) { return TerrainsLoading(scene, _terrainAssets); }
+    /// its materials to be worked out, or any PlacedMeshes for its list, starting
+    /// on each.
+    [[nodiscard]] bool GroundLoading(const ECS::Scene &scene)
+    {
+        const bool placing = PlacedMeshesLoading(scene, _placedAssets);
+        return TerrainsLoading(scene, _terrainAssets) || placing;
+    }
 
     /// @brief How finely the clouds are drawn. Applied on the next Render().
     void SetCloudQuality(const Render::CloudQuality &quality);
@@ -442,6 +451,12 @@ private:
     void PrepareTerrain(nvrhi::ICommandList *commandList, const ECS::Scene &scene, const glm::mat4 &viewProjection,
                         const Camera &camera);
 
+    /// @brief Gather the placement lists and upload what changed about them,
+    /// redrawing the kept shadows a copy that came or went was in, or every one
+    /// when a list did. After UpdateShadowMovers, which starts the frame's
+    /// invalidations.
+    void PreparePlaced(nvrhi::ICommandList *commandList, const ECS::Scene &scene, const Camera &camera);
+
     /// @brief Hold the scene distance target and occlusion's targets for
     /// @p frame: the distance while occlusion or @p waterReadsDistance wants it,
     /// occlusion's own while its setting is on. Releases what neither wants,
@@ -519,6 +534,11 @@ private:
     GroundMaps _groundMaps;
     TerrainAssets _terrainAssets;
     Render::TerrainRenderer _terrainRenderer;
+    // The same for the placement lists.
+    Render::PlacedFrame _placedFrame;
+    std::vector<glm::dvec3> _shadowedPlaced;
+    PlacedAssets _placedAssets;
+    Render::PlacedMeshRenderer _placedRenderer;
     // See SetViewingCamera.
     ECS::Entity _viewingCamera = ECS::NullEntity;
     // Entities that lost their Transform or MeshRenderer since the last look,

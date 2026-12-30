@@ -765,7 +765,13 @@ MeshPass::SubmitStats MeshPass::SubmitIndirect(const RenderFrame &frame, const I
 {
     _lastSubmission = Submission::Indirect;
     _lastIndirect = in;
-    return RecordIndirectDraws(frame, in, stage);
+    return RecordIndirectDraws(frame, in, stage, _globalBindingSet);
+}
+
+MeshPass::SubmitStats MeshPass::SubmitPlaced(const RenderFrame &frame, const IndirectDrawInputs &in,
+                                             MeshPassStage stage) const
+{
+    return RecordIndirectDraws(frame, in, stage, _placedBindingSet);
 }
 
 MeshPass::SubmitStats MeshPass::Redraw(const RenderFrame &frame, MeshPassStage stage) const
@@ -773,14 +779,14 @@ MeshPass::SubmitStats MeshPass::Redraw(const RenderFrame &frame, MeshPassStage s
     switch (_lastSubmission)
     {
     case Submission::Cpu:      return RecordCpuDraws(frame, stage);
-    case Submission::Indirect: return RecordIndirectDraws(frame, _lastIndirect, stage);
+    case Submission::Indirect: return RecordIndirectDraws(frame, _lastIndirect, stage, _globalBindingSet);
     case Submission::None:     break;
     }
     return SubmitStats{};
 }
 
 MeshPass::SubmitStats MeshPass::RecordIndirectDraws(const RenderFrame &frame, const IndirectDrawInputs &in,
-                                                    MeshPassStage stage) const
+                                                    MeshPassStage stage, CachedBindingSet &cache) const
 {
     SubmitStats stats;
     uint32_t totalCommands = 0;
@@ -798,7 +804,7 @@ MeshPass::SubmitStats MeshPass::RecordIndirectDraws(const RenderFrame &frame, co
 
     // Bind the global set against the cull pass's instance buffer (t6) — the
     // records it wrote are read by gl_InstanceIndex just like the CPU path's.
-    nvrhi::IBindingSet *const globalBindingSet = GetOrCreateGlobalBindingSet(_globalBindingSet, in.instanceBuffer);
+    nvrhi::IBindingSet *const globalBindingSet = GetOrCreateGlobalBindingSet(cache, in.instanceBuffer);
 
     // One multi-draw per live pipeline block. Single arena → all batches share the
     // arena's vertex/index buffers (stage C/E), so each block is one

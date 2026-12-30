@@ -17,6 +17,7 @@
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/Math/Matrix.hpp>
+#include <Assisi/Render/Frustum.hpp>
 #include <Assisi/Runtime/Camera.hpp>
 #include <Assisi/Runtime/LightComponents.hpp>
 #include <Assisi/Runtime/SkinnedMeshPose.hpp>
@@ -55,6 +56,10 @@ constexpr const char *kWaterMipsShader = "shaders/water_mips.comp.spv";
 constexpr const char *kWaterVertexShader = "shaders/water.vert.spv";
 constexpr const char *kWaterPixelShader = "shaders/water.frag.spv";
 
+// The placement lists' two timers, as their APASS declares them.
+constexpr const char *kPlacedCullTimer = "placed-cull";
+constexpr const char *kPlacedDepthTimer = "placed-depth";
+
 // The SSAO pass's two timers, as its APASS declares them.
 constexpr const char *kOcclusionTimer = "ssao-occlusion";
 constexpr const char *kBlurTimer = "ssao-blur";
@@ -63,6 +68,22 @@ constexpr const char *kBlurTimer = "ssao-blur";
 bool HasTerrain(const SceneFrame &frame)
 {
     return frame.terrain != nullptr && !frame.terrain->bodies.empty();
+}
+
+/// Whether the level holds placement lists, in view or not.
+bool HasPlaced(const SceneFrame &frame)
+{
+    return frame.placed != nullptr && !frame.placed->bodies.empty();
+}
+
+/// The placement lists as shadow casters, or none in a level without any.
+std::optional<Render::PlacedShadowCaster> PlacedCaster(const SceneFrame &frame, PlacedMeshRenderer &renderer)
+{
+    if (!HasPlaced(frame))
+    {
+        return std::nullopt;
+    }
+    return Render::PlacedShadowCaster{.renderer = renderer, .frame = *frame.placed, .origin = frame.shadowOrigin};
 }
 
 /// Where @p light's shadow is drawn from, measured from @p origin as the
@@ -368,7 +389,8 @@ void SunShadowPass::Release()
 }
 
 bool SunShadowPass::Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVertices> /*in*/,
-                           Writes<SunShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector, TerrainRenderer> out)
+                           Writes<SunShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector, TerrainRenderer,
+                                  PlacedMeshRenderer> out)
 {
     stats = Render::ShadowPass::Stats{};
     fit = Render::CascadeFit{};
@@ -476,7 +498,9 @@ bool SunShadowPass::Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVe
     {
         ground.emplace(Render::TerrainShadowCaster{.renderer = out.Get<TerrainRenderer>(), .frame = *frame.terrain});
     }
-    stats = shadowPass.Render(rec.CommandList(), plan, casters.Result().casters, ground ? &*ground : nullptr);
+    const std::optional<Render::PlacedShadowCaster> placed = PlacedCaster(frame, out.Get<PlacedMeshRenderer>());
+    stats = shadowPass.Render(rec.CommandList(), plan, casters.Result().casters, ground ? &*ground : nullptr,
+                              placed ? &*placed : nullptr);
 
     // After Render: a reallocation swaps the texture handle, and the mesh pass
     // rebuilds its binding set when it notices.
@@ -528,7 +552,8 @@ void ShadowAtlasPass::Release()
 }
 
 bool ShadowAtlasPass::Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVertices> /*in*/,
-                             Writes<LocalShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector> out)
+                             Writes<LocalShadows, ShadowDepthRenderer, ShadowCasterMobility, LodSelector,
+                                    PlacedMeshRenderer> out)
 {
     const glm::vec3 cameraPosition = Math::TranslationOf(frame.cameraInShadow);
     const Render::ShadowSettings &settings = frame.settings.shadows;
@@ -591,11 +616,13 @@ bool ShadowAtlasPass::Record(Recorder &rec, const SceneFrame &frame, Reads<Posed
         lightVolumes.push_back(Geometry::BoundingSphere{pose.position, light->range});
     }
 
+    const std::optional<Render::PlacedShadowCaster> placed = PlacedCaster(frame, out.Get<PlacedMeshRenderer>());
     Render::LocalShadowPass::Frame shadowFrame{.requests = requests,
                                                .casters = {},
                                                .casterIndex = &casters.Index(),
                                                .movers = frame.dynamicCasters,
                                                .invalidations = frame.casterInvalidations,
+                                               .placed = placed ? &*placed : nullptr,
                                                .frameIndex = frame.shadowFrameIndex};
 
     // Asked rather than guessed. A frame with nothing to draw skips the gather —
@@ -722,6 +749,46 @@ void DepthPrepassPass::Record(Recorder &rec, const SceneFrame &frame, const View
                                                      .lodSelector = &out.Get<LodSelector>(),
                                                      .viewerInstance = view.viewerInstance,
                                                      .blendedItems = &out.Get<BlendedDraws>().items});
+}
+
+// --- placed-depth and draw-placed -------------------------------------------
+
+bool PlacedDepthPass::Wanted(const SceneFrame &frame) const
+{
+    return HasPlaced(frame);
+}
+
+void PlacedDepthPass::Record(Recorder &rec, const SceneFrame &frame, const ViewFrame &view,
+                             Reads<FrameConstants> /*in*/,
+                             Writes<SceneDepth, MeshPass, PlacedMeshRenderer, DrawStats> out)
+{
+    PlacedMeshRenderer &renderer = out.Get<PlacedMeshRenderer>();
+    rec.Begin(kPlacedCullTimer);
+    const Render::Frustum frustum = frame.settings.frustumCulling
+                                        ? Render::Frustum::FromViewProjection(view.projection * view.view)
+                                        : Render::Frustum{};
+    renderer.CullForCamera(rec.CommandList(), *frame.placed, frustum);
+    rec.Begin(kPlacedDepthTimer);
+    out.Get<DrawStats>().drawCalls +=
+        out.Get<MeshPass>()
+            .SubmitPlaced(rec.Frame(out.Get<SceneDepth>()), renderer.CameraDraws(), Render::MeshPassStage::DepthPrepass)
+            .drawCalls;
+}
+
+bool PlacedPass::Wanted(const SceneFrame &frame) const
+{
+    return HasPlaced(frame);
+}
+
+void PlacedPass::Record(Recorder &rec, const SceneFrame & /*frame*/, const ViewFrame & /*view*/,
+                        Reads<SceneDepth, Occlusion, FrameConstants, LightingSystem, PlacedMeshRenderer> in,
+                        Writes<SceneColor, MeshPass, DrawStats> out)
+{
+    out.Get<DrawStats>().drawCalls +=
+        out.Get<MeshPass>()
+            .SubmitPlaced(rec.Frame(out.Get<SceneColor>()), in.Get<PlacedMeshRenderer>().CameraDraws(),
+                          Render::MeshPassStage::Lit)
+            .drawCalls;
 }
 
 // --- terrain-depth and draw-terrain -----------------------------------------

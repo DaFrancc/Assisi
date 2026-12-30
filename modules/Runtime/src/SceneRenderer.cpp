@@ -248,6 +248,13 @@ bool SceneRenderer::Initialize(const InitParams &params)
         Core::Log::Warn("SceneRenderer: ground from heightmaps unavailable (its pipelines failed to initialise).");
     }
 
+    // Non-fatal: without it no placement list is drawn.
+    _placedAssets = PlacedAssets{.lists = params.assets, .models = params.materials};
+    if (!_placedRenderer.Initialize(_device))
+    {
+        Core::Log::Warn("SceneRenderer: placement lists unavailable (their cull shader failed to initialise).");
+    }
+
     // The passes' own pieces; each that fails to start says so and stays off.
     _graph->Initialize(Passes::ScenePassInit{.device = _device,
                                              .shadowDepthRenderer = &_shadowDepthRenderer,
@@ -404,6 +411,7 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
     _shadowDepthRenderer.BeginFrame(Math::TranslationOf(cameraInShadow));
 
     PrepareTerrain(frame.commandList, scene, projection * view, camera);
+    PreparePlaced(frame.commandList, scene, camera);
 
     // The water in view, before the scene's distance is prepared, which it reads.
     _waterFrame.Clear();
@@ -438,6 +446,7 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
                                  .sceneDistancePass = _sceneDistancePass,
                                  .ssaoPass = _ssaoPass,
                                  .terrainRenderer = _terrainRenderer,
+                                 .placedRenderer = _placedRenderer,
                                  .sceneColor = _sceneColor,
                                  .sceneDepth = _sceneDepth,
                                  .drawStats = _lastDrawStats};
@@ -453,6 +462,7 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
                                         .water = &_waterFrame,
                                         .waterSeconds = _waterSeconds,
                                         .terrain = &_terrainFrame,
+                                        .placed = &_placedFrame,
                                         .occlusion = occlusion,
                                         .fog = fogConstants,
                                         .cameraInShadow = cameraInShadow,
@@ -597,6 +607,36 @@ void SceneRenderer::PrepareTerrain(nvrhi::ICommandList *commandList, const ECS::
         }
     }
     _terrainRenderer.Prepare(commandList, _terrainFrame, _shadowOrigin);
+}
+
+void SceneRenderer::PreparePlaced(nvrhi::ICommandList *commandList, const ECS::Scene &scene, const Camera &camera)
+{
+    ASSISI_PROFILE_SCOPE("placed-gather");
+    _placedFrame.bodies.clear();
+    if (_placedRenderer.IsValid())
+    {
+        GatherPlacedMeshes(scene, _placedAssets, _placedFrame.bodies);
+    }
+    _placedFrame.detail =
+        PlacedDetailFor(_lodSelector.Settings(), _viewOrigin, std::tan(glm::radians(camera.fovDegrees) * 0.5f));
+
+    const Render::PlacedMeshRenderer::Change change = _placedRenderer.Prepare(commandList, _placedFrame);
+    if (change.rebuilt || !std::ranges::equal(_placedFrame.bodies, _shadowedPlaced, {}, &Render::PlacedBody::origin))
+    {
+        ForgetKeptShadows();
+        _shadowedPlaced.clear();
+        for (const Render::PlacedBody &body : _placedFrame.bodies)
+        {
+            _shadowedPlaced.push_back(body.origin);
+        }
+        return;
+    }
+    for (const Render::PlacedToggle &toggle : change.toggled)
+    {
+        Geometry::BoundingSphere sphere = _placedRenderer.Tables().BoundsOf(toggle);
+        sphere.center += glm::vec3(_placedFrame.bodies[toggle.body].origin - _shadowOrigin);
+        _casterInvalidations.push_back(Render::ShadowMover{.casterId = 0u, .worldSphere = sphere, .poseHash = 0u});
+    }
 }
 
 ScreenOcclusion SceneRenderer::PrepareScreenOcclusion(const Render::RenderFrame &frame, bool waterReadsDistance)

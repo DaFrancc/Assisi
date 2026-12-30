@@ -25,6 +25,7 @@
 #include <nvrhi/nvrhi.h>
 
 #include <Assisi/Math/GLM.hpp>
+#include <Assisi/Render/PlacedMeshRenderer.hpp>
 #include <Assisi/Render/ShadowCadence.hpp>
 #include <Assisi/Render/ShadowCascades.hpp>
 #include <Assisi/Render/ShadowDepthRenderer.hpp>
@@ -125,9 +126,10 @@ public:
     /// while @p plan.fit carries the matrix they were rasterized with.
     ///
     /// @p terrain is drawn into each still layer rebaked, since ground never
-    /// moves; null for a level with none.
+    /// moves; null for a level with none. So is @p placed.
     Stats Render(nvrhi::ICommandList *commandList, const SunShadowCadencePlan &plan,
-                 std::span<const ShadowCaster> casters, const TerrainShadowCaster *terrain) const;
+                 std::span<const ShadowCaster> casters, const TerrainShadowCaster *terrain,
+                 const PlacedShadowCaster *placed) const;
 
     [[nodiscard]] bool IsActive() const { return _active && _pipelines[static_cast<std::uint32_t>(MeshPipeline::Opaque)] != nullptr; }
 

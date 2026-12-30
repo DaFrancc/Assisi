@@ -29,6 +29,7 @@ add_executable(Assisi-ECS-Tests
   TestEntityRef.cpp
   TestHierarchy.cpp
   TestParentFrame.cpp
+  TestPlacedMeshes.cpp
   TestTransformBlend.cpp
   TestWorldCells.cpp
 )

@@ -33,6 +33,7 @@
 
 #include <Assisi/Math/GLM.hpp>
 #include <Assisi/Render/LocalShadowCache.hpp>
+#include <Assisi/Render/PlacedMeshRenderer.hpp>
 #include <Assisi/Render/ShadowAtlas.hpp>
 #include <Assisi/Render/ShadowDepthRenderer.hpp>
 #include <Assisi/Render/ShadowImportance.hpp>
@@ -169,6 +170,10 @@ public:
         /// both the pose it is leaving and the one it is taking. These are what
         /// invalidate a cached layer.
         std::span<const ShadowMover> invalidations;
+
+        /// The placement lists, drawn wherever the still casters are; null for
+        /// a level with none.
+        const PlacedShadowCaster *placed = nullptr;
 
         /// Counts frames, and only has to advance by one per frame and never
         /// wrap during a session. Drives the update-rate throttle's phase and

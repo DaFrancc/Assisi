@@ -25,6 +25,7 @@ This page gets a lit object on screen. The pages after it explain each part:
 | [Lights](rendering-lights.md) | The three light components, how bright to make them, and what they cost. |
 | [Shadows](rendering-shadows.md) | Which lights cast shadows, how the sun's and the lamps' shadows work, quality tiers, and fixing shadows that look wrong. |
 | [Sky and time of day](rendering-sky.md) | `Skybox`, `TimeOfDay`, `Sun` and `Moon`, and the light the sky casts on the world. |
+| [Forests and other repeated models](rendering-placed-meshes.md) | `PlacedMeshes`: drawing tens of thousands of trees or rocks from one file. |
 | [Detail levels](rendering-lod.md) | Drawing simpler versions of a model further away, and how to make them. |
 | [The level's look](rendering-post-processing.md) | `PostProcessVolume`: a level's exposure, contrast, saturation, white balance and bloom, for the whole level or one place in it. |
 | [Graphics settings](rendering-settings.md) | Every graphics setting in `options.json`, and what each costs. |

@@ -1,0 +1,21 @@
+{
+  "guid": "83b76ec3-3abe-5c26-b373-8076a6077648",
+  "sourceHash": "a21fed0faf5fe9ce",
+  "subAssets": [
+    {
+      "material": "47468be6-0ab9-4642-83f0-42a55ec5c042",
+      "slot": 0
+    },
+    {
+      "material": "0b859acb-82dd-43f6-8d19-8ad2e30beeab",
+      "slot": 1
+    }
+  ],
+  "type": "AssetSidecar",
+  "uses": [
+    {
+      "kind": "mesh"
+    }
+  ],
+  "version": 1
+}

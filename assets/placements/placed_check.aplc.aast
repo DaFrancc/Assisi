@@ -1,0 +1,10 @@
+{
+  "guid": "2e197cb4-ec26-528c-91ee-eebc367a7197",
+  "uses": [
+    {
+      "kind": "placement list"
+    }
+  ],
+  "type": "AssetSidecar",
+  "version": 1
+}

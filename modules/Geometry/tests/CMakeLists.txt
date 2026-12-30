@@ -14,6 +14,7 @@ add_executable(Assisi-Geometry-Tests
   TestHeightmap.cpp
   TestMeshImporter.cpp
   TestSkinImport.cpp
+  TestPlacementList.cpp
   TestPose.cpp
   TestMeshValidate.cpp
   TestSmoothingCheck.cpp
