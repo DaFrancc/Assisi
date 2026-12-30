@@ -814,6 +814,22 @@ void EditorOptionsPanel::DrawWaterSettings(const Frame &frame)
     ImGui::SetItemTooltip("Draws the level's Ocean and Lake components.");
 }
 
+// Models far off, as flat pictures of themselves: how sharp the pictures are.
+void EditorOptionsPanel::DrawImpostorSettings(const Frame &frame)
+{
+    ImGui::TextUnformatted("Impostors");
+    bool sharp = frame.renderer.ImpostorSettings().photoSize == Assisi::Render::kMaxImpostorPhotoSize;
+    if (ImGui::Checkbox("Sharp Impostors", &sharp))
+    {
+        frame.renderer.SetImpostorSettings(Assisi::Render::ImpostorSettings{
+            .photoSize = sharp ? Assisi::Render::kMaxImpostorPhotoSize : Assisi::Render::kMinImpostorPhotoSize});
+        frame.options.impostors = frame.renderer.ImpostorSettings();
+        frame.options.SaveToJson();
+    }
+    ImGui::SetItemTooltip("Pictures of placed models far off, at 256 pixels instead of 128. For screens larger than "
+                          "1080p; takes four times the memory.");
+}
+
 // A level's clouds. Off is the A/B against the clouds alone: the light they
 // give the sky stays, so how the level is lit stays the same.
 void EditorOptionsPanel::DrawCloudSettings(const Frame &frame)
@@ -1292,6 +1308,10 @@ bool EditorOptionsPanel::Draw(const Frame &frame)
         ImGui::Separator();
 
         DrawCloudSettings(frame);
+
+        ImGui::Separator();
+
+        DrawImpostorSettings(frame);
 
         ImGui::Separator();
 

@@ -339,6 +339,7 @@ bool ShadowDepthRenderer::Initialize(const InitParams &params)
     }
 
     InitializeAlphaTest(params);
+    InitializeImpostors(params);
     return true;
 }
 
@@ -412,6 +413,70 @@ void ShadowDepthRenderer::InitializeAlphaTest(const InitParams &params)
     _materialTable = params.materialTable;
     _bindlessLayout = params.bindlessLayout;
     _bindlessTable = params.bindlessTable;
+}
+
+void ShadowDepthRenderer::InitializeImpostors(const InitParams &params)
+{
+    if (!CanAlphaTest() || params.impostorVertexShaderSpvPath.empty() || params.impostorPixelShaderSpvPath.empty())
+    {
+        return;
+    }
+    _impostorVertexShader = LoadSpirvShader(_device, params.impostorVertexShaderSpvPath, nvrhi::ShaderType::Vertex);
+    _impostorPixelShader = LoadSpirvShader(_device, params.impostorPixelShaderSpvPath, nvrhi::ShaderType::Pixel);
+
+    // The card's vertices carry the model's measurements in every attribute.
+    using Assisi::Geometry::Vertex;
+    const nvrhi::VertexAttributeDesc attributes[] = {
+        nvrhi::VertexAttributeDesc()
+            .setName("POSITION")
+            .setFormat(nvrhi::Format::RGB32_FLOAT)
+            .setOffset(offsetof(Vertex, Position))
+            .setElementStride(sizeof(Vertex)),
+        nvrhi::VertexAttributeDesc()
+            .setName("NORMAL")
+            .setFormat(nvrhi::Format::RGB32_FLOAT)
+            .setOffset(offsetof(Vertex, Normal))
+            .setElementStride(sizeof(Vertex)),
+        nvrhi::VertexAttributeDesc()
+            .setName("TEXCOORD")
+            .setFormat(nvrhi::Format::RG32_FLOAT)
+            .setOffset(offsetof(Vertex, TextureCoordinates))
+            .setElementStride(sizeof(Vertex)),
+        nvrhi::VertexAttributeDesc()
+            .setName("TANGENT")
+            .setFormat(nvrhi::Format::RGBA32_FLOAT)
+            .setOffset(offsetof(Vertex, Tangent))
+            .setElementStride(sizeof(Vertex)),
+    };
+    if (_impostorVertexShader != nullptr)
+    {
+        _impostorInputLayout = _device->createInputLayout(attributes, static_cast<std::uint32_t>(std::size(attributes)),
+                                                          _impostorVertexShader);
+    }
+    if (_impostorInputLayout == nullptr || _impostorPixelShader == nullptr)
+    {
+        Core::Log::Warn("ShadowDepthRenderer: impostors will cast no shadow (their shaders failed to load).");
+        _impostorInputLayout = nullptr;
+    }
+}
+
+nvrhi::GraphicsPipelineHandle ShadowDepthRenderer::CreateImpostorPipeline(nvrhi::IFramebuffer *prototype,
+                                                                          float slopeBias, float slopeBiasClamp) const
+{
+    if (prototype == nullptr || _impostorInputLayout == nullptr)
+    {
+        return nullptr;
+    }
+    nvrhi::GraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.primType = nvrhi::PrimitiveType::TriangleList;
+    pipelineDesc.inputLayout = _impostorInputLayout;
+    pipelineDesc.VS = _impostorVertexShader;
+    pipelineDesc.PS = _impostorPixelShader;
+    pipelineDesc.addBindingLayout(_maskedBindingLayout);
+    pipelineDesc.addBindingLayout(_bindlessLayout);
+    pipelineDesc.renderState = ShadowRenderState(slopeBias, slopeBiasClamp, ShadowProjection::Orthographic);
+    pipelineDesc.renderState.rasterState.cullMode = nvrhi::RasterCullMode::Back;
+    return _device->createGraphicsPipeline(pipelineDesc, prototype->getFramebufferInfo());
 }
 
 bool ShadowDepthRenderer::CanAlphaTest() const
@@ -726,10 +791,12 @@ std::uint32_t ShadowDepthRenderer::RenderIndirect(nvrhi::ICommandList *commandLi
     std::uint32_t firstCommand = 0u;
     for (const ShadowDepthTarget &target : targets)
     {
-        for (std::uint32_t klass = 0u; klass < kMeshPipelineCount; ++klass)
+        for (std::uint32_t klass = 0u; klass <= kMeshPipelineCount; ++klass)
         {
-            const std::uint32_t count = in.commandCounts[klass];
-            const ClassDraw draw = DrawFor(pipelines, static_cast<MeshPipeline>(klass), _indirectSets);
+            const bool impostors = klass == kMeshPipelineCount;
+            const std::uint32_t count = impostors ? in.impostorCommands : in.commandCounts[klass];
+            const ClassDraw draw = impostors ? ClassDraw{.pipeline = pipelines.impostor, .masked = true}
+                                             : DrawFor(pipelines, static_cast<MeshPipeline>(klass), _indirectSets);
             if (count > 0u && draw.pipeline != nullptr && target.framebuffer != nullptr)
             {
                 nvrhi::GraphicsState state = StateFor(target, draw, _indirectSets);

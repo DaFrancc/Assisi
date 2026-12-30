@@ -1,6 +1,7 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
 
 #include <algorithm>
+#include <iterator>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -501,6 +502,55 @@ const Material *AssetCache::ResolveShownMaterial(const Material &base, uint32_t 
     shown.Create(_device, MintMaterialId(), base.Source(), textures);
     WriteMaterialToTable(shown);
     return &shown;
+}
+
+const Impostor *AssetCache::FindImpostor(const ImpostorSubject &subject) const
+{
+    const std::vector<std::unique_ptr<Impostor>>::const_iterator found = std::ranges::find_if(
+        _impostors, [&subject](const std::unique_ptr<Impostor> &held) { return held->subject == subject; });
+    return found != _impostors.end() ? found->get() : nullptr;
+}
+
+void AssetCache::KeepImpostor(const ImpostorParts &parts)
+{
+    std::vector<std::unique_ptr<Impostor>>::iterator place = std::ranges::find_if(
+        _impostors, [&parts](const std::unique_ptr<Impostor> &held) { return held->subject == parts.subject; });
+    const bool replaces = place != _impostors.end();
+    if (!replaces)
+    {
+        _impostors.push_back(std::make_unique<Impostor>());
+        place = std::prev(_impostors.end());
+        (*place)->subject = parts.subject;
+    }
+    else
+    {
+        _device->waitForIdle();
+    }
+    Impostor &impostor = **place;
+    impostor.taken = parts.taken;
+    impostor.photoSize = parts.photoSize;
+    impostor.card.Upload(_arena, parts.card);
+    impostor.card.SetId(_nextMeshId++);
+
+    MaterialTextures textures;
+    textures.baseColor = ShowPhoto(impostor.color, parts.photos.color, "Impostor::Color");
+    textures.metallicRoughness = ShowPhoto(impostor.shape, parts.photos.shape, "Impostor::Shape");
+    impostor.material.Create(_device, replaces ? impostor.material.Id() : MintMaterialId(), parts.look, textures);
+    WriteMaterialToTable(impostor.material);
+}
+
+uint32_t AssetCache::ShowPhoto(Texture &texture, const Image::DecodedImage &photo, const char *name)
+{
+    texture.UploadDecoded(_device, photo, name);
+    const uint32_t slot = texture.BindlessIndex();
+    // Slot 0 is another texture's, which one that found the table full was given.
+    if (slot == Texture::kInvalidBindlessIndex || slot == 0u)
+    {
+        return RegisterBindlessTexture(texture);
+    }
+    (void)_device->writeDescriptorTable(_bindlessTable,
+                                        nvrhi::BindingSetItem::Texture_SRV(slot, texture.NativeTexture()));
+    return slot;
 }
 
 uint32_t AssetCache::ResolveChannel(const Geometry::MaterialData &data, Geometry::MaterialChannel channel,
@@ -1423,6 +1473,7 @@ void AssetCache::Clear()
     // lent, and whoever shows a surface resolves them again.
     _shownMaterials.clear();
     _slotMaterials.clear();
+    _impostors.clear();
     _missingMeshWarned.clear();
     _missingMaterialWarned.clear();
     _authoredMaterials.clear();

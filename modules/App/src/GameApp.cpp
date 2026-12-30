@@ -331,11 +331,13 @@ void GameApp::ApplyBenchmarkSettings(const GameBenchmark &benchmark)
     options.environment = Render::EnvironmentSettings{};
     options.ambientOcclusion = Render::SsaoSettings{};
     options.clouds = Render::CloudTierSettings(Render::CloudTier::Ultra);
+    options.impostors = Render::ImpostorSettings{.photoSize = Render::kMaxImpostorPhotoSize};
     _sceneRenderer->SetShadowSettings(options.shadows);
     _sceneRenderer->SetEnvironmentSettings(options.environment);
     _sceneRenderer->SetSsaoSettings(options.ambientOcclusion);
     _sceneRenderer->SetFogEnabled(true);
     _sceneRenderer->SetCloudQuality(options.clouds);
+    _sceneRenderer->SetImpostorSettings(options.impostors);
     _sceneRenderer->SetCloudsEnabled(true);
     _sceneRenderer->SetWaterEnabled(true);
 
@@ -505,6 +507,7 @@ bool GameApp::SetupRenderer()
     _sceneRenderer->SetSsaoSettings(GetOptions().ambientOcclusion);
     _sceneRenderer->SetFogEnabled(GetOptions().FogEnabled(GetConfig()));
     _sceneRenderer->SetCloudQuality(GetOptions().clouds);
+    _sceneRenderer->SetImpostorSettings(GetOptions().impostors);
     _sceneRenderer->SetCloudsEnabled(GetOptions().CloudsEnabled(GetConfig()));
     _sceneRenderer->SetWaterEnabled(GetOptions().WaterEnabled(GetConfig()));
     return true;
@@ -780,6 +783,11 @@ void GameApp::OnRender(Render::RenderFrame &frame)
     _sceneRenderer->SetViewingCamera(view && !_benchmark ? view->entity : ECS::NullEntity);
     _sceneRenderer->Render(frame, _world->scene, cameraWorld, camera, _world->propagationTick);
     SetScenePostProcess(_sceneRenderer->ScenePostProcess());
+}
+
+bool GameApp::AssetsStreaming() const
+{
+    return _worlds.AnyStreaming() || _sceneRenderer->ImpostorsPending();
 }
 
 void GameApp::OnRenderTargetsChanged(const nvrhi::FramebufferInfo &framebufferInfo)

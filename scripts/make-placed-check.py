@@ -7,8 +7,9 @@ stones and posts stand.
     python3 scripts/make-placed-check.py --entities assets/levels/PlacedEntities.alvl
 
 The second form writes only a level with every copy as an entity of its own, in
-the same place and with the same model. The two must look the same; draw both
-with --capture-image to compare them. Everything is the same on every run.
+the same place and with the same model. The two must look the same but for the
+copies far off, which are flat pictures in the first; draw both with
+--capture-image to compare them. Everything is the same on every run.
 """
 
 import argparse
@@ -192,12 +193,16 @@ def around():
 
 
 def models():
-    return {"tree": {"mesh": reference(TREE), "castsShadows": True}, "stone": {"mesh": CUBE, "castsShadows": True},
-            "post": {"mesh": CUBE, "castsShadows": False}}
+    """Each kind's mesh, and whether it casts a shadow."""
+    return {"tree": (reference(TREE), True), "stone": (CUBE, True), "post": (CUBE, False)}
+
+
+def placed_model(kind, mesh, casts_shadows):
+    return {"kind": kind, "mesh": mesh, "options": (["CastsShadows"] if casts_shadows else []) + ["Impostor"]}
 
 
 def placed_level():
-    placed = {"list": reference(LIST), "models": [{"kind": kind, **model} for kind, model in models().items()],
+    placed = {"list": reference(LIST), "models": [placed_model(kind, *model) for kind, model in models().items()],
               "hidden": HIDDEN}
     # Turned and scaled, which must change nothing.
     copies = {"name": "Copies", "components": {"PlacedMeshes": placed,
@@ -210,9 +215,11 @@ def entity_level():
     for number, (kind, x, y, z, yaw, scale) in enumerate(placements()):
         if number in HIDDEN:
             continue
+        mesh, casts_shadows = models()[kind]
         position = (LIST_POSITION[0] + x, LIST_POSITION[1] + y, LIST_POSITION[2] + z)
         entities.append({"name": f"{kind} {number}", "components": {
-            "MeshRenderer": models()[kind], "Transform": transform(position, yaw=yaw, scale=scale)}})
+            "MeshRenderer": {"mesh": mesh, "castsShadows": casts_shadows},
+            "Transform": transform(position, yaw=yaw, scale=scale)}})
     return {"entities": entities, "version": 2}
 
 

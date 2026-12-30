@@ -27,6 +27,9 @@ target_sources(Assisi-Render
     "include/Assisi/Render/GroundNoise.hpp"
     "include/Assisi/Render/Gusts.hpp"
     "include/Assisi/Render/GpuTelemetry.hpp"
+    "include/Assisi/Render/Impostor.hpp"
+    "include/Assisi/Render/ImpostorMaker.hpp"
+    "include/Assisi/Render/ImpostorSettings.hpp"
     "include/Assisi/Render/IndirectDrawInputs.hpp"
     "include/Assisi/Render/IndirectLighting.hpp"
     "include/Assisi/Render/LocalShadowCache.hpp"
@@ -111,6 +114,8 @@ target_sources(Assisi-Render
     "src/MeshPassFrameConstants.cpp"
     "src/MeshPassFrameConstants.hpp"
     "src/PatchGrid.cpp"
+    "src/Impostor.cpp"
+    "src/ImpostorMaker.cpp"
     "src/PlacedMeshes.cpp"
     "src/PlacedMeshRenderer.cpp"
     "src/PostProcess.cpp"
@@ -155,6 +160,9 @@ target_link_libraries(Assisi-Render
     nvrhi
     Vulkan::Headers
   PRIVATE
+    # ImageProcess: an impostor's photos get their smaller copies and are
+    # compressed as the game runs.
+    Assisi::ImageProcess
     # GpuTelemetry dlopen()s NVML at runtime; dl is needed on Linux (no-op alias
     # on platforms that fold it into libc).
     ${CMAKE_DL_LIBS}

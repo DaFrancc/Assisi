@@ -332,6 +332,29 @@ it off is your game's choice. It is closed unless you open it: set
 - **In the editor**, F11's **Fog** checkbox works whatever `playerSetsFog` says,
   so you can compare a level with and without its fog.
 
+## Impostors
+
+How sharp [placed models far off](rendering-placed-meshes.md#far-copies-are-flat-pictures)
+are, such as the trees on a distant hill. These settings only matter in a level
+with `PlacedMeshes`.
+
+```json
+"impostors": {
+    "photoSize": 128
+}
+```
+
+| Key | F11 name | Values | Default |
+|---|---|---|---|
+| `photoSize` | **Sharp Impostors** | `128` (off) or `256` (on) | `128` |
+
+- **`photoSize`** is how many pixels wide each photo of a model is. At 1080p, 256
+  looks the same as 128. At 4K it is clearly sharper.
+- **It costs memory, not time**: about 28 MB of the graphics card's memory for
+  each model instead of 7.
+- **Changing it while playing** takes every photo again, with a short stutter for
+  each model.
+
 ## Clouds
 
 How finely a level's [`Clouds`](rendering-sky.md#clouds) are drawn, and

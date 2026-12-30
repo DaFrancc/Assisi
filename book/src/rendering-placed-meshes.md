@@ -66,10 +66,40 @@ be read, every copy disappears and the log names the line.
 
 ### Step 3: Give the models detail levels
 
-Do this for every model you place in large numbers. Most of a forest is far
-away, so its cost is mostly the triangles of the **last**
-[detail level](rendering-lod.md). A tree with 1,500 triangles up close, then
-500, then 150, works well.
+Do this for every model you place in large numbers. A copy uses its
+[detail levels](rendering-lod.md) until it is small on screen, and after that a
+flat picture of itself, which the next section explains. A tree with 1,500
+triangles up close and then 500 works well.
+
+## Far copies are flat pictures
+
+A copy that covers less than an eighth of the screen's height is drawn as an
+**impostor**: a flat card, always turned toward the camera, with a photo of the
+model on it. A 20 metre tree becomes one about 150 metres away. A card is two
+triangles, so a hillside of far trees costs very little.
+
+You don't have to do anything for this. When a level has loaded, the engine
+photographs each model from 64 directions, which takes a moment, and draws the
+model itself until the photos are ready.
+
+- **Light is not in the photos.** They hold only the model's own colours and
+  which way its leaves face, so far trees follow the sun, the sky and shadows as
+  near ones do, at any time of day.
+- **Zooming in brings the model back**, because the copy is then larger on
+  screen.
+- **Changing a material** takes that model's photos again by itself.
+- **Some models keep their mesh**: those with a material that glows, and those
+  with fewer than 16 triangles, such as a box, which a card would not make
+  faster.
+
+Pictures suit things with rough outlines, such as trees, bushes and boulders. On
+something with straight edges, such as a hut, the change from model to picture
+can be easy to see. To turn pictures off for one kind, untick **Impostor** in its
+`options`.
+
+Each model's photos take about 7 MB of the graphics card's memory. On screens
+larger than 1080p, sharper ones are worth having: see
+[Graphics settings](rendering-settings.md#impostors).
 
 ## Hide and show copies while playing
 
@@ -102,7 +132,7 @@ the tree stood, spawn an entity there as you hide the tree.
 | Field | What it does |
 |---|---|
 | `list` | The placement list. |
-| `models` | For each kind: its name, its `mesh`, and `castsShadows`. |
+| `models` | For each kind: its name, its `mesh`, and its `options`: `CastsShadows` and `Impostor`, both on to begin with. |
 | `hidden` | The numbers of the copies that are not there, in any order. |
 
 ## Limits

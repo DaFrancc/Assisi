@@ -239,6 +239,8 @@ bool ShadowPass::RebuildPipeline()
                                                            static_cast<MeshPipeline>(index), _settings.slopeBias,
                                                            slopeBiasClamp, ShadowProjection::Orthographic);
     }
+    _impostorPipeline =
+        _depthRenderer->CreateImpostorPipeline(_cascadeFramebuffers.front(), _settings.slopeBias, slopeBiasClamp);
     // The opaque single-sided class is the one nothing can do without: it is
     // what every other class falls back to. A null masked entry is not a
     // failure — the renderer simply carries no alpha-testing variant, and the
@@ -305,6 +307,7 @@ bool ShadowPass::Configure(const SunShadowSettings &settings, bool active)
             // holding a 4-cascade array against a scene with no sun in it.
             ReleaseTargets();
             _pipelines = {};
+            _impostorPipeline = nullptr;
             _active = false;
         }
         return true;
@@ -327,6 +330,7 @@ bool ShadowPass::Configure(const SunShadowSettings &settings, bool active)
     {
         ReleaseTargets();
         _pipelines = {};
+        _impostorPipeline = nullptr;
         _active = false;
         return false;
     }
@@ -335,6 +339,7 @@ bool ShadowPass::Configure(const SunShadowSettings &settings, bool active)
     {
         ReleaseTargets();
         _pipelines = {};
+        _impostorPipeline = nullptr;
         _active = false;
         return false;
     }
@@ -350,6 +355,7 @@ ShadowPipelines ShadowPass::PipelineSet() const
     {
         set.byPipeline[index] = _pipelines[index];
     }
+    set.impostor = _impostorPipeline;
     return set;
 }
 

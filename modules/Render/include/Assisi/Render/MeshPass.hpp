@@ -176,6 +176,11 @@ public:
         /// The lit pass's vertex stage, with a position invariant so its depth
         /// matches the prepass's to the bit — see mesh.vert.
         std::string invariantVertexShaderSpvPath;
+        /// An impostor's card in the prepass and lit.
+        std::string impostorDepthVertexShaderSpvPath;
+        std::string impostorDepthPixelShaderSpvPath;
+        std::string impostorVertexShaderSpvPath;
+        std::string impostorPixelShaderSpvPath;
         /// Must outlive the pass — its light buffers bind into every binding set.
         const ClusterGrid *clusterGrid = nullptr;
         /// Must outlive the pass — its buffers bind into every binding set.
@@ -561,6 +566,12 @@ private:
     // off the sort key.
     using StagePipelines = nvrhi::GraphicsPipelineHandle[kMeshPipelineCount];
     StagePipelines _pipelines[std::to_underlying(MeshPassStage::Count_)];
+    // The impostors' cards', one per stage.
+    nvrhi::ShaderHandle _impostorDepthVertexShader;
+    nvrhi::ShaderHandle _impostorDepthPixelShader;
+    nvrhi::ShaderHandle _impostorVertexShader;
+    nvrhi::ShaderHandle _impostorPixelShader;
+    nvrhi::GraphicsPipelineHandle _impostorPipelines[std::to_underlying(MeshPassStage::Count_)];
     // The blended pass's, one per BlendedFaces, rebuilt with the others.
     nvrhi::GraphicsPipelineHandle _blendedPipelines[std::to_underlying(BlendedFaces::Count_)];
 

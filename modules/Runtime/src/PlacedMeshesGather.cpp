@@ -8,6 +8,7 @@
 #include <Assisi/ECS/WorldMatrix.hpp>
 #include <Assisi/Geometry/PlacementList.hpp>
 #include <Assisi/Render/AssetCache.hpp>
+#include <Assisi/Render/ImpostorMaker.hpp>
 #include <Assisi/Render/MeshBuffer.hpp>
 #include <Assisi/Render/MeshCuller.hpp>
 #include <Assisi/Runtime/LodSelection.hpp>
@@ -18,6 +19,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace Assisi::Runtime
 {
@@ -25,24 +27,36 @@ namespace
 {
 
 /// @p source as it is drawn: nothing until its mesh has loaded.
-Render::PlacedModel ModelOf(const ECS::PlacedModel &source, Render::AssetCache &cache)
+Render::PlacedModel ModelOf(const ECS::PlacedModel &source, const PlacedAssets &assets)
 {
-    Render::PlacedModel model{
-        .materials = {}, .mesh = cache.ResolveMesh(source.mesh), .castsShadows = source.castsShadows};
+    Render::AssetCache &cache = *assets.models;
+    Render::PlacedModel model{.materials = {},
+                              .mesh = cache.ResolveMesh(source.mesh),
+                              .impostor = nullptr,
+                              .castsShadows = source.options.Has(ECS::PlacedModelOption::CastsShadows)};
     if (model.mesh == nullptr)
     {
         return model;
     }
+    std::vector<const Render::Material *> materials;
     const size_t slots = model.mesh->Materials().size();
     for (size_t slot = 0u; slot < slots; ++slot)
     {
         const Core::AssetId material = cache.SlotMaterial(source.mesh, static_cast<uint32_t>(slot));
-        model.materials.push_back(Render::CullMaterialFor(cache.ResolveMaterial(material)));
+        materials.push_back(cache.ResolveMaterial(material));
     }
     // A primitive has no slots and draws with the fallback, as an entity's does.
     if (slots == 0u)
     {
-        model.materials.push_back(Render::CullMaterialFor(cache.FallbackMaterial()));
+        materials.push_back(cache.FallbackMaterial());
+    }
+    for (const Render::Material *const material : materials)
+    {
+        model.materials.push_back(Render::CullMaterialFor(material));
+    }
+    if (assets.impostors != nullptr && source.options.Has(ECS::PlacedModelOption::Impostor))
+    {
+        model.impostor = assets.impostors->Resolve(cache, *model.mesh, materials);
     }
     return model;
 }
@@ -89,8 +103,7 @@ void GatherPlacedMeshes(const ECS::Scene &scene, const PlacedAssets &assets, std
             const std::vector<ECS::PlacedModel>::const_iterator model =
                 std::ranges::find_if(placed.models, [&kind](const ECS::PlacedModel &candidate)
                                      { return candidate.kind.View() == kind; });
-            body.models.push_back(model != placed.models.end() ? ModelOf(*model, *assets.models)
-                                                               : Render::PlacedModel{});
+            body.models.push_back(model != placed.models.end() ? ModelOf(*model, assets) : Render::PlacedModel{});
         }
         bodies.push_back(std::move(body));
     }

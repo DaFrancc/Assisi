@@ -133,7 +133,7 @@ first picks what is in view and at which detail level, timed as
 
 Does the same for the [forests and other copies](rendering-placed-meshes.md) of a
 level with a `PlacedMeshes`. The graphics card first picks which copies are in
-view and at which detail level (`placed-cull`), then draws how far away they are.
+view and at which detail level, or as a flat picture (`placed-cull`), then draws how far away they are.
 Its cost grows with the number of triangles in view.
 
 - **Changed by:** `PlacedMeshes`; its models' detail levels; the camera's
@@ -268,6 +268,7 @@ the editor's own windows are drawn after this.
 | `shadows.pcss` | Lit pass |
 | `environment` | Sky reflections |
 | `clouds` | Clouds |
+| `impostors` | Placed models, a little; mostly the graphics card's memory |
 | `ambientOcclusion` | Ambient occlusion |
 | A `MeshRenderer` | Preparation, prepass, lit pass, and every shadow it falls in |
 | `MeshRenderer.castsShadows` | Sun shadows, spot and point light shadows |

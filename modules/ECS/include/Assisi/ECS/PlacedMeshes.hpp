@@ -8,6 +8,7 @@
 /// makes them solid links ECS and not Runtime.
 
 #include <Assisi/Core/AssetId.hpp>
+#include <Assisi/Core/Bitmask.hpp>
 #include <Assisi/Core/InternedString.hpp>
 #include <Assisi/Core/Reflect/Annotations.hpp>
 
@@ -17,6 +18,15 @@
 namespace Assisi::ECS
 {
 
+/// @brief How the copies of one kind are drawn. All are on unless turned off.
+AENUM()
+enum class PlacedModelOption : std::uint8_t
+{
+    CastsShadows,
+    Impostor, ///< Far off, a copy is a flat picture of the model, which costs far less.
+    Count_,
+};
+
 /// @brief The model that stands wherever the list says one kind does.
 ASTRUCT()
 struct PlacedModel
@@ -24,7 +34,9 @@ struct PlacedModel
     /// As the placement list spells it.
     AFIELD() Assisi::Core::InternedString kind{};
     AFIELD() Assisi::Core::AssetId mesh{};
-    AFIELD() bool castsShadows = true;
+    AFIELD()
+    Assisi::Core::Bitmask<PlacedModelOption, std::uint8_t> options =
+        Assisi::Core::Bitmask<PlacedModelOption, std::uint8_t>::All();
 
     friend bool operator==(const PlacedModel &, const PlacedModel &) = default;
 };

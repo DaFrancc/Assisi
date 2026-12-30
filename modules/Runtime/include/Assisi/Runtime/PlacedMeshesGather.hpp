@@ -17,6 +17,7 @@ class AssetStore;
 namespace Assisi::Render
 {
 class AssetCache;
+class ImpostorMaker;
 }
 
 namespace Assisi::Runtime
@@ -30,6 +31,8 @@ struct PlacedAssets
 {
     Core::AssetStore *lists = nullptr;
     Render::AssetCache *models = nullptr;
+    /// Null draws every copy as its mesh, however far.
+    Render::ImpostorMaker *impostors = nullptr;
 };
 
 /// @brief How copies' levels are picked under @p settings, for a camera at

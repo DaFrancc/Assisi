@@ -580,7 +580,6 @@ assisi_assert_link_excludes(Assisi-Game
     freetype
     Freetype::Freetype
     fastgltf::fastgltf
-    bc7enc::bc7enc
 )
 
 # --- What the Game binary is not allowed to contain.
@@ -649,7 +648,7 @@ if (ASSISI_BUILD_TESTS)
 
   # The game reads cooked content from its package and nothing else, so nothing
   # that reads or decodes source content belongs in it: not the sidecar index, not
-  # a loose-file reader, not an importer, decoder or encoder, not the cook. One of
+  # a loose-file reader, not an importer or decoder, not the cook. One of
   # these appearing means a game that could quietly read files beside it, or
   # carries a pipeline it never runs.
   set(_source_pipeline_symbols
@@ -661,7 +660,6 @@ if (ASSISI_BUILD_TESTS)
     --forbid "fastgltf::"
     --forbid "Assisi::Geometry::ImportMesh"
     --forbid "Assisi::Image::DecodeImage"
-    --forbid "Assisi::Image::Compress("
     --forbid "Assisi::Mondrian::Import::"
     --forbid "Assisi::Sigil::Compile::"
     --forbid "Assisi::Runtime::Import::"
@@ -943,6 +941,17 @@ assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/terrain.vert" "shaders
     ASSISI_SHADOW)
 assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/terrain_picture.comp"
     "shaders/terrain_picture.comp.mip.spv" ASSISI_MIP)
+
+# An impostor's card in the prepass, in a sun shadow map, and lit as a mesh is
+# with its surface read from a photo.
+assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/mesh.frag" "shaders/mesh.frag.impostor.spv"
+    ASSISI_IMPOSTOR)
+assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/impostor.vert" "shaders/impostor.vert.depth.spv"
+    ASSISI_DEPTH_ONLY)
+assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/impostor.vert" "shaders/impostor.vert.shadow.spv"
+    ASSISI_SHADOW)
+assisi_compile_shader("${CMAKE_SOURCE_DIR}/assets/shaders/impostor_depth.frag" "shaders/impostor_depth.frag.shadow.spv"
+    ASSISI_SHADOW)
 
 # The shadow depth stage the same way round: the base build reads position only
 # and has no fragment stage, and this one carries the UV and material row that

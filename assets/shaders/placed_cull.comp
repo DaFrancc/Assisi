@@ -31,8 +31,8 @@ struct Kind
     vec4 aabbMax;
     uint firstLevel;
     uint levelCount;
-    uint castsShadows;
-    uint cutout;
+    uint traits; // KIND_ bits
+    uint _pad0;
 };
 
 struct Level
@@ -53,7 +53,7 @@ struct View
 {
     vec4 planes[6];
     vec4 eye; // xyz = the camera, w = tan(fovY / 2)
-    vec4 lod; // x = bias, y = metres across a sun shadow view, or 0
+    vec4 lod; // x = bias, y = metres across a sun shadow view, or 0, z = the size impostors start under
     uint firstCommand;
     uint namedLevel;
     uint castersOnly;
@@ -87,6 +87,11 @@ struct DrawArgs
 
 // View.namedLevel when a copy's size decides (Render::kMeasurePlacedLevel).
 #define MEASURE_LEVEL 0xFFFFFFFFu
+
+// Render::PlacedKindTrait.
+#define KIND_CASTS_SHADOWS 1u
+#define KIND_CUTOUT        2u
+#define KIND_IMPOSTOR      4u
 
 // ---- Bindings ---- (SRV +0, UAV +384; Render::PlacedMeshRenderer's slots)
 
@@ -142,6 +147,10 @@ uint levelFor(Kind kind, float biasedSize)
 // level is most of a slow frame, and a leaf's shadow does not show the
 // difference. A solid copy up close keeps its own level: a shape that is not
 // quite the one drawn would shade its own surface in blotches.
+//
+// A copy small enough on screen is drawn as its impostor, the level after the
+// mesh's last, there and in every shadow map that takes them. One that is drawn
+// as a mesh is never an impostor in the shadow map, whose shape it would not fit.
 uint selectLevel(Kind kind, vec3 center, float radius)
 {
     uint last = kind.levelCount - 1u;
@@ -152,10 +161,13 @@ uint selectLevel(Kind kind, vec3 center, float radius)
     vec4  eye = views[viewIndex].eye;
     float bias = views[viewIndex].lod.x;
     float extent = views[viewIndex].lod.y;
-    uint  drawn = eye.w > 0.0 ? levelFor(kind, bias * lodScreenSize(center, radius, eye.xyz, eye.w)) : 0u;
+    float size = eye.w > 0.0 ? bias * lodScreenSize(center, radius, eye.xyz, eye.w) : 1.0;
+    if ((kind.traits & KIND_IMPOSTOR) != 0u && size < views[viewIndex].lod.z)
+        return kind.levelCount;
+    uint  drawn = eye.w > 0.0 ? levelFor(kind, size) : 0u;
     if (!(extent > 0.0))
         return drawn;
-    if (kind.cutout != 0u)
+    if ((kind.traits & KIND_CUTOUT) != 0u)
         return min(drawn + 1u, last);
     uint measured = levelFor(kind, bias * min(2.0 * radius / extent, 1.0));
     return clamp(measured, drawn, min(drawn + 1u, last));
@@ -171,7 +183,7 @@ void main()
     Placement placed = placements[run.firstPlacement + gl_LocalInvocationID.x];
     Kind      kind = kinds[placed.kind];
     if (placed.hidden != 0u || kind.levelCount == 0u ||
-        (views[viewIndex].castersOnly != 0u && kind.castsShadows == 0u))
+        (views[viewIndex].castersOnly != 0u && (kind.traits & KIND_CASTS_SHADOWS) == 0u))
         return;
 
     mat4  model = placedModel(placed, run.corner);

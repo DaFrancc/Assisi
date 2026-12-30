@@ -33,6 +33,8 @@ struct IndirectDrawInputs
     /// Commands in each MeshPipeline's block. The blocks are laid out in that
     /// order, so one starts where those before it end.
     std::array<uint32_t, kMeshPipelineCount> commandCounts{};
+    /// Commands in the block after those, which draws impostors' cards.
+    uint32_t impostorCommands = 0u;
 };
 
 } // namespace Assisi::Render

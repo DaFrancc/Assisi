@@ -2,9 +2,15 @@
 
 #include "mesh/material_table.glsl"
 
+// How many times smaller than the pixels ask for textures are read, as a power
+// of two.
+#ifndef MATERIAL_MIP_BIAS
+#define MATERIAL_MIP_BIAS 0.0
+#endif
+
 vec4 sampleMaterialTex(uint slot, vec2 uv)
 {
-    return texture(sampler2D(uTextures[nonuniformEXT(slot)], uMaterialSampler), uv);
+    return texture(sampler2D(uTextures[nonuniformEXT(slot)], uMaterialSampler), uv, MATERIAL_MIP_BIAS);
 }
 
 // Variance of the pixel footprint the specular AA kernel assumes, in pixels
@@ -29,7 +35,9 @@ Surface WidenRoughness(Surface s, float most)
     return s;
 }
 
-#ifdef ASSISI_TERRAIN
+#ifdef ASSISI_IMPOSTOR
+#include "impostor/surface.glsl"
+#elif defined(ASSISI_TERRAIN)
 #include "terrain/surface.glsl"
 #else
 Surface SampleMaterial()
