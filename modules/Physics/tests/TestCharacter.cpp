@@ -527,6 +527,138 @@ TEST_CASE("A slope steeper than maxSlopeDegrees is not walkable")
     CHECK(CharacterPosition(scene).y < 1.f);
 }
 
+/// How far (m) a character moves in five seconds of standing on ground tilted
+/// by @p degrees, once it has walked by @p walk for a moment and let go.
+template <typename Movement> double MovedAtRest(float degrees, glm::vec3 walk)
+{
+    constexpr int32_t kWalkSteps = 60;
+    constexpr int32_t kRestSteps = 300;
+    ECS::Scene scene;
+    Physics::PhysicsWorld world{scene, Assisi::Physics::NoCollisionAssets()};
+    const ECS::Entity ramp = SpawnBox(scene, world, {0.0, 0.0, 0.0}, {60.f, 0.5f, 60.f});
+    const glm::quat tilt = glm::angleAxis(glm::radians(degrees), glm::vec3(0.f, 0.f, 1.f));
+    scene.GetMut<ECS::Transform>(ramp)->rotation = tilt;
+    const ECS::Entity character =
+        PhysicsTests::AddCharacter<Movement>(scene, glm::dvec3(tilt * glm::vec3(0.f, 0.7f, 0.f)));
+    world.Reconcile();
+
+    Walk(scene, world, character, walk, kWalkSteps);
+    Walk(scene, world, character, glm::vec3(0.f), kWalkSteps);
+    const glm::dvec3 from = CharacterPosition(scene);
+    Walk(scene, world, character, glm::vec3(0.f), kRestSteps);
+
+    const bool standing = PhysicsTests::StateOf(scene, character).ground == Physics::GroundState::OnGround;
+    CHECK(standing == (degrees < Physics::Character{}.maxSlopeDegrees));
+    return glm::length(CharacterPosition(scene) - from);
+}
+
+TEST_CASE_TEMPLATE("A character standing on a slope it can walk on stays put, and slides down a steeper one", Movement,
+                   Physics::SourceMovement, Physics::ArcadeMovement)
+{
+    /// How far standing may move it (m).
+    constexpr double kStill = 0.001;
+    /// How far it slides at least on ground too steep to stand on (m).
+    constexpr double kSlid = 1.0;
+    for (const float degrees : {5.f, 15.f, 30.f, 40.f, 49.f})
+    {
+        CAPTURE(degrees);
+        CHECK(MovedAtRest<Movement>(degrees, glm::vec3(0.f)) < kStill);
+        CHECK(MovedAtRest<Movement>(degrees, kWalkForward) < kStill);
+        CHECK(MovedAtRest<Movement>(degrees, -kWalkForward) < kStill);
+        CHECK(MovedAtRest<Movement>(degrees, glm::vec3(0.f, 0.f, 5.f)) < kStill);
+    }
+    CHECK(MovedAtRest<Movement>(52.f, glm::vec3(0.f)) > kSlid);
+}
+
+TEST_CASE("Walking across a slope goes straight across it, and creeping down one goes as fast as asked")
+{
+    constexpr float kDegrees = 40.f;
+    /// Slow enough that gravity keeps the feet pressed on the way down (m/s).
+    constexpr float kCreep = 0.1f;
+    constexpr int32_t kWalkSteps = 120;
+    /// How far it may stray downhill (m), of the ten metres it walks.
+    constexpr double kStray = 0.01;
+    ECS::Scene scene;
+    Physics::PhysicsWorld world{scene, Assisi::Physics::NoCollisionAssets()};
+    const glm::quat tilt = glm::angleAxis(glm::radians(kDegrees), glm::vec3(0.f, 0.f, 1.f));
+    scene.GetMut<ECS::Transform>(SpawnBox(scene, world, {0.0, 0.0, 0.0}, {60.f, 0.5f, 60.f}))->rotation = tilt;
+    const ECS::Entity character =
+        PhysicsTests::AddCharacter<Physics::ArcadeMovement>(scene, glm::dvec3(tilt * glm::vec3(0.f, 0.7f, 0.f)));
+    world.Reconcile();
+    Walk(scene, world, character, glm::vec3(0.f), kSettleSteps);
+
+    const glm::dvec3 from = CharacterPosition(scene);
+    Walk(scene, world, character, glm::vec3(0.f, 0.f, 5.f), kWalkSteps);
+    const glm::dvec3 went = CharacterPosition(scene) - from;
+    CHECK(went.z > 9.0);
+    CHECK(std::abs(went.x) < kStray);
+    CHECK(std::abs(went.y) < kStray);
+
+    Walk(scene, world, character, glm::vec3(0.f), kSettleSteps);
+    const glm::dvec3 above = CharacterPosition(scene);
+    Walk(scene, world, character, glm::vec3(-kCreep, 0.f, 0.f), kWalkSteps);
+    const double asked = -static_cast<double>(kCreep * kStep) * kWalkSteps;
+    CHECK(CharacterPosition(scene).x - above.x == doctest::Approx(asked).epsilon(0.1));
+}
+
+TEST_CASE("A character pressed against a wall falls past it as fast as in the open")
+{
+    constexpr int32_t kFallSteps = 60;
+    constexpr double kApart = 0.001;
+    ECS::Scene scene;
+    Physics::PhysicsWorld world{scene, Assisi::Physics::NoCollisionAssets()};
+    (void)SpawnBox(scene, world, {1.f, 0.f, 0.f}, {0.5f, 40.f, 5.f});
+    const ECS::Entity pressed = SpawnCharacter(scene, world, {0.1f, 20.f, 0.f});
+    const ECS::Entity free = SpawnCharacter(scene, world, {-10.f, 20.f, 0.f});
+    for (int32_t i = 0; i < kFallSteps; ++i)
+    {
+        PhysicsTests::Drive(scene, pressed, kWalkForward, /*jump=*/false);
+        world.Update(kStep);
+    }
+    const double wallHeight = scene.Get<ECS::Transform>(pressed)->position.y;
+    const double openHeight = scene.Get<ECS::Transform>(free)->position.y;
+    CHECK(openHeight < 18.0);
+    CHECK(std::abs(wallHeight - openHeight) < kApart);
+}
+
+TEST_CASE("A sloped platform carries the character standing on it, which stays where it stands")
+{
+    constexpr float kDegrees = 30.f;
+    constexpr int32_t kRideSteps = 180;
+    /// How far it may drift from its place on the platform (m).
+    constexpr double kDrift = 0.01;
+    for (const glm::dvec3 &velocity :
+         {glm::dvec3(0.0, -1.0, 0.0), glm::dvec3(0.0, 1.0, 0.0), glm::dvec3(0.0, 1.0, 1.0)})
+    {
+        CAPTURE(velocity.y);
+        CAPTURE(velocity.z);
+        ECS::Scene scene;
+        Physics::PhysicsWorld world{scene, Assisi::Physics::NoCollisionAssets()};
+        PhysicsTests::BodySpec spec = PhysicsTests::Box({20.f, 0.5f, 20.f}, /*isStatic=*/false);
+        spec.rigidBody->motion = Physics::MotionType::Kinematic;
+        const ECS::Entity platform = PhysicsTests::AddBody(scene, glm::dvec3(0.0), spec);
+        const glm::quat tilt = glm::angleAxis(glm::radians(kDegrees), glm::vec3(0.f, 0.f, 1.f));
+        scene.GetMut<ECS::Transform>(platform)->rotation = tilt;
+        const ECS::Entity character =
+            PhysicsTests::AddCharacter<Physics::ArcadeMovement>(scene, glm::dvec3(tilt * glm::vec3(0.f, 0.7f, 0.f)));
+        world.Reconcile();
+
+        glm::dvec3 from{0.0};
+        for (int32_t i = 0; i < 2 * kRideSteps; ++i)
+        {
+            if (i == kRideSteps)
+            {
+                from = CharacterPosition(scene) - scene.Get<ECS::Transform>(platform)->position;
+            }
+            scene.GetMut<ECS::Transform>(platform)->position += velocity * static_cast<double>(kStep);
+            world.Update(kStep);
+        }
+        const glm::dvec3 to = CharacterPosition(scene) - scene.Get<ECS::Transform>(platform)->position;
+        CHECK(glm::length(to - from) < kDrift);
+        CHECK(PhysicsTests::StateOf(scene, character).ground == Physics::GroundState::OnGround);
+    }
+}
+
 TEST_CASE("A character crouches under a low ceiling and cannot stand until it is clear")
 {
     // The whole reason a stance is asked for rather than commanded.

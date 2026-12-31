@@ -358,6 +358,41 @@ TEST_CASE("Terrain: a character crosses hills without sinking, floating or stopp
     CHECK(glm::length(glm::dvec2(end.x - start.x, end.z - start.z)) > 200.0);
 }
 
+TEST_CASE("Terrain: a character standing on a hillside stays where it stands")
+{
+    TestScene test;
+    const Geometry::Heightmap hills = Hills();
+    test.collision.AddHeightmap(kHills, hills);
+    const ECS::Terrain terrain{.heightmap = kHills, .width = kHillsWidth, .highest = kHillsHeight};
+    (void)AddGround(test.scene, ECS::Transform{}, terrain);
+
+    // Spread so that some stand on an edge between two triangles.
+    constexpr int32_t kCharacters = 40;
+    std::vector<ECS::Entity> standing;
+    for (int32_t i = 0; i < kCharacters; ++i)
+    {
+        const double x = -190.0 + 9.5 * i;
+        const double z = -120.0 + 6.0 * i;
+        standing.push_back(AddCharacter(test.scene, glm::dvec3(x, DrawnHeight(hills, terrain, x, z) + 0.3, z)));
+    }
+    constexpr int32_t kSettleSteps = 60;
+    constexpr int32_t kRestSteps = 300;
+    constexpr double kStill = 0.001;
+    Step(test.world, kSettleSteps);
+    std::vector<glm::dvec3> from;
+    for (const ECS::Entity character : standing)
+    {
+        from.push_back(test.scene.Get<ECS::Transform>(character)->position);
+    }
+    Step(test.world, kRestSteps);
+    for (std::size_t i = 0; i < standing.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(glm::length(test.scene.Get<ECS::Transform>(standing[i])->position - from[i]) < kStill);
+        CHECK(StateOf(test.scene, standing[i]).ground == Physics::GroundState::OnGround);
+    }
+}
+
 TEST_CASE("Terrain: an edit to the Terrain changes the ground, and one that changes nothing reads nothing")
 {
     TestScene test;

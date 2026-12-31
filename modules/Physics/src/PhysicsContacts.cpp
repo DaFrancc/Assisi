@@ -462,6 +462,39 @@ void PhysicsWorld::Impl::CharacterContacts::OnContactAdded(const JPH::CharacterV
     _owner.RecordCharacterTouch(*character, bodyId, piece, contactPosition, contactNormal);
 }
 
+void PhysicsWorld::Impl::CharacterContacts::OnContactSolve(
+    const JPH::CharacterVirtual *character, const JPH::BodyID &bodyId, const JPH::SubShapeID &subShapeId,
+    JPH::RVec3Arg contactPosition, JPH::Vec3Arg contactNormal, JPH::Vec3Arg contactVelocity,
+    const JPH::PhysicsMaterial *contactMaterial, JPH::Vec3Arg characterVelocity, JPH::Vec3 &newCharacterVelocity)
+{
+    (void)bodyId;
+    (void)subShapeId;
+    (void)contactPosition;
+    (void)contactMaterial;
+    (void)characterVelocity;
+
+    const CharacterRecord *record = _owner.FindCharacter(EntityOfUserData(character->GetUserData()));
+    if (record == nullptr || character->IsSlopeTooSteep(contactNormal))
+    {
+        return;
+    }
+
+    // The sweep takes off what heads into the surface, which leaves the part of
+    // gravity that points along it.
+    const JPH::Vec3 slide = record->gravityStep - contactNormal * record->gravityStep.Dot(contactNormal);
+    if (slide.IsNearZero())
+    {
+        return;
+    }
+
+    // No more than gravity put in, and measured against the surface: a push
+    // downhill still moves the character, and a moving ramp still carries it.
+    const float pulled = slide.Length();
+    const JPH::Vec3 downhill = slide / pulled;
+    const float sliding = (newCharacterVelocity - contactVelocity).Dot(downhill);
+    newCharacterVelocity -= downhill * std::clamp(sliding, 0.f, pulled);
+}
+
 void PhysicsWorld::Impl::CharacterContacts::OnCharacterContactAdded(
     const JPH::CharacterVirtual *character, const JPH::CharacterVirtual *other,
     const JPH::SubShapeID &subShapeId, JPH::RVec3Arg contactPosition, JPH::Vec3Arg contactNormal,
