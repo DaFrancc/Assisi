@@ -88,26 +88,25 @@ void MeshPass::UpdateFrameConstants(nvrhi::ICommandList *commandList, const Fram
     for (uint32_t i = 0; i < mapCount && i < kMaxSunShadowMaps; ++i)
     {
         const ShadowCascade &cascade = shadows.fit->cascades[i];
-        // w is the cascade's depth range in world units, which is what turns the
-        // [0, 1] depths the shader compares back into metres.
-        constants.shadowCascade[i] = glm::vec4(cascade.splitFarView,
-                                               CascadeDepthBiasNdc(cascade, shadows.settings),
-                                               CascadeNormalOffsetWorld(cascade, shadows.settings),
-                                               cascade.depthRange);
+        // w is the map's width in world units, which is what turns a length in
+        // the world into UV.
+        constants.shadowCascade[i] =
+            glm::vec4(cascade.splitFarView, CascadeDepthBiasNdc(cascade, shadows.settings),
+                      CascadeNormalOffsetWorld(cascade, shadows.settings), 2.f * cascade.extent);
         constants.shadowViewProjection[i] = cascade.viewProjection * fromSampler;
     }
     // z is the penumbra cap divided by the filter's radius, so the shader can
-    // turn it into a tap step with one divide by the cascade's own depth range —
-    // which is the same 2r the cascade's box is wide. Infinite for a filter with
-    // no kernel of its own, so the min below it never bites.
+    // turn it into a tap step with one divide by the cascade's own width.
+    // Infinite for a filter with no kernel of its own, so the min below it
+    // never bites.
     const float radiusTaps = FilterRadiusTaps(shadows.settings.filter);
     const float cappedStepNumerator =
         radiusTaps > 0.f ? kMaxPenumbraWorld / radiusTaps : std::numeric_limits<float>::max();
-    // The cascade's depth range cancels: a blocker distance read in the map's own
+    // The cascade's size cancels: a blocker distance read in the map's own
     // [0, 1] depth, times this, is already the UV step that gives the penumbra
     // the sun's angular radius calls for at that distance.
-    const float contactStepNumerator =
-        radiusTaps > 0.f ? kSunPenumbraPerWorldUnit / radiusTaps : std::numeric_limits<float>::max();
+    const float contactStepNumerator = radiusTaps > 0.f ? kSunPenumbraPerWorldUnit * kSunDepthPerWidth / radiusTaps
+                                                        : std::numeric_limits<float>::max();
     constants.shadowParams = glm::vec4(ShadowTexelSizeUv(shadows.settings), shadows.settings.cascadeBlend,
                                        cappedStepNumerator, contactStepNumerator);
 

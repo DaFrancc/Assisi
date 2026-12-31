@@ -335,6 +335,35 @@ TEST_CASE("A sun shadow view has room for a level coarser than on screen, and le
     CHECK(plan.instances == 1u);
 }
 
+TEST_CASE("A map that is kept has room for the levels its copies will need as the camera comes closer")
+{
+    const Render::MeshBuffer mesh = TreeMesh(1u);
+    const std::array<glm::vec3, 1> positions{glm::vec3(1.f, 0.f, -60.f)};
+    Render::PlacedFrame frame;
+    frame.bodies.push_back(Render::PlacedBody{.list = ListOf({"pine"}, positions), .models = {ModelOf(mesh)}});
+    Render::PlacedTables tables;
+    tables.Build(frame);
+
+    // The far level is one instance and the near one two, trunk and leaves.
+    Render::PlacedPlan plan;
+    Render::PlacedView view = Camera(glm::dvec3(0.0));
+    const std::span<const Render::PlacedView> views(&view, 1u);
+    Render::PlanPlacedViews(tables, frame, views, plan);
+    CHECK(plan.instances == 1u);
+    CHECK(plan.views[0].kept == glm::vec4(0.f));
+
+    view.cameraMoves = 1000.f;
+    Render::PlanPlacedViews(tables, frame, views, plan);
+    CHECK(plan.instances == 2u);
+    CHECK(plan.views[0].kept.x == 1000.f);
+
+    // The map is not read near the camera, so the far level will do.
+    view.readFrom = 55.f;
+    Render::PlanPlacedViews(tables, frame, views, plan);
+    CHECK(plan.instances == 1u);
+    CHECK(plan.views[0].kept.y == 55.f);
+}
+
 /// Of TreeMesh, with a card of its own mesh id.
 Render::Impostor ImpostorOf(uint32_t cardId)
 {

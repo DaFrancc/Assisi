@@ -733,9 +733,7 @@ void TerrainRenderer::GatherShadowNodes(const TerrainFrame &frame, std::span<con
     _shadowRuns.clear();
     for (const ShadowDepthTarget &target : targets)
     {
-        // Open toward the sun, as for any caster: a ridge between the sun and
-        // the cascade shades it however far off it stands.
-        const Frustum frustum = Frustum::FromViewProjection(target.view.viewProjection).WithoutNearPlane();
+        const Frustum frustum = ShadowViewCullFrustum(target.view);
         for (uint32_t index = 0; index < frame.bodies.size(); ++index)
         {
             // At the detail an unzoomed view draws, whatever the camera's lens,
@@ -794,7 +792,7 @@ void TerrainRenderer::DrawShadows(nvrhi::ICommandList *commandList, const Terrai
         state.framebuffer = target.framebuffer;
         state.addBindingSet(ground->shadowSet);
         state.indexBuffer = PatchIndexBinding(_patchIndices);
-        state.viewport.addViewportAndScissorRect(ShadowViewViewport(target.view));
+        state.viewport = ShadowViewViewportState(target.view);
         commandList->setGraphicsState(state);
         commandList->setPushConstants(&target.view.viewProjection, sizeof(glm::mat4));
         DrawPatches(commandList, _shadowRuns[run].firstNode, _shadowRuns[run].nodeCount);

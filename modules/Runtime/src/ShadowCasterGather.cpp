@@ -195,7 +195,7 @@ void SunShadowCasterGather::Gather(Assisi::ECS::Scene &scene, Assisi::Render::Sh
     ASSISI_PROFILE_SCOPE("shadow-gather");
     Clear();
 
-    // The selector's widths name views by the same bits these volumes do; a
+    // The selector's views are named by the same bits these volumes are; a
     // count that disagrees would measure casters against another view's texels.
     ASSISI_ASSERT(lodSelector == nullptr || lodSelector->ShadowViewCount() == _viewCount,
                   "LodSelector::SetShadowViews must describe the views being gathered for");
@@ -266,20 +266,28 @@ void SunShadowCasterGather::AddCaster(Assisi::ECS::Entity entity, const glm::mat
     const ShadowCasterSource source{mesh, meshRenderer, world, worldSphere};
     const Assisi::Geometry::BoundingSphere fromCamera{worldSphere.center - _frame.camera, worldSphere.radius};
     const uint32_t level = lodSelector != nullptr ? lodSelector->Select(entity, mesh.Lods(), fromCamera) : 0u;
-    const std::uint32_t coarser =
-        lodSelector != nullptr ? lodSelector->CoarserShadowViews(entity, mesh.Lods(), fromCamera, level) & viewMask
-                               : 0u;
-
-    // At most two copies, each masked to the views that draw it, so every
-    // view's list still holds the entity exactly once.
-    if ((viewMask & ~coarser) != 0u)
+    if (lodSelector == nullptr || mesh.Lods().size() <= 1u)
     {
-        EmitShadowCasters(source, viewMask & ~coarser, level, motion, _result.casters);
+        EmitShadowCasters(source, viewMask, level, motion, _result.casters);
+        return;
     }
-    if (coarser != 0u)
+
+    // One copy a level, each masked to the views that draw it, so every view's
+    // list still holds the entity exactly once.
+    _levelViews.assign(mesh.Lods().size(), 0u);
+    for (std::uint32_t left = viewMask; left != 0u; left &= left - 1u)
     {
-        EmitShadowCasters(source, coarser, level + 1u, motion, _result.casters);
-        _result.coarserViews += static_cast<std::uint32_t>(std::popcount(coarser));
+        const std::uint32_t view = static_cast<std::uint32_t>(std::countr_zero(left));
+        const std::uint32_t drawn = lodSelector->ShadowLevel(entity, mesh.Lods(), fromCamera, level, view);
+        _levelViews[drawn] |= 1u << view;
+        _result.coarserViews += drawn > level ? 1u : 0u;
+    }
+    for (std::uint32_t drawn = 0; drawn < _levelViews.size(); ++drawn)
+    {
+        if (_levelViews[drawn] != 0u)
+        {
+            EmitShadowCasters(source, _levelViews[drawn], drawn, motion, _result.casters);
+        }
     }
 }
 

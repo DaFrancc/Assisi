@@ -62,8 +62,8 @@ struct ShadowCasterGather
     /// content past it should move this and nothing else.
     std::uint32_t culledEntities = 0;
 
-    /// Entity-view pairs drawn one level coarser than the camera draws that
-    /// entity. Zero with shadow LOD off, and in a scene with no LOD chains.
+    /// Entity-view pairs drawn coarser than the camera draws that entity. Zero
+    /// with shadow LOD off, and in a scene with no LOD chains.
     std::uint32_t coarserViews = 0;
 };
 
@@ -83,9 +83,9 @@ struct ShadowCasterGather
 /// and is dropped rather than gathered. That is where the sun's shadow distance
 /// is spent.
 ///
-/// Each view draws a caster at the level its own texels ask for, held to the
-/// camera's level or one coarser (see LodSelector::CoarserShadowViews, whose
-/// views must be these, in this order): an entity the views disagree about is
+/// Each view draws a caster at the level its own texels ask for, held near the
+/// camera's (see LodSelector::ShadowLevel, whose views must be these, in this
+/// order): an entity the views disagree about is
 /// emitted once per level, each copy masked to the views that draw it. Null
 /// selects LOD0 for everything.
 ///
@@ -137,6 +137,8 @@ private:
 
     ShadowCasterGather _result;
     ShadowGatherFrame _frame;
+    /// While a caster is added: which views draw each of its levels.
+    std::vector<std::uint32_t> _levelViews;
     // The gather in progress's mobility table and level selector, valid during
     // Gather.
     Assisi::Render::ShadowCasterMobility *_mobility = nullptr;

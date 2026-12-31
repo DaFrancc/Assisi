@@ -295,11 +295,12 @@ void PlacedMeshRenderer::DrawShadows(nvrhi::ICommandList *commandList, const Sha
     _shadowViews.clear();
     for (const ShadowDepthTarget &target : targets)
     {
-        const Frustum frustum = Frustum::FromViewProjection(target.view.viewProjection);
         _shadowViews.push_back(PlacedView{.origin = caster.origin,
-                                          .frustum = target.view.orthographic ? frustum.WithoutNearPlane() : frustum,
+                                          .frustum = ShadowViewCullFrustum(target.view),
                                           .eye = glm::vec3(detail.eye - caster.origin),
                                           .tanHalfFovY = detail.tanHalfFovY,
+                                          .cameraMoves = ShadowExtent(target.view),
+                                          .readFrom = target.view.readFrom,
                                           .lodBias = detail.lodBias,
                                           .shadowExtent = detail.coarserInShadow ? ShadowExtent(target.view) : 0.f,
                                           // A lamp sees each copy from another side, and a card turns

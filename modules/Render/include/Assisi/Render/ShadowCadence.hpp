@@ -17,10 +17,12 @@
 /// when they stand somewhere new, the texels they covered are put back from it
 /// and they are drawn again, and the shader never knows there are two.
 ///
-/// **Kept whole or drawn whole.** There is no page table, no toroidal
-/// addressing and no partial-region bookkeeping: a layer holds one frame's
-/// depth or it is redrawn from scratch. That is the difference between this and
-/// the virtual-shadow-map form, which is rejected.
+/// **Slid over where only the camera moved.** Most of a map the camera has
+/// outgrown is still right, so it is moved over and drawn only where it holds
+/// nothing yet (see ShadowScroll.hpp). It is drawn whole when the sun has
+/// turned, a caster joined or left it, its size changed, or the camera left most
+/// of it. A map is always one frame's answer for all it covers: there is no
+/// table of which pieces of it are good.
 ///
 /// **One map a frame, where waiting is not wrong.** Walking, zooming and the
 /// sun's own motion only ever leave a map covering too little or a little out of
@@ -50,6 +52,7 @@
 #include <Assisi/Math/Angles.hpp>
 #include <Assisi/Math/GLM.hpp>
 #include <Assisi/Render/ShadowCascades.hpp>
+#include <Assisi/Render/ShadowScroll.hpp>
 #include <Assisi/Render/ShadowSettings.hpp>
 
 namespace Assisi::Render
@@ -94,9 +97,16 @@ struct SunShadowCadencePlan
     /// a newer one would slide every shadow by the difference.
     CascadeFit fit;
 
-    /// Cascades whose still layer is cleared and drawn, ascending. Everything
-    /// not named here keeps what it holds.
+    /// Cascades whose still layer is drawn, ascending. Everything not named here
+    /// keeps what it holds.
     std::array<std::uint32_t, kMaxSunShadowMaps> redraw{};
+
+    /// How far each of @ref redraw slides over first, in its order, for those
+    /// @ref scrolledMask names: they are drawn only where that uncovers them.
+    /// The rest are cleared and drawn whole.
+    std::array<ShadowScroll, kMaxSunShadowMaps> scrolls{};
+    /// One bit per cascade, not per entry of @ref redraw.
+    std::uint32_t scrolledMask = 0;
 
     /// Cascades whose movers are drawn again, ascending: the ones they covered
     /// last time put back from the still layer, and this frame's drawn over
@@ -124,6 +134,9 @@ struct SunShadowCadencePlan
         }
         return false;
     }
+
+    /// @brief Whether cascade @p index is drawn this frame by sliding it over.
+    [[nodiscard]] bool IsScrolled(std::uint32_t index) const { return (scrolledMask & (1u << index)) != 0u; }
 };
 
 /// @brief What one frame's planning came to, for the panel and the gates.
@@ -134,6 +147,9 @@ struct SunShadowCadenceStats
     /// which is the reading the pay-for-what-you-place gate is taken from.
     std::uint32_t redrawn = 0;
     std::uint32_t kept = 0;
+
+    /// How many of @ref redrawn were slid over rather than drawn whole.
+    std::uint32_t scrolled = 0;
 
     /// Still layers a caster changing sides dirtied, as against ones the fit or
     /// the sun moved out from under. The two are different problems: motion is
@@ -195,7 +211,7 @@ private:
     struct Slice
     {
         ShadowCascade cascade;
-        /// The direction the light travelled when this depth was rasterized.
+        /// The direction the light travelled when this map was last drawn whole.
         glm::vec3 lightDirection{0.f, -1.f, 0.f};
         std::uint32_t drawFrame = 0;
         /// Frames in a row this map has been in the queue.
@@ -208,13 +224,17 @@ private:
     {
         Current, ///< Right, with room to move in.
         Early,   ///< Right, and about to stop being.
-        Late,    ///< Usable where it reaches, and due to be drawn.
+        Late,    ///< Usable where it reaches, which is not far enough.
+        Turned,  ///< Usable, and drawn for a sun that has moved on.
         Useless, ///< Nothing in it is right.
     };
 
     /// @brief The maps to draw this frame and the ones to queue, one bit each.
     struct Queue
     {
+        /// Of either, the ones that hold something wrong, so nothing of them
+        /// may be kept.
+        std::uint32_t whole = 0;
         std::uint32_t now = 0;
         std::uint32_t late = 0;
         std::uint32_t early = 0;

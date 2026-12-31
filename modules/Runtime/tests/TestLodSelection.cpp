@@ -24,6 +24,7 @@ using Assisi::Runtime::LodSettings;
 using Assisi::Runtime::LodView;
 using Assisi::Runtime::SelectLodLevel;
 using Assisi::Runtime::SelectShadowLodLevel;
+using Assisi::Runtime::ShadowLodView;
 
 namespace
 {
@@ -830,7 +831,7 @@ TEST_CASE("The bias moves a shadow view's switch points as it moves the camera's
     CHECK(SelectShadowLodLevel(lods, 0.3f, 0, LodSettings{}) == 1);
 }
 
-TEST_CASE("CoarserShadowViews names the views that draw a caster coarser than the camera")
+TEST_CASE("Each shadow view draws a caster at the level its own size asks for")
 {
     const std::vector<LodRange> lods = Chain(3);
     LodSelector selector;
@@ -838,14 +839,46 @@ TEST_CASE("CoarserShadowViews names the views that draw a caster coarser than th
     const BoundingSphere caster = SphereAt(2.f, 1.f); // 2 m across
 
     // 2 m in a 3 m view is LOD0; in a 30 m view it is LOD2, held to LOD1.
-    const std::array<float, 3> extents{3.f, 30.f, 300.f};
-    selector.SetShadowViews(extents);
-    CHECK(selector.CoarserShadowViews(entity, lods, caster, 0) == 0b110u);
+    const std::array<ShadowLodView, 3> views{ShadowLodView{.extent = 3.f}, ShadowLodView{.extent = 30.f},
+                                             ShadowLodView{.extent = 300.f}};
+    selector.SetShadowViews(views);
+    CHECK(selector.ShadowLevel(entity, lods, caster, 0, 0) == 0u);
+    CHECK(selector.ShadowLevel(entity, lods, caster, 0, 1) == 1u);
+    CHECK(selector.ShadowLevel(entity, lods, caster, 0, 2) == 1u);
 
     // A view with no extent, or none given at all, stays at the camera's level.
-    const std::array<float, 2> partial{3.f, 0.f};
-    selector.SetShadowViews(partial);
-    CHECK(selector.CoarserShadowViews(entity, lods, caster, 0) == 0u);
+    const std::array<ShadowLodView, 1> unmeasured{};
+    selector.SetShadowViews(unmeasured);
+    CHECK(selector.ShadowLevel(entity, lods, caster, 0, 0) == 0u);
+    CHECK(selector.ShadowLevel(entity, lods, caster, 0, 1) == 0u);
+}
+
+TEST_CASE("A kept shadow view draws a caster at the level the camera will come to need")
+{
+    const std::vector<LodRange> lods = Chain(3);
+    LodSelector selector;
+    selector.BeginFrame(LodView{.tanHalfFovY = 1.f});
+    const Entity entity{.index = 16, .generation = 1};
+    const BoundingSphere caster = SphereAt(50.f, 1.f);
+    const uint32_t drawn = selector.Select(entity, lods, caster);
+    REQUIRE(drawn == 2u);
+
+    // As wide as the caster, so each view asks for the finest it is allowed.
+    const std::array<ShadowLodView, 4> views{ShadowLodView{.extent = 2.f},
+                                             ShadowLodView{.extent = 2.f, .cameraMoves = 49.f},
+                                             ShadowLodView{.extent = 2.f, .cameraMoves = 49.f, .readFrom = 45.f},
+                                             ShadowLodView{.extent = 2.f, .cameraMoves = 1000.f}};
+    selector.SetShadowViews(views);
+    CHECK(selector.ShadowLevel(entity, lods, caster, drawn, 0) == 2u); // drawn every frame
+    CHECK(selector.ShadowLevel(entity, lods, caster, drawn, 1) == 0u); // the camera may come this close
+    CHECK(selector.ShadowLevel(entity, lods, caster, drawn, 2) == 2u); // but this map is not read there
+    CHECK(selector.ShadowLevel(entity, lods, caster, drawn, 3) == 0u);
+
+    // A level that was named is that level here as well.
+    LodSettings forced;
+    forced.forcedLevel = 2;
+    selector.SetSettings(forced);
+    CHECK(selector.ShadowLevel(entity, lods, caster, 2, 1) == 2u);
 }
 
 TEST_CASE("A pinned caster shadows at its pinned level in every view")
@@ -855,9 +888,10 @@ TEST_CASE("A pinned caster shadows at its pinned level in every view")
     const Entity entity{.index = 15, .generation = 1};
     selector.Pin(entity, 0);
 
-    const std::array<float, 2> extents{3.f, 300.f};
-    selector.SetShadowViews(extents);
-    CHECK(selector.CoarserShadowViews(entity, lods, SphereAt(2.f, 1.f), 0) == 0u);
+    const std::array<ShadowLodView, 2> views{ShadowLodView{.extent = 3.f}, ShadowLodView{.extent = 300.f}};
+    selector.SetShadowViews(views);
+    CHECK(selector.ShadowLevel(entity, lods, SphereAt(2.f, 1.f), 0, 0) == 0u);
+    CHECK(selector.ShadowLevel(entity, lods, SphereAt(2.f, 1.f), 0, 1) == 0u);
 }
 
 TEST_CASE("A report agrees with the level selection actually picks")

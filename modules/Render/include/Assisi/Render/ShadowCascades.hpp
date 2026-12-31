@@ -96,6 +96,22 @@ inline constexpr float kCascadePadding = 0.1f;
 /// fifth larger than the smaller margin would give.
 inline constexpr float kZoomPadding = 0.3f;
 
+/// @brief How much deeper a map is than it is wide.
+///
+/// The box reaches as far past its middle down-light as it does across, and the
+/// rest of its depth lies toward the sun. A caster past the near side is
+/// flattened onto it and its real depth is lost, which leaves nothing to move
+/// when the map is slid over (see ShadowScroll.hpp). The nearest map is only a
+/// few metres wide, so without the extra depth every tree crown over the camera
+/// would be such a caster.
+///
+/// The same for every map, so a texel of depth is the same share of the range in
+/// all of them. What bounds it is the 16-bit format: at 8 and 4096 texels, one
+/// step of it is half a texel of depth, about what the bias absorbs.
+///
+/// Must match sun_shadows.glsl's kSunDepthPerWidth.
+inline constexpr float kSunDepthPerWidth = 8.f;
+
 /// @brief How many times finer than the farthest cascade the zoom maps have to
 /// be before they are used, and below which they are dropped again. Apart, so a
 /// view resting between the two does not switch back and forth.
@@ -120,8 +136,8 @@ struct ShadowCascade
     glm::vec3 center{0.f};
     float radius = 0.f;
 
-    /// Half the side of the box the map covers, in every direction including
-    /// along the light: the radius padded by kCascadePadding or kZoomPadding.
+    /// Half the width of the box the map covers, and how far it reaches past its
+    /// centre down-light: the radius padded by kCascadePadding or kZoomPadding.
     /// The margin is what lets the map be kept while the camera moves, until the
     /// sphere leaves the box.
     float extent = 0.f;
@@ -137,8 +153,9 @@ struct ShadowCascade
     /// order of magnitude.
     float worldUnitsPerTexel = 0.f;
 
-    /// Depth the ortho box spans, in world units. A world-space bias divided by
-    /// this is the same bias in the [0, 1] depth the shader compares.
+    /// Depth the ortho box spans, in world units: its width times
+    /// kSunDepthPerWidth. A world-space bias divided by this is the same bias in
+    /// the [0, 1] depth the shader compares.
     float depthRange = 0.f;
 };
 
@@ -231,13 +248,13 @@ struct CascadeFitParams
 /// @brief The volume a caster has to reach to matter to @p cascade. Radius zero
 /// for an unfitted one.
 ///
-/// Bounds the cascade's **ortho box**, not its sphere. The box is a
-/// light-space cube of half-extent `extent` centred on `center`, so its
-/// circumscribed sphere is `extent * sqrt(3)`: the sphere is inside
-/// the box, and bounding that instead would cut the box's corners off a volume
-/// the depth pass still rasterizes into. Bounding the box is what makes a cull
-/// against this strictly weaker than the frustum test the shadow draw list
-/// already applies, so nothing that renders today can be lost to it.
+/// Bounds the light-space cube of half-extent `extent` around `center`, whose
+/// circumscribed sphere is `extent * sqrt(3)`. That is the map's box without the
+/// depth it adds toward the sun, and a caster up there is not lost: it is the
+/// caster's shadow that is tested, swept down-light through the cube. Bounding
+/// the cube rather than the sphere inside it is what makes a cull against this
+/// strictly weaker than the frustum test the shadow draw list already applies,
+/// so nothing that renders can be lost to it.
 [[nodiscard]] Geometry::BoundingSphere CascadeVolumeBounds(const ShadowCascade &cascade);
 
 /// @brief Every fitted cascade's volume, in cascade order, into @p out.
@@ -317,10 +334,10 @@ inline constexpr std::uint32_t kShadowViewMaskBits = 32;
 /// can open — so it is quoted in texels, like every other bias here, rather than
 /// as a raw fraction of the depth range.
 ///
-/// It needs no cascade because it does not vary by one. A cascade's texel is
-/// `2 * radius / resolution` and its depth range is `2 * radius`, so a texel's
-/// worth of depth is `1 / resolution` in every cascade alike — which is the same
-/// identity that lets one bias setting hold across all of them.
+/// It needs no cascade because it does not vary by one. A cascade's texel is its
+/// width over `resolution` and its depth range is kSunDepthPerWidth widths, so a
+/// texel's worth of depth is the same share of the range in every cascade alike
+/// — which is the identity that lets one bias setting hold across all of them.
 ///
 /// Past this the sample side's normal offset is what carries the surface. That
 /// hand-over is deliberate: the offset is bounded by the sine of the incidence
@@ -462,10 +479,10 @@ inline constexpr float kMaxPenumbraWorld = 0.05f;
 /// @brief The frame-wide numbers the sun's contact-hardening lookup needs.
 struct SunPcssConstants
 {
-    /// The sun's angular radius as a tangent. The cascade's depth range is its
-    /// box width, so one unit of [0, 1] depth is one unit of UV and this needs
-    /// no cascade term: the same gap in metres softens a shadow the same in
-    /// every cascade.
+    /// The sun's angular radius as a tangent, times kSunDepthPerWidth, which is
+    /// how many units of UV one unit of [0, 1] depth is as long as. That is the
+    /// same in every cascade, so this needs no cascade term: the same gap in
+    /// metres softens a shadow the same in all of them.
     float penumbraUvPerDepth = 0.f;
     /// kPcssMaxReachTexels of the map, in UV.
     float maxReachUv = 0.f;

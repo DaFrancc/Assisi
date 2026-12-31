@@ -43,17 +43,22 @@ bool meshCulled(mat4 model, vec3 center, float radius, vec3 localMin, vec3 local
     return aabbCulled(worldCenter - worldExtent, worldCenter + worldExtent);
 }
 
-// The sphere's diameter as a fraction of the viewport's height, seen from
-// @p eye through a lens whose tan(fovY / 2) is @p tanHalfFovY, capped at 1 where
-// it fills the view. 0 when there is nothing to measure.
-float lodScreenSize(vec3 center, float radius, vec3 eye, float tanHalfFovY)
+// A sphere's diameter as a fraction of the viewport's height, seen from
+// @p distance through a lens whose tan(fovY / 2) is @p tanHalfFovY, capped at 1
+// where it fills the view. 0 when there is nothing to measure.
+float lodSizeAt(float distance, float radius, float tanHalfFovY)
 {
     if (!(tanHalfFovY > 0.0) || !(radius > 0.0))
         return 0.0;
-    float distance = length(center - eye);
     if (distance <= radius)
         return 1.0;
     return min(radius / (distance * tanHalfFovY), 1.0);
+}
+
+// The same for the sphere at @p center, seen from @p eye.
+float lodScreenSize(vec3 center, float radius, vec3 eye, float tanHalfFovY)
+{
+    return lodSizeAt(length(center - eye), radius, tanHalfFovY);
 }
 
 // The least share a fading copy's own level has. 0 would mean it is not fading.

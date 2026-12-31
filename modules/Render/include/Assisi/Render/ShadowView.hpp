@@ -24,6 +24,7 @@
 
 #include <Assisi/Math/Angles.hpp>
 #include <Assisi/Math/GLM.hpp>
+#include <Assisi/Render/Frustum.hpp>
 #include <Assisi/Render/GpuLayout.hpp>
 #include <Assisi/Render/ShadowCascades.hpp>
 #include <Assisi/Render/ShadowSettings.hpp>
@@ -63,6 +64,20 @@ struct ShadowAtlasTile
 {
     ShadowViewRect rect;
     std::uint32_t atlasResolution = 0;
+};
+
+/// @brief The part of a view casters are drawn into, where that is not all of it.
+struct ShadowViewPart
+{
+    /// Texels of the target, inside the view's own rectangle. Of no width for
+    /// all of it.
+    ShadowViewRect rect;
+
+    /// The stretch of the view's [0, 1] depth a caster has to reach into. In an
+    /// orthographic view one that starts at zero is open toward the light, as
+    /// the view is.
+    float from = 0.f;
+    float to = 1.f;
 };
 
 /// @brief Where one shadow map view renders and how it is sampled.
@@ -139,6 +154,14 @@ struct ShadowView
 
     /// kPcssMaxReachTexels of the target, in UV. Zero for a cascade.
     float pcssMaxReachUv = 0.f;
+
+    /// How near the camera a surface that reads this view can be, in world
+    /// units. Zero for a view read at any distance.
+    float readFrom = 0.f;
+
+    /// What of the view is drawn. Changes which casters are taken and which
+    /// texels they may write, never where a caster lands.
+    ShadowViewPart part;
 };
 
 /// @brief The view's rectangle as a UV transform: xy scale, zw offset.
@@ -151,9 +174,25 @@ struct ShadowView
 /// than dividing by it.
 [[nodiscard]] glm::vec4 ShadowViewUvScaleOffset(const ShadowView &view);
 
-/// @brief The rasterizer viewport and scissor that confine drawing to the
-/// view's rectangle.
+/// @brief The rasterizer viewport that maps the view onto its rectangle.
 [[nodiscard]] nvrhi::Viewport ShadowViewViewport(const ShadowView &view);
+
+/// @brief That viewport, and the scissor that confines drawing to the view's
+/// part of it.
+[[nodiscard]] nvrhi::ViewportState ShadowViewViewportState(const ShadowView &view);
+
+/// @brief What a caster has to touch to be drawn into @p view: its frustum,
+/// narrowed to the part being drawn.
+///
+/// An orthographic view is open at the near end. A caster between the light and
+/// what the map covers is upstream of its near plane and still shadows all of
+/// it; the sun's pipelines flatten such a caster onto that plane, and rejecting
+/// it here would undo that before the rasterizer ever saw it.
+///
+/// A perspective view keeps its near plane, and must: its four side planes
+/// extended form a double cone, so without it the mirrored half behind the light
+/// passes the test.
+[[nodiscard]] Frustum ShadowViewCullFrustum(const ShadowView &view);
 
 /// @brief The steepest receiver a shadow lookup follows, in texels of depth per
 /// texel across the map: about 89.94 degrees off the light. Must match

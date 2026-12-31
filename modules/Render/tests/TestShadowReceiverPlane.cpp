@@ -122,10 +122,10 @@ Lookup BiasedLookup(const ShadowView &view, const LookupSurface &surface, float 
     const glm::vec3 biased =
         surface.position + surface.normal * (view.normalOffset * distance * std::sin(surface.incidenceRadians));
     const glm::vec3 coord = MapCoord(view, biased);
-    // A texel of a cascade's depth is a texel of its UV; a tile's is measured at
-    // the receiver, as mesh.frag measures it.
-    const float depthPerUv =
-        view.orthographic ? 1.f : view.pcssTexelDepthTimesDistance / distance / view.filterTapStepUv;
+    // The same for every cascade; a tile's is measured at the receiver, as
+    // mesh.frag measures it.
+    const float depthPerUv = view.orthographic ? 1.f / kSunDepthPerWidth
+                                               : view.pcssTexelDepthTimesDistance / distance / view.filterTapStepUv;
     return Lookup{.slope = ReceiverPlaneSlope(view, biased, surface.plane, depthPerUv),
                   .uv = glm::vec2(coord),
                   .reference = coord.z - view.depthBias / distance};
@@ -373,7 +373,7 @@ TEST_CASE("A receiver's plane is held at the steepest slope a lookup follows")
     // Ground the sun barely clears: its plane deepens faster than the limit, so
     // it is held there, in texels of depth per texel of the map.
     constexpr float kSunElevationDegrees = 0.01f;
-    constexpr float kDepthPerUv = 1.f;
+    constexpr float kDepthPerUv = 1.f / kSunDepthPerWidth;
     const CascadeFitParams params = SunParams(glm::vec3(0.f, 0.f, -1.f), SunDirection(kSunElevationDegrees));
     const CascadeFit fit = FitCascades(params);
     REQUIRE(fit.count > 0);

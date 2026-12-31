@@ -155,8 +155,9 @@ struct GpuPlacedView
     uint32_t namedLevel = kMeasurePlacedLevel;
     uint32_t castersOnly = 0u;
     uint32_t _pad0 = 0u;
+    glm::vec4 kept{0.f}; ///< x = PlacedView's cameraMoves, y = its readFrom.
 };
-static_assert(sizeof(GpuPlacedView) == 144, "GpuPlacedView must match placed_cull.comp's std430 View.");
+static_assert(sizeof(GpuPlacedView) == 160, "GpuPlacedView must match placed_cull.comp's std430 View.");
 
 /// @brief Up to kPlacedRunLength placements of one square, for one view: one
 /// workgroup's work. Must match placed_cull.comp's Run.
@@ -319,6 +320,12 @@ struct PlacedView
     glm::vec3 eye{0.f};
     /// Tangent of half the camera's vertical field of view.
     float tanHalfFovY = 0.f;
+    /// A sun shadow view's copies stay in its map at the level they are drawn at
+    /// while the camera comes closer, so they are drawn at the level they will
+    /// need: each as if this many metres nearer the eye...
+    float cameraMoves = 0.f;
+    /// ...but no nearer than this, which is as near as the map is read.
+    float readFrom = 0.f;
     float lodBias = 1.f;
     /// Metres across a sun shadow view whose copies may be drawn a level
     /// coarser; zero for any other view.

@@ -9,6 +9,26 @@
 namespace Assisi::Runtime
 {
 
+namespace
+{
+
+/// LodScreenSize for a sphere of @p radius centred @p distance from the camera.
+float ScreenSizeAt(float distance, float radius, const LodView &view)
+{
+    // Inside its own sphere there is no projected size to speak of, and the
+    // division below would run to infinity at the surface.
+    if (distance <= radius)
+    {
+        return 1.f;
+    }
+    // Capped where the instance fills the view, which is well outside its
+    // sphere: closer is not more full, and without the cap the ratio climbs
+    // past 1 on the way in and then drops back to it at the surface.
+    return std::min(radius / (distance * view.tanHalfFovY), 1.f);
+}
+
+} // namespace
+
 float LodScreenSize(const Geometry::BoundingSphere &worldSphere, const LodView &view)
 {
     if (!(view.tanHalfFovY > 0.f) || !(worldSphere.radius > 0.f))
@@ -16,18 +36,7 @@ float LodScreenSize(const Geometry::BoundingSphere &worldSphere, const LodView &
         return 0.f;
     }
 
-    const glm::vec3 toCenter = worldSphere.center - view.cameraPosition;
-    const float distance = std::sqrt(glm::dot(toCenter, toCenter));
-    // Inside its own sphere there is no projected size to speak of, and the
-    // division below would run to infinity at the surface.
-    if (distance <= worldSphere.radius)
-    {
-        return 1.f;
-    }
-    // Capped where the instance fills the view, which is well outside its
-    // sphere: closer is not more full, and without the cap the ratio climbs
-    // past 1 on the way in and then drops back to it at the surface.
-    return std::min(worldSphere.radius / (distance * view.tanHalfFovY), 1.f);
+    return ScreenSizeAt(glm::distance(worldSphere.center, view.cameraPosition), worldSphere.radius, view);
 }
 
 uint32_t SelectLodLevel(std::span<const Geometry::LodRange> lods, float screenSize, uint32_t previousLevel,
@@ -226,26 +235,23 @@ uint32_t LodSelector::Remembered(ECS::Entity entity) const
     return slot != nullptr ? slot->level : 0u;
 }
 
-uint32_t LodSelector::CoarserShadowViews(ECS::Entity entity, std::span<const Geometry::LodRange> lods,
-                                         const Geometry::BoundingSphere &worldSphere, uint32_t drawnLevel) const
+uint32_t LodSelector::ShadowLevel(ECS::Entity entity, std::span<const Geometry::LodRange> lods,
+                                  const Geometry::BoundingSphere &worldSphere, uint32_t drawnLevel, size_t view) const
 {
-    if (lods.size() <= 1 || PinnedLevel(entity) >= 0)
+    if (lods.size() <= 1 || view >= _shadowViews.size() || NamedLevelFor(entity) >= 0)
     {
-        return 0u;
+        return drawnLevel;
     }
-
-    const auto views = static_cast<uint32_t>(
-        std::min<size_t>(_shadowViewExtents.size(), static_cast<size_t>(std::numeric_limits<uint32_t>::digits)));
-    uint32_t coarser = 0;
-    for (uint32_t view = 0; view < views; ++view)
+    const ShadowLodView &shadow = _shadowViews[view];
+    uint32_t finest = drawnLevel;
+    if (shadow.cameraMoves > 0.f && _view.tanHalfFovY > 0.f)
     {
-        const float size = LodOrthographicSize(worldSphere, _shadowViewExtents[view]);
-        if (SelectShadowLodLevel(lods, size, drawnLevel, _settings) > drawnLevel)
-        {
-            coarser |= 1u << view;
-        }
+        const float distance = glm::distance(worldSphere.center, _view.cameraPosition);
+        const float nearest = std::max(distance - shadow.cameraMoves, shadow.readFrom);
+        const float largest = ScreenSizeAt(nearest, worldSphere.radius, _view);
+        finest = std::min(finest, SelectLodLevel(lods, largest, 0u, _settings));
     }
-    return coarser;
+    return SelectShadowLodLevel(lods, LodOrthographicSize(worldSphere, shadow.extent), finest, _settings);
 }
 
 const LodSelector::Slot *LodSelector::Find(ECS::Entity entity) const

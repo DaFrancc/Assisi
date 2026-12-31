@@ -24,6 +24,7 @@ add_executable(Assisi-Render-Tests
   TestShadowDiagnostics.cpp
   TestShadowImportance.cpp
   TestShadowReceiverPlane.cpp
+  TestShadowScroll.cpp
   TestShadowSettings.cpp
   TestShadowTerminator.cpp
   TestShadowViews.cpp
