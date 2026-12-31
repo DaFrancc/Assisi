@@ -447,6 +447,30 @@ choice. It is closed unless you open it: set `playerSetsWater` to `true` in
   display that cannot go without VSync keeps it, and the log says so.
 - **`snap`** is explained in [Game settings](game-settings.md).
 
+### When a game stutters at a high frame rate
+
+A display refreshes at a fixed rate, such as 120 times a second. If a computer
+can draw almost that many frames but not quite, each frame finishes a little
+later than the one before, until one misses its refresh. That frame then takes
+two or three times as long as the rest, which shows as a stutter although the
+average frame rate looks good.
+
+Many laptops are more prone to it. They have two graphics chips: the fast one
+draws the game, and the screen is connected to the other. Each frame has to be
+passed across, which takes time, and turning VSync off may not help.
+
+To fix it, set **FPS Limit** a little below the frame rate the game reaches in its
+heaviest scenes. For the most even motion, use half the display's refresh rate:
+60 on a 120 Hz display. A laptop that drew the same view at about 100 frames a
+second, with every sixth frame slow, had no slow frames with a limit of 100, 90
+or 60.
+
+If your game has a settings menu, offer the limit there and tell players about it,
+for example:
+
+> Stuttering on a laptop? Set a frame rate limit slightly below your usual frame
+> rate, or to half of your screen's refresh rate.
+
 ## What to turn down first
 
 When a game runs too slowly, these save the most, roughly in order. Measure in a
