@@ -39,6 +39,7 @@
 #include <nvrhi/nvrhi.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -88,6 +89,9 @@ public:
         /// What builds the pipelines, and works out which materials cover ground
         /// where. Must outlive the renderer; null does it on the calling thread.
         Core::JobSystem *jobs = nullptr;
+        /// Called over and over on the calling thread while the pipelines build,
+        /// which it then does not help with. Empty has it help.
+        std::function<void()> whileBuilding = {};
     };
 
     /// @brief Bring up clustered lighting and the scene mesh pipeline against the

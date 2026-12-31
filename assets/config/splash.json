@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "type": "SplashConfig",
+  "launchScreens": [
+    { "file": "splash/Launch.amdn", "seconds": 1.5 }
+  ],
+  "splashScreens": [
+    { "file": "splash/assisi.png", "seconds": 2.5 }
+  ],
+  "loadingScreen": "",
+  "background": [0.078, 0.086, 0.11, 1.0],
+  "messages": {
+    "starting": "Starting",
+    "graphics": "Preparing graphics",
+    "level": "Loading"
+  }
+}

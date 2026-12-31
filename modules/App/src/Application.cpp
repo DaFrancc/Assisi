@@ -93,8 +93,9 @@ struct TimerResolutionScope
 
 // ---------------------------------------------------------------------------
 
-/// The font the game UI writes in.
-constexpr const char *kUiFontPath = "fonts/Inter-Regular.afont";
+/// How long a frame lasts while the window is still hidden: no display paces it,
+/// and nothing in it is seen.
+constexpr std::chrono::milliseconds kHiddenFrame{8};
 
 // Ceiling applied before the game config is available. High enough that it can never
 // trim below a configured keepLogs/keepDumps, low enough to bound a directory
@@ -179,9 +180,13 @@ bool Application::Initialize()
 
     // Headless stops here: no window is created, RenderSystem::Initialize is
     // never called, and nothing below this line touches a GPU.
-    if (!_headless && !InitializePresentation())
+    if (!_headless)
     {
-        return false;
+        OnBeforePresentation();
+        if (!InitializePresentation())
+        {
+            return false;
+        }
     }
 
     // After the mixer exists, so the saved volumes reach it; a headless process
@@ -298,6 +303,26 @@ bool Application::InitializeCore()
     return true;
 }
 
+bool Application::InitializeGraphics()
+{
+    const Window::WindowSize size = _window->GetFramebufferSize();
+    const Render::Vulkan::Validation validation = _vulkanValidationRequired ? Render::Vulkan::Validation::Required
+                                                                            : Render::Vulkan::Validation::BuildDefault;
+    std::function<void()> whileWaiting = WhileStarting();
+    if (!whileWaiting)
+    {
+        return Render::RenderSystem::Initialize(*_window, size, validation);
+    }
+    // A laptop's graphics card may be asleep, and waking it takes over a second
+    // in one call to the driver.
+    bool initialized = false;
+    Core::TaskGroup task(&_jobs, std::move(whileWaiting));
+    task.Add("graphics-device", [this, size, validation, &initialized]
+             { initialized = Render::RenderSystem::Initialize(*_window, size, validation); });
+    task.Wait();
+    return initialized;
+}
+
 bool Application::InitializePresentation()
 {
     // The player's chosen size over the shipped default, the app's own
@@ -340,6 +365,7 @@ bool Application::InitializePresentation()
     // a report labelled 1440p that rendered 2560x1400 is quoting a workload
     // nobody ran.
     winCfg.Undecorated = _perfCapture != nullptr || (_captureWidth > 0 && _captureHeight > 0);
+    winCfg.Hidden = OpensWindowHidden();
 
     _window = std::make_unique<Window::WindowContext>(winCfg);
     if (!_window->IsValid())
@@ -356,9 +382,7 @@ bool Application::InitializePresentation()
     _window->OnFramebufferSize([this](int32_t width, int32_t height) { HandleFramebufferResize(width, height); });
     _window->OnWindowRefresh([this]() { RenderFrame(); });
 
-    if (!Render::RenderSystem::Initialize(*_window, _vulkanValidationRequired
-                                                        ? Render::Vulkan::Validation::Required
-                                                        : Render::Vulkan::Validation::BuildDefault))
+    if (!InitializeGraphics())
     {
         Core::Log::Fatal("Failed to initialize render system.");
         return false;
@@ -386,7 +410,7 @@ bool Application::InitializePresentation()
         // A pass that fails to build stays off and has said why; the tone map,
         // which every frame needs, failed fatally above.
         _passes = std::make_unique<Passes::AppPassGraph>();
-        Core::TaskGroup tasks(&_jobs);
+        Core::TaskGroup tasks(&_jobs, WhileStarting());
         _passes->Initialize(Passes::AppPassInit{.device = vulkanContext->GetDevice(),
                                                 .fullscreenVertexShader = _postProcess.FullscreenVertexShader()},
                             vulkanContext->GetFramebufferInfo(), tasks);
@@ -421,9 +445,10 @@ bool Application::InitializePresentation()
 
         // A game with no font still runs, with no text: the UI is not what a
         // missing font should take down.
-        if (std::expected<Mondrian::Font, Mondrian::FontLoadError> font = Mondrian::LoadFont(kUiFontPath); !font)
+        if (std::expected<Mondrian::Font, Mondrian::FontLoadError> font = Mondrian::LoadFont(Mondrian::kUiFontPath);
+            !font)
         {
-            Core::Log::Error("UI: the font '{}' did not load ({}); the UI draws no text.", kUiFontPath,
+            Core::Log::Error("UI: the font '{}' did not load ({}); the UI draws no text.", Mondrian::kUiFontPath,
                              Mondrian::ToString(font.error()));
         }
         else if (_uiFont = std::move(*font);
@@ -803,6 +828,13 @@ void Application::Run()
                 nextTickTime = sleepStart;
             }
             SleepUntil(nextTickTime);
+            sleepMs = Seconds(Clock::now() - sleepStart).count() * 1000.0;
+        }
+        else if (!_window->IsShown())
+        {
+            ASSISI_PROFILE_SCOPE("pacing-sleep");
+            const Clock::time_point sleepStart = Clock::now();
+            std::this_thread::sleep_for(kHiddenFrame);
             sleepMs = Seconds(Clock::now() - sleepStart).count() * 1000.0;
         }
         else if (_options.frameSync == FrameSyncMode::FpsLimit && _options.fpsLimit > 0)
@@ -1241,6 +1273,11 @@ void Application::RenderFrame()
 {
     auto *vulkanContext = Render::RenderSystem::GetVulkanContext();
     if (!vulkanContext)
+    {
+        return;
+    }
+    // Nothing may be presented to a window that was never shown.
+    if (!_window->IsShown())
     {
         return;
     }

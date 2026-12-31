@@ -49,9 +49,13 @@ WindowContext::WindowContext(const WindowConfiguration &configuration) : _glfwLi
         return;
     }
 
+    // Hints outlive the window they were set for, so one made for another
+    // window would carry over to this one.
+    glfwDefaultWindowHints();
     /* Vulkan owns presentation — GLFW must not create a client API context. */
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_DECORATED, configuration.Undecorated ? GLFW_FALSE : GLFW_TRUE);
+    glfwWindowHint(GLFW_VISIBLE, configuration.Hidden ? GLFW_FALSE : GLFW_TRUE);
 
     _nativeWindowHandle =
         glfwCreateWindow(configuration.Width, configuration.Height, configuration.Title, nullptr, nullptr);
@@ -64,7 +68,18 @@ WindowContext::WindowContext(const WindowConfiguration &configuration) : _glfwLi
 
     InstallCallbacks();
 
+    _shown = !configuration.Hidden;
     _isValid = true;
+}
+
+void WindowContext::Show()
+{
+    if (_nativeWindowHandle == nullptr || _shown)
+    {
+        return;
+    }
+    glfwShowWindow(_nativeWindowHandle);
+    _shown = true;
 }
 
 void WindowContext::InstallCallbacks()
@@ -302,7 +317,8 @@ void WindowContext::DestroyCursors()
 
 WindowContext::WindowContext(WindowContext &&other) noexcept
     : _glfwLibrary(std::move(other._glfwLibrary)), _nativeWindowHandle(other._nativeWindowHandle),
-      _isValid(other._isValid), _framebufferSizeCallbacks(std::move(other._framebufferSizeCallbacks)),
+      _isValid(other._isValid), _shown(other._shown),
+      _framebufferSizeCallbacks(std::move(other._framebufferSizeCallbacks)),
       _scrollCallbacks(std::move(other._scrollCallbacks)),
       _windowRefreshCallbacks(std::move(other._windowRefreshCallbacks)), _keyCallbacks(std::move(other._keyCallbacks)),
       _characterCallbacks(std::move(other._characterCallbacks)),
@@ -335,6 +351,7 @@ WindowContext &WindowContext::operator=(WindowContext &&other) noexcept
         _glfwLibrary = std::move(other._glfwLibrary);
         _nativeWindowHandle = other._nativeWindowHandle;
         _isValid = other._isValid;
+        _shown = other._shown;
         _cursors = other._cursors;
         _cursorShape = other._cursorShape;
         other._cursors.fill(nullptr);

@@ -14,7 +14,13 @@ const uint kSlotScalars      = 6u; // borderWidth, cornerStyles, kind, transform
 const uint kSlotSlice        = 7u; // a nine-slice's insets, two to a word
 const uint kSlotsPerInstance = 8u;
 
+// MONDRIAN_OPENGL is defined where these shaders are compiled for OpenGL, which
+// has no descriptor sets, no push constants and no samplers apart from textures.
+#ifdef MONDRIAN_OPENGL
+layout(std430, binding = 0) readonly buffer Instances
+#else
 layout(std430, set = 0, binding = 0) readonly buffer Instances
+#endif
 {
     vec4 instanceData[];
 };
@@ -48,8 +54,18 @@ const uint kCornerStyleMask = 3u;
 const uint kSliceInsetBits = 16u;
 const uint kSliceInsetMask = 0xFFFFu;
 
+#ifdef MONDRIAN_OPENGL
+struct PassConstants
+{
+    vec2 viewport;
+    uint encodeSrgb;
+    uint firstInstance; // the draw's first, which OpenGL leaves out of its instance index
+};
+uniform PassConstants pass;
+#else
 layout(push_constant) uniform PassConstants
 {
     vec2 viewport;   // target width and height in pixels
     uint encodeSrgb; // nonzero when the target encodes sRGB on write
 } pass;
+#endif

@@ -211,7 +211,7 @@ bool SceneRenderer::Initialize(const InitParams &params)
 
     // Everything else reads only what is built above, so it is built at the same
     // time: compiling these shaders is most of a first launch.
-    Core::TaskGroup tasks(params.jobs);
+    Core::TaskGroup tasks(params.jobs, params.whileBuilding);
     _meshPass.RebuildPipelines(params.framebufferInfo, tasks);
     tasks.Add("terrain", [this, &params, &tasks] { InitializeTerrain(params, tasks); });
     tasks.Add("sky", [this, &params] { InitializeSky(params); });

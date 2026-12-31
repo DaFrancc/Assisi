@@ -9,12 +9,14 @@ target_sources(Assisi-Window
     "include/Assisi/Window/InputContext.hpp"
     "include/Assisi/Window/InputEvent.hpp"
     "include/Assisi/Window/Key.hpp"
+    "include/Assisi/Window/LaunchWindow.hpp"
     "include/Assisi/Window/WindowContext.hpp"
   PRIVATE
     "src/ActionMap.cpp"
     "src/GlfwLibrary.cpp"
     "src/InputBindings.cpp"
     "src/InputContext.cpp"
+    "src/LaunchWindow.cpp"
     "src/WindowContext.cpp"
 )
 

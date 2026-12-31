@@ -53,6 +53,12 @@ struct WindowConfiguration
     /// and comparing that against a real 1440p number is comparing two
     /// different workloads.
     bool Undecorated = false;
+
+    /// @brief Create without showing it. Show() puts it on screen.
+    ///
+    /// For a window with nothing to draw yet. Nothing may be presented to it
+    /// before it is shown: Wayland closes the connection of a program that does.
+    bool Hidden = false;
 };
 
 /// @brief RAII owner of a GLFW window and the single source of truth for its
@@ -111,6 +117,14 @@ class WindowContext
     /// @brief Whether the window currently has OS input focus. False for a
     /// destroyed window.
     [[nodiscard]] bool IsFocused() const;
+
+    /// @brief Puts a window created Hidden on screen. Does nothing to one that
+    /// already is.
+    void Show();
+
+    /// @brief Whether the window is on screen, or behind others or minimized,
+    /// rather than created Hidden and not shown yet.
+    [[nodiscard]] bool IsShown() const { return _shown; }
 
     /// @brief Flags the window for closure; ShouldClose() will return true afterward.
     void RequestClose() const;
@@ -219,6 +233,9 @@ class WindowContext
 
     /// @brief True after successful window creation.
     bool _isValid = false;
+
+    /// @brief False from a Hidden creation until Show().
+    bool _shown = false;
 
     std::vector<std::function<void(int32_t, int32_t)>> _framebufferSizeCallbacks;
     std::vector<std::function<void(double, double)>> _scrollCallbacks;

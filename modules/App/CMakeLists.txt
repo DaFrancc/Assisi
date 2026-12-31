@@ -31,6 +31,9 @@ target_sources(Assisi-App
     "include/Assisi/App/SessionTypes.hpp"
     "include/Assisi/App/SimulatedSounds.hpp"
     "include/Assisi/App/SoundShadows.hpp"
+    "include/Assisi/App/SplashConfig.hpp"
+    "include/Assisi/App/SplashTimeline.hpp"
+    "include/Assisi/App/StartupScreens.hpp"
     "include/Assisi/App/StepWorld.hpp"
     "include/Assisi/App/MotionSystems.hpp"
     "include/Assisi/App/SystemCatalog.hpp"
@@ -70,7 +73,10 @@ target_sources(Assisi-App
     "src/SessionTypes.cpp"
     "src/SimulatedSounds.cpp"
     "src/SoundShadows.cpp"
+    "src/SplashConfig.cpp"
+    "src/SplashTimeline.cpp"
     "src/StartupScene.cpp"
+    "src/StartupScreens.cpp"
     "src/StepWorld.cpp"
     "src/PerfCapture.cpp"
     "src/MotionSystems.cpp"
@@ -143,6 +149,7 @@ assisi_reflect(
     include/Assisi/App/SessionTypes.hpp
     include/Assisi/App/SimulatedSounds.hpp
     include/Assisi/App/SoundShadows.hpp
+    include/Assisi/App/SplashConfig.hpp
     include/Assisi/App/SystemRegistry.hpp
     include/Assisi/App/WorldWidgets.hpp
 )

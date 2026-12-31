@@ -29,7 +29,8 @@
 namespace Assisi::Window
 {
 class WindowContext;
-}
+struct WindowSize;
+} // namespace Assisi::Window
 
 namespace Assisi::Render::Vulkan
 {
@@ -62,8 +63,12 @@ class VulkanContext
 {
 public:
     /// @brief Creates the Vulkan instance, device, and swapchain for the given window.
+    ///
+    /// Any thread may call it, so long as the window's own goes on answering
+    /// events until it returns.
+    /// @param size  The window's size in pixels, which only its own thread may ask.
     /// @return nullptr on failure.
-    static std::unique_ptr<VulkanContext> Create(const Assisi::Window::WindowContext &window,
+    static std::unique_ptr<VulkanContext> Create(const Assisi::Window::WindowContext &window, Window::WindowSize size,
                                                  Validation validation = Validation::BuildDefault);
 
     /// @brief How many errors the validation layer and NVRHI have reported since
