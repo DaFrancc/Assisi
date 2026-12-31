@@ -21,9 +21,9 @@ namespace
 {
 
 /// Loads as a sound file does, so whatever plays a sound plays a movie's too.
-std::expected<Audio::PcmClip, Core::AssetError> LoadSound(std::span<const std::byte> bytes)
+std::expected<Audio::PcmClip, Core::AssetError> LoadSound(std::span<const std::byte> payload)
 {
-    const std::expected<MovieFile, Core::AssetError> movie = ReadMovie(bytes);
+    const std::expected<MovieFile, Core::AssetError> movie = ReadCookedMovie(payload);
     if (!movie)
     {
         return std::unexpected(movie.error());

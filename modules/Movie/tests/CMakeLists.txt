@@ -21,6 +21,7 @@ target_include_directories(Assisi-Movie-Tests SYSTEM PRIVATE
 
 target_compile_definitions(Assisi-Movie-Tests PRIVATE
   ASSISI_MOVIE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+  ASSISI_AUDIO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../Audio/tests/fixtures"
 )
 
 target_link_libraries(Assisi-Movie-Tests

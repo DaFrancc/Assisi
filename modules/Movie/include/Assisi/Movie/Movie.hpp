@@ -11,6 +11,9 @@
 ///
 /// The asset store loads a movie as its sound, an Audio::PcmClip, so an emitter
 /// plays one as it does a sound file.
+///
+/// A `.gif` or `.webp` holds no sound of its own. One with a sound file of the
+/// same name beside it is cooked together with that, and the two are one movie.
 
 #include <Assisi/Core/AssetId.hpp>
 #include <Assisi/Core/CookedBlob.hpp>
@@ -54,6 +57,10 @@ struct MovieFile
 {
     std::vector<std::byte> bytes;
 
+    /// The sound file that goes with a GIF or WebP, still encoded. Empty for one
+    /// without, and for a video, whose sound is among its own bytes.
+    std::vector<std::byte> sound;
+
     /// How long it plays, once through. Zero when it is a single picture.
     double seconds = 0.0;
 
@@ -75,6 +82,13 @@ struct MovieFile
 ///         CorruptAsset for a GIF or WebP that is not all there and for a video
 ///         without pictures.
 [[nodiscard]] std::expected<MovieFile, Core::AssetError> ReadMovie(std::span<const std::byte> bytes);
+
+/// @brief What a package carries for a movie: the bytes of its own file, and of
+/// the sound file that goes with it, or none.
+[[nodiscard]] std::vector<std::byte> WriteMovie(std::span<const std::byte> pictures, std::span<const std::byte> sound);
+
+/// @brief The movie in @p payload, as WriteMovie made it. Fails as ReadMovie does.
+[[nodiscard]] std::expected<MovieFile, Core::AssetError> ReadCookedMovie(std::span<const std::byte> payload);
 
 /// @brief The movie @p id names, read through @p provider now rather than in the
 /// background. WrongType when it is an asset of another kind.
