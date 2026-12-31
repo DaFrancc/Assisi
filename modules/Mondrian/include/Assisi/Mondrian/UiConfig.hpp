@@ -20,6 +20,9 @@ namespace Assisi::Mondrian
 /// @brief Where the UI settings live.
 inline constexpr std::string_view kUiConfigPath = "config/ui.json";
 
+/// @brief The font the UI writes in.
+inline constexpr std::string_view kUiFontPath = "fonts/Inter-Regular.afont";
+
 AASSET()
 struct UiConfig
 {

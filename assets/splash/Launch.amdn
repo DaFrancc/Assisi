@@ -1,0 +1,13 @@
+<!-- What a game shows on the desktop while it starts. It has no window around
+     it: its size is this screen's, and what the panel leaves uncovered at the
+     corners is see-through.
+
+     A UI pixel here is one pixel of the desktop, not a share of the display's
+     height as it is in the game. -->
+<screen width="440" height="320" padding="28" gap="20" direction="column"
+        align="center center" background="#14161c"
+        corner_radius="24" corner_style="rounded">
+
+  <image name="logo" texture="splash/assisi.png" width="384" height="205" />
+  <text name="message" text_size="16" text_color="#9aa3bd">{StartupStatus.message}</text>
+</screen>

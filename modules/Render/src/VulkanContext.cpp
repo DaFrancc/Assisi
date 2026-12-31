@@ -608,7 +608,8 @@ uint32_t VulkanContext::ValidationErrorCount()
     return g_validationErrors.load(std::memory_order_relaxed);
 }
 
-std::unique_ptr<VulkanContext> VulkanContext::Create(const Assisi::Window::WindowContext &window, Validation validation)
+std::unique_ptr<VulkanContext> VulkanContext::Create(const Assisi::Window::WindowContext &window,
+                                                     Window::WindowSize size, Validation validation)
 {
     // Bootstrap the dynamic dispatcher: load vulkan-1.dll ourselves and resolve
     // vkGetInstanceProcAddr from it, since there's no SDK import lib to link.
@@ -744,8 +745,7 @@ std::unique_ptr<VulkanContext> VulkanContext::Create(const Assisi::Window::Windo
     }
     context->_nvrhiDevice = context->_nvrhiDeviceHandle;
 
-    const Window::WindowSize fbSize = window.GetFramebufferSize();
-    if (!context->CreateSwapchainResources(static_cast<uint32_t>(fbSize.Width), static_cast<uint32_t>(fbSize.Height)))
+    if (!context->CreateSwapchainResources(static_cast<uint32_t>(size.Width), static_cast<uint32_t>(size.Height)))
     {
         Core::Log::Error("VulkanContext: initial swapchain creation failed.");
         return nullptr;

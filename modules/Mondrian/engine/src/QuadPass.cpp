@@ -4,14 +4,14 @@
 #include <Assisi/Core/Assert.hpp>
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/Image/Image.hpp>
-#include <Assisi/Render/AssetSource.hpp>
+#include <Assisi/Mondrian/Engine/UiImages.hpp>
 #include <Assisi/Render/ShaderModule.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
+#include <optional>
 #include <string>
 
 namespace Assisi::Mondrian::Engine
@@ -40,14 +40,6 @@ struct PassConstants
 };
 // The shader reads this block at fixed offsets.
 static_assert(sizeof(PassConstants) == 3 * sizeof(uint32_t));
-
-/// The placeholder checkerboard: side in texels, the side of one square, and
-/// its two colours as RGBA bytes.
-constexpr uint32_t kCheckerSide       = 64;
-constexpr uint32_t kCheckerSquareSide = 8;
-constexpr std::array<unsigned char, 4> kCheckerLight{240, 240, 240, 255};
-constexpr std::array<unsigned char, 4> kCheckerDark{40, 90, 200, 255};
-constexpr uint32_t kRgba8Bytes = 4;
 
 } // namespace
 
@@ -276,65 +268,32 @@ void QuadPass::Shutdown()
 
 bool UploadFontAtlas(Render::Texture &texture, nvrhi::IDevice *device, const Font &font)
 {
-    if (font.atlas.empty())
+    const std::optional<Image::DecodedImage> image = FontAtlasImage(font);
+    if (!image)
     {
-        Core::Log::Error("Mondrian: a font with no atlas has nothing to upload.");
         return false;
     }
-    // One level: a distance field is resampled by its own threshold, and a mip
-    // averaged from it would move the outline.
-    Image::DecodedImage image;
-    image.width      = font.atlasWidth;
-    image.height     = font.atlasHeight;
-    image.format     = Image::PixelFormat::R8;
-    image.colorSpace = Image::ColorSpace::Linear;
-    image.mips.emplace_back(font.atlas.begin(), font.atlas.end());
-    texture.UploadDecoded(device, image, "Mondrian::FontAtlas");
+    texture.UploadDecoded(device, *image, "Mondrian::FontAtlas");
     return texture.IsValid();
 }
 
 void UploadPlaceholderTexture(Render::Texture &texture, nvrhi::IDevice *device)
 {
-    Image::DecodedImage image;
-    image.width      = kCheckerSide;
-    image.height     = kCheckerSide;
-    image.format     = Image::PixelFormat::Rgba8;
-    image.colorSpace = Image::ColorSpace::Linear;
-
-    std::vector<unsigned char> &pixels = image.mips.emplace_back();
-    pixels.reserve(static_cast<std::size_t>(kCheckerSide) * kCheckerSide * kRgba8Bytes);
-    for (uint32_t y = 0; y < kCheckerSide; ++y)
-    {
-        for (uint32_t x = 0; x < kCheckerSide; ++x)
-        {
-            const bool light = ((x / kCheckerSquareSide) + (y / kCheckerSquareSide)) % 2 == 0;
-            const std::array<unsigned char, 4> &texel = light ? kCheckerLight : kCheckerDark;
-            pixels.insert(pixels.end(), texel.begin(), texel.end());
-        }
-    }
-    texture.UploadDecoded(device, image, "Mondrian::Placeholder");
+    texture.UploadDecoded(device, PlaceholderImage(), "Mondrian::Placeholder");
 }
 
 namespace
 {
 
-/// The image @p id names, uploaded through @p source, with @p name standing for
-/// it in what is logged and in the texture's debug name.
-std::optional<Extent> UploadImage(Render::Texture &texture, nvrhi::IDevice *device, const Render::AssetSource &source,
-                                  Core::AssetId id, std::string_view name)
+/// @p image uploaded, with @p name standing for it in what is logged and in the
+/// texture's debug name; nullopt when there is none or it cannot be.
+std::optional<Extent> UploadImage(Render::Texture &texture, nvrhi::IDevice *device,
+                                  const std::optional<Image::DecodedImage> &image, std::string_view name)
 {
-    // Asked for as colour, which is how the cook encodes an image no material
-    // binds, and how a source image is encoded to match.
-    std::expected<Image::DecodedImage, Render::AssetLoadError> image =
-        source.LoadTexture(id, Image::ColorSpace::Srgb, Image::PixelFormat::Bc7, /*alphaCutoff=*/ 0.f);
     if (!image)
     {
-        Core::Log::Error("Mondrian: the image '{}' could not be loaded ({}).", name, Render::ToString(image.error()));
         return std::nullopt;
     }
-    // The texels are the display values the file holds. Sampled through an
-    // sRGB format they would be decoded to linear and draw too dark.
-    image->colorSpace = Image::ColorSpace::Linear;
     const std::string debugName = "Mondrian::" + std::string{name};
     texture.UploadDecoded(device, *image, debugName.c_str());
     if (!texture.IsValid())
@@ -349,31 +308,12 @@ std::optional<Extent> UploadImage(Render::Texture &texture, nvrhi::IDevice *devi
 
 std::optional<Extent> UploadUiTexture(Render::Texture &texture, nvrhi::IDevice *device, std::string_view vpath)
 {
-    const Render::AssetSource *source = Render::GetAssetSource();
-    if (source == nullptr)
-    {
-        Core::Log::Error("Mondrian: no asset source is installed to load the image '{}'.", vpath);
-        return std::nullopt;
-    }
-    const std::expected<Core::AssetId, Render::AssetLoadError> id = source->Resolve(vpath);
-    if (!id)
-    {
-        Core::Log::Error("Mondrian: the image '{}' could not be found ({}).", vpath, Render::ToString(id.error()));
-        return std::nullopt;
-    }
-    return UploadImage(texture, device, *source, *id, vpath);
+    return UploadImage(texture, device, LoadUiImage(vpath), vpath);
 }
 
 std::optional<Extent> UploadUiTexture(Render::Texture &texture, nvrhi::IDevice *device, Core::AssetId id)
 {
-    const std::string name = id.ToString();
-    const Render::AssetSource *source = Render::GetAssetSource();
-    if (source == nullptr)
-    {
-        Core::Log::Error("Mondrian: no asset source is installed to load the image '{}'.", name);
-        return std::nullopt;
-    }
-    return UploadImage(texture, device, *source, id, name);
+    return UploadImage(texture, device, LoadUiImage(id), id.ToString());
 }
 
 } // namespace Assisi::Mondrian::Engine

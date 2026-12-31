@@ -73,6 +73,7 @@
 # Shipping
 
 - [Game settings](game-settings.md)
+- [Start-up screens](startup-screens.md)
 - [Build types](build-types.md)
 - [Packaging your game](packaging.md)
 - [Building for every Linux distribution](steam-runtime.md)

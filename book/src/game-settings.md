@@ -46,6 +46,11 @@ The main settings file:
 
 Any setting you leave out keeps its default.
 
+## `splash.json`
+
+What the player sees while the game starts: launch screens, splash screens and
+a loading screen. See [Start-up screens](startup-screens.md).
+
 ## `input.json`
 
 The default key bindings for named actions. See [Input](input.md).

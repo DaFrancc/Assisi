@@ -7,7 +7,9 @@
 #include <Assisi/App/BlueprintReplication.hpp>
 #include <Assisi/App/SceneCamera.hpp>
 #include <Assisi/App/SessionDriver.hpp>
+#include <Assisi/App/SplashConfig.hpp>
 #include <Assisi/App/StartupScene.hpp>
+#include <Assisi/App/StartupScreens.hpp>
 #include <Assisi/App/StepWorld.hpp>
 #include <Assisi/App/SystemCatalog.hpp>
 #include <Assisi/App/WorldFrame.hpp>
@@ -32,6 +34,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -127,6 +130,35 @@ bool GameApp::MountContent()
     return true;
 }
 
+void GameApp::OnBeforePresentation()
+{
+    // A run that measures or takes pictures is not one a player watches start.
+    if (_launch.benchmark || IsCapturing())
+    {
+        return;
+    }
+    SplashConfig screens = SplashConfig::Load();
+    if (screens.ShowsAnything())
+    {
+        _startup = std::make_unique<StartupScreens>(std::move(screens), std::string{GetConfig().title.View()});
+    }
+}
+
+bool GameApp::OpensWindowHidden() const
+{
+    return _startup != nullptr && _startup->HasLaunchWindow();
+}
+
+std::function<void()> GameApp::WhileStarting()
+{
+    if (!OpensWindowHidden())
+    {
+        return {};
+    }
+    _startup->SetStage(StartupStage::Graphics);
+    return [this] { _startup->KeepAlive(); };
+}
+
 void GameApp::OnStart()
 {
     // Before any session can exist: the quantization is inside the handshake
@@ -204,8 +236,7 @@ void GameApp::OnStart()
     // editor starts its world stopped because an author is composing it; nobody
     // is composing this one, and a game that waited for a Play button would
     // never start — LoadLevel leaves what it opens active and simulating.
-    _world = _worlds.LoadLevel(*scene);
-    if (_world == nullptr)
+    if (!OpenLevel(*scene))
     {
         Core::Log::Error("Game: cannot start - '{}' would not load.", *scene);
         RefuseStart();
@@ -225,6 +256,47 @@ void GameApp::OnStart()
                         _launch.benchmark->seconds);
         const std::int32_t shots = _launch.benchmark->shotsDirectory.empty() ? 0 : _launch.benchmark->shotCount;
         _benchmark.emplace(std::move(route), _launch.benchmark->seconds, shots);
+    }
+}
+
+bool GameApp::OpenLevel(const std::string &path)
+{
+    if (_startup == nullptr)
+    {
+        _world = _worlds.LoadLevel(path);
+        return _world != nullptr;
+    }
+    _startup->UseGameWindow(GetWindow(), *GetUi());
+    _startup->SetStage(StartupStage::Level);
+    return _worlds.BeginLoadLevel(path) != nullptr;
+}
+
+void GameApp::AdvanceStartup(double seconds)
+{
+    if (_startup->CloseRequested())
+    {
+        RequestClose();
+        return;
+    }
+    _worlds.PumpPendingLoad();
+    _assetCache.PumpPublishes(kAssetPublishBudgetMs, kAssetPublishBudgetBytes);
+
+    switch (_startup->Update(seconds, _worlds.PendingLoadReady()))
+    {
+    case StartupStep::EnterLevel:
+        _world = _worlds.PromotePendingLoad();
+        if (_world == nullptr)
+        {
+            Core::Log::Error("Game: cannot start - its level would not load.");
+            RefuseStart();
+        }
+        break;
+    case StartupStep::Over:
+        _startup.reset();
+        break;
+    case StartupStep::Wait:
+    case StartupStep::Count_:
+        break;
     }
 }
 
@@ -494,7 +566,8 @@ bool GameApp::SetupRenderer()
                                      .materialTable = _assetCache.MaterialTableBuffer(),
                                      .materials = &_assetCache,
                                      .assets = &GetAssets(),
-                                     .jobs = &Jobs()}))
+                                     .jobs = &Jobs(),
+                                     .whileBuilding = WhileStarting()}))
     {
         Core::Log::Error("Game: the scene render path failed to build; there is nothing to draw with.");
         return false;
@@ -621,6 +694,10 @@ void GameApp::OnFixedUpdate(float dt)
 
 void GameApp::OnUpdate(float dt)
 {
+    if (_startup != nullptr)
+    {
+        AdvanceStartup(dt);
+    }
     if (_world == nullptr)
     {
         return;

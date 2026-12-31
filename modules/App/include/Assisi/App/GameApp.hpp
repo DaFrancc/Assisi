@@ -39,6 +39,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -57,6 +58,7 @@ namespace Assisi::App
 {
 
 class SessionDriver;
+class StartupScreens;
 struct SessionHooks;
 
 /// @brief The name of the content package a game reads, beside its executable.
@@ -127,6 +129,11 @@ class GameApp : public Application
     /// is missing or unreadable refuses the launch and names its path.
     [[nodiscard]] bool MountContent() override;
 
+    /// Opens the launch screen, when the game lists one.
+    void OnBeforePresentation() override;
+    [[nodiscard]] bool OpensWindowHidden() const override;
+    [[nodiscard]] std::function<void()> WhileStarting() override;
+
     void OnStart() override;
     void OnPreUpdate(float dt) override;
     void OnFixedUpdate(float dt) override;
@@ -141,8 +148,12 @@ class GameApp : public Application
     void FlushDeferred() override;
     void InstallQueuedSystems() override;
 
-    /// @brief The world the game plays in. Null only after a refused start, which
-    /// closes the app before a frame runs.
+    /// @brief Whether there is a world to play in. There is none while the
+    /// start-up screens are up, nor after a refused start.
+    [[nodiscard]] bool HasMainWorld() const { return _world != nullptr; }
+
+    /// @brief The world the game plays in. Only to be called when HasMainWorld()
+    /// says there is one.
     ///
     /// Exposed so a derived game can reach its scene without the manager. Travel
     /// replaces which world holds the role, so hold the reference for a frame,
@@ -159,6 +170,14 @@ class GameApp : public Application
     /// False when there is nothing to draw with, which refuses the launch rather
     /// than running a game whose window stays empty.
     [[nodiscard]] bool SetupRenderer();
+
+    /// Opens the level at @p path: at once, or behind the start-up screens when
+    /// there are any. False when it would not open.
+    [[nodiscard]] bool OpenLevel(const std::string &path);
+
+    /// Moves the start-up screens on by @p seconds and the level loading behind
+    /// them with it, and enters the level when they are over.
+    void AdvanceStartup(double seconds);
 
     /// The context every phase of @p world runs under. The one place a context is
     /// filled in, so no phase can be handed one with a service missing.
@@ -219,6 +238,10 @@ class GameApp : public Application
     /// Hosting, joining and browsing, and the session every fixed step runs
     /// inside. After the worlds, so it goes first: a session holds the world it plays.
     std::unique_ptr<SessionDriver> _sessions;
+
+    /// What is shown until the level is up. Null for a game that lists nothing,
+    /// for a run that measures or takes pictures, and once the level is up.
+    std::unique_ptr<StartupScreens> _startup;
 
     /// The level played before a join, travelled back to when the session ends.
     std::string _aloneLevel;

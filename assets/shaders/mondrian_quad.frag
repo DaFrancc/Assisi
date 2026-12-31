@@ -11,8 +11,14 @@ layout(location = 0) in vec2 vPixel;
 layout(location = 1) in vec2 vUv;
 layout(location = 2) flat in uint vInstance;
 
+#ifdef MONDRIAN_OPENGL
+layout(binding = 0) uniform sampler2D uTexture;
+#define SAMPLED_TEXTURE uTexture
+#else
 layout(set = 1, binding = 0) uniform texture2D uTexture;
 layout(set = 1, binding = 128) uniform sampler uSampler;
+#define SAMPLED_TEXTURE sampler2D(uTexture, uSampler)
+#endif
 
 layout(location = 0) out vec4 outColor;
 
@@ -217,7 +223,7 @@ void main()
     // any branch, since they are only defined where every pixel of a 2x2 quad
     // runs the same code.
     const vec4 uvRect = InstanceSlot(vInstance, kSlotUv);
-    const vec2 texels = vec2(textureSize(sampler2D(uTexture, uSampler), 0));
+    const vec2 texels = vec2(textureSize(SAMPLED_TEXTURE, 0));
     vec2 uv           = vUv;
     vec2 uvAcross     = dFdx(vUv);
     vec2 uvDown       = dFdy(vUv);
@@ -248,7 +254,7 @@ void main()
 
     // Sampled, and the field's gradient taken, outside any branch, for the
     // same reason.
-    const vec4 texel       = textureGrad(sampler2D(uTexture, uSampler), uv, uvAcross, uvDown);
+    const vec4 texel       = textureGrad(SAMPLED_TEXTURE, uv, uvAcross, uvDown);
     const float fieldWidth = max(fwidth(texel.r), kSdfMinGradient);
 
     vec4 fill = color;

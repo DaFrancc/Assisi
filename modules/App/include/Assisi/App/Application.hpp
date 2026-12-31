@@ -35,6 +35,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -226,6 +227,19 @@ protected:
     ///        on: the package in a game, a Core::CookingProvider over the source
     ///        files in the editor. @p provider must outlive the app.
     void LoadAssetsFrom(const Core::AssetProvider &provider) { _assets.Initialize(_jobs, provider); }
+
+    /// @brief Called with the content and the configs readable, and before the
+    /// window and the graphics device, which take the longest to make. Never
+    /// called in a headless process.
+    virtual void OnBeforePresentation() {}
+
+    /// @brief Whether the window is made without being shown. Nothing is drawn
+    /// until the app calls GetWindow().Show(). Asked after OnBeforePresentation.
+    [[nodiscard]] virtual bool OpensWindowHidden() const { return false; }
+
+    /// @brief What the main thread calls over and over while it waits for
+    /// pipelines to build, or empty to have it help build them.
+    [[nodiscard]] virtual std::function<void()> WhileStarting() { return {}; }
 
     virtual void OnStart() = 0;
     /// @brief Called once a frame before any of its fixed steps, which a frame
@@ -517,6 +531,9 @@ private:
     /// Everything only a windowed process needs: window, renderer, debug UI,
     /// input, post-process. Skipped entirely when headless.
     [[nodiscard]] bool InitializePresentation();
+    /// Brings up the graphics device and what it shows in the window, keeping
+    /// whatever WhileStarting names going meanwhile.
+    [[nodiscard]] bool InitializeGraphics();
 
     /// Starts Steam for the app UseSteam named. False when it is required and
     /// would not start, which refuses the launch; the reason is logged either way.

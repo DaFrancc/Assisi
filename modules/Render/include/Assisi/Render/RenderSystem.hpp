@@ -29,10 +29,13 @@ public:
 
     /// @brief Initializes the Vulkan/NVRHI backend against the given window.
     ///
+    /// Any thread may call it: see VulkanContext::Create.
+    ///
     /// @param window  A valid, current WindowContext.
+    /// @param size  The window's size in pixels.
     /// @param validation  Whether the validation layer checks the device.
     /// @return true on success, false on any error.
-    [[nodiscard]] static bool Initialize(const Assisi::Window::WindowContext &window,
+    [[nodiscard]] static bool Initialize(const Assisi::Window::WindowContext &window, Window::WindowSize size,
                                          Vulkan::Validation validation = Vulkan::Validation::BuildDefault)
     {
         if (!window.IsValid())
@@ -41,7 +44,7 @@ public:
             return false;
         }
 
-        s_vulkanContext = Vulkan::VulkanContext::Create(window, validation);
+        s_vulkanContext = Vulkan::VulkanContext::Create(window, size, validation);
         return s_vulkanContext != nullptr;
     }
 
