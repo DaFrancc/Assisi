@@ -12,6 +12,7 @@
 /// it is asked, so a frame on which a pass has nothing to draw records nothing
 /// and shows no timer.
 
+#include <Assisi/Core/TaskGroup.hpp>
 #include <Assisi/Render/GpuMarker.hpp>
 #include <Assisi/Render/RenderFrame.hpp>
 
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <tuple>
 #include <type_traits>
 
@@ -235,6 +237,39 @@ template <typename P>
     else
     {
         return true;
+    }
+}
+
+/// @brief Starts @p pass, as a task of @p tasks if it has anything to start.
+/// @p usable says afterwards whether it did.
+template <typename P, typename Init>
+void AddPassStart(Core::TaskGroup &tasks, const char *name, P &pass, bool &usable, const Init &init,
+                  const nvrhi::FramebufferInfo &targets)
+{
+    if constexpr (HasInitialize<P> || HasOnTargetsChanged<P>)
+    {
+        // By value: the tasks may outlive what the caller passed.
+        tasks.Add(name, [&pass, &usable, init, targets]
+                  { usable = PassInitialize(pass, init) && PassOnTargetsChanged(pass, targets); });
+    }
+    else
+    {
+        usable = true;
+    }
+}
+
+/// @brief Has a @p usable pass rebuild what it built for the old targets, as a
+/// task of @p tasks. One that fails to is no longer usable.
+template <typename P>
+void AddPassRetarget(Core::TaskGroup &tasks, const char *name, P &pass, bool &usable,
+                     const nvrhi::FramebufferInfo &targets)
+{
+    if constexpr (HasOnTargetsChanged<P>)
+    {
+        if (usable)
+        {
+            tasks.Add(name, [&pass, &usable, targets] { usable = PassOnTargetsChanged(pass, targets); });
+        }
     }
 }
 

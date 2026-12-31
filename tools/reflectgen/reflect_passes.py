@@ -544,11 +544,13 @@ def render_header(graph: Graph, include: str) -> str:
         f"class {g}PassGraph",
         "{",
         "public:",
-        "    /// Each pass's Initialize, then its OnTargetsChanged with @p targets. A pass",
-        "    /// whose Initialize fails stays off.",
-        f"    void Initialize(const {g}PassInit &init, const nvrhi::FramebufferInfo &targets);",
-        "    /// Each pass's OnTargetsChanged, for a scene target of a new format or sample count.",
-        "    void OnTargetsChanged(const nvrhi::FramebufferInfo &targets);",
+        "    /// Each pass's Initialize, then its OnTargetsChanged with @p targets, as one",
+        "    /// task of @p tasks. A pass whose Initialize fails stays off. Nothing else may",
+        "    /// be called until those tasks have finished.",
+        f"    void Initialize(const {g}PassInit &init, const nvrhi::FramebufferInfo &targets, Core::TaskGroup &tasks);",
+        "    /// Each pass's OnTargetsChanged, for a scene target of a new format or sample",
+        "    /// count, as one task of @p tasks.",
+        "    void OnTargetsChanged(const nvrhi::FramebufferInfo &targets, Core::TaskGroup &tasks);",
         "    /// Record every pass, in order, into @p commandList.",
         f"    void Run({_run_params(graph)});",
         "",
@@ -616,16 +618,17 @@ def render_source(graph: Graph, generated_header: str) -> str:
     out += ["} // namespace", ""]
 
     out += [
-        f"void {g}PassGraph::Initialize(const {g}PassInit &init, const nvrhi::FramebufferInfo &targets)",
+        f"void {g}PassGraph::Initialize(const {g}PassInit &init, const nvrhi::FramebufferInfo &targets,",
+        f"{' ' * len(f'void {g}PassGraph::Initialize(')}Core::TaskGroup &tasks)",
         "{",
     ]
     for i, p in enumerate(graph.passes):
-        out.append(f"    _usable[{i}] = Render::PassInitialize(passes.{p.member}, init);")
-    out += ["    OnTargetsChanged(targets);", "}", ""]
+        out.append(f"    Render::AddPassStart(tasks, \"{p.name}\", passes.{p.member}, _usable[{i}], init, targets);")
+    out += ["}", ""]
 
-    out += [f"void {g}PassGraph::OnTargetsChanged(const nvrhi::FramebufferInfo &targets)", "{"]
+    out += [f"void {g}PassGraph::OnTargetsChanged(const nvrhi::FramebufferInfo &targets, Core::TaskGroup &tasks)", "{"]
     for i, p in enumerate(graph.passes):
-        out.append(f"    _usable[{i}] = _usable[{i}] && Render::PassOnTargetsChanged(passes.{p.member}, targets);")
+        out.append(f"    Render::AddPassRetarget(tasks, \"{p.name}\", passes.{p.member}, _usable[{i}], targets);")
     out += ["}", ""]
 
     out += [f"void {g}PassGraph::Run({_run_params(graph)})", "{"]

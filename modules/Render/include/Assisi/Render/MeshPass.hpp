@@ -39,6 +39,11 @@
 #include <Assisi/Render/ShadowCascades.hpp>
 #include <Assisi/Render/ShadowSettings.hpp>
 
+namespace Assisi::Core
+{
+class TaskGroup;
+} // namespace Assisi::Core
+
 namespace Assisi::Render
 {
 /// @brief Which material channel the mesh pass visualizes instead of the lit
@@ -160,7 +165,6 @@ public:
     struct InitParams
     {
         nvrhi::IDevice *device = nullptr;
-        nvrhi::FramebufferInfo framebufferInfo;
         /// Compiled-SPIR-V shader paths (see ShaderModule.hpp).
         /// The see-through pass's vertex stage, and the lit pixel shader.
         std::string vertexShaderSpvPath;
@@ -198,19 +202,22 @@ public:
         nvrhi::IBuffer *materialTable = nullptr;
     };
 
-    /// @brief Loads the shaders and builds the pipelines against the framebuffer
-    /// format in @p params.
-    /// @return false if a shader failed to load or a pipeline failed to build.
+    /// @brief Loads the shaders and creates everything but the pipelines, which
+    /// RebuildPipelines builds.
+    /// @return false if a shader failed to load or a resource failed to create.
     [[nodiscard]] bool Initialize(const InitParams &params);
 
-    /// @brief Recreates the graphics pipelines against a new FramebufferInfo,
-    /// reusing the shaders/input layout/binding layout already loaded by
-    /// Initialize(). Needed when the render target's sample count changes at
-    /// runtime (see Render::PostProcess) — a pipeline built for sampleCount=1
-    /// isn't compatible with an MSAA framebuffer. Existing binding sets (which
-    /// don't depend on FramebufferInfo) stay valid and cached.
-    /// @pre IsValid() — call Initialize() first.
-    [[nodiscard]] bool RebuildPipeline(const nvrhi::FramebufferInfo &framebufferInfo);
+    /// @brief Builds the graphics pipelines against @p framebufferInfo, as tasks
+    /// of @p tasks: they are what a first launch spends most of its time on.
+    /// Again when the render target's sample count changes at runtime (see
+    /// Render::PostProcess): a pipeline built for sampleCount=1 isn't compatible
+    /// with an MSAA framebuffer. Existing binding sets (which don't depend on
+    /// FramebufferInfo) stay valid and cached.
+    ///
+    /// Once @p tasks has been waited for, IsValid() says whether all were built;
+    /// one that was not is logged.
+    /// @pre Initialize() returned true.
+    void RebuildPipelines(const nvrhi::FramebufferInfo &framebufferInfo, Core::TaskGroup &tasks);
 
     /// @brief What the mesh shader needs to sample the sun's cascades.
     ///
@@ -443,6 +450,13 @@ public:
                 }
             }
         }
+        for (const nvrhi::GraphicsPipelineHandle &pipeline : _impostorPipelines)
+        {
+            if (pipeline == nullptr)
+            {
+                return false;
+            }
+        }
         for (const nvrhi::GraphicsPipelineHandle &pipeline : _blendedPipelines)
         {
             if (pipeline == nullptr)
@@ -519,6 +533,18 @@ private:
     /// @brief Build the BRDF table on the CPU and upload it, on a command list
     /// of its own. Once, at Initialize.
     [[nodiscard]] bool CreateBrdfTable();
+
+    /// @brief What every pipeline of this pass starts from.
+    [[nodiscard]] nvrhi::GraphicsPipelineDesc SurfacePipelineDesc() const;
+    /// @brief The same for one that shades over the prepass, short of its shaders.
+    [[nodiscard]] nvrhi::GraphicsPipelineDesc LitPipelineDesc(MeshPipeline pipeline) const;
+
+    /// @brief RebuildPipelines' tasks. Each writes only its own handles, null
+    /// for one that failed.
+    void BuildDepthPipelines(const nvrhi::FramebufferInfo &framebufferInfo);
+    void BuildLitPipelines(const nvrhi::FramebufferInfo &framebufferInfo);
+    void BuildImpostorLitPipeline(const nvrhi::FramebufferInfo &framebufferInfo);
+    void BuildBlendedPipelines(const nvrhi::FramebufferInfo &framebufferInfo);
 
     /// @brief The pipeline set @p stage draws through.
     [[nodiscard]] const nvrhi::GraphicsPipelineHandle *PipelinesFor(MeshPassStage stage) const;

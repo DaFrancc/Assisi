@@ -27,6 +27,11 @@
 #include <string>
 #include <vector>
 
+namespace Assisi::Core
+{
+class TaskGroup;
+} // namespace Assisi::Core
+
 namespace Assisi::Render
 {
 
@@ -100,11 +105,16 @@ public:
     /// first heightmap placed.
     [[nodiscard]] bool Initialize(const InitParams &params);
 
-    /// @brief Builds the pipelines that draw into the scene target, again
-    /// whenever it changes format or sample count.
-    [[nodiscard]] bool RebuildPipelines(const nvrhi::FramebufferInfo &framebufferInfo);
+    /// @brief Builds the pipelines that draw into the scene target, as tasks of
+    /// @p tasks, again whenever it changes format or sample count. Once those
+    /// have been waited for, IsValid() says whether all were built.
+    /// @pre Initialize() returned true.
+    void RebuildPipelines(const nvrhi::FramebufferInfo &framebufferInfo, Core::TaskGroup &tasks);
 
-    [[nodiscard]] bool IsValid() const { return _litPipeline != nullptr; }
+    [[nodiscard]] bool IsValid() const
+    {
+        return _depthPipeline != nullptr && _litPipeline != nullptr && _keptPipeline != nullptr;
+    }
 
     /// @brief Uploads what the frame's draws read: the textures of a new
     /// heightmap or ground map, where each terrain is and the patches in view.
@@ -203,6 +213,12 @@ private:
     /// @p blending, and the others with @p kept.
     void DrawView(const RenderFrame &target, const TerrainFrame &frame, nvrhi::IBindingSet *frameBindings,
                   nvrhi::IGraphicsPipeline *blending, nvrhi::IGraphicsPipeline *kept);
+    /// @brief What every pipeline that draws ground into the scene starts from.
+    [[nodiscard]] nvrhi::GraphicsPipelineDesc GroundPipelineDesc() const;
+    /// @brief RebuildPipelines' tasks. Each writes one handle, null if it failed.
+    void BuildDepthPipeline(const nvrhi::FramebufferInfo &framebufferInfo);
+    void BuildLitPipeline(nvrhi::GraphicsPipelineHandle &pipeline, nvrhi::IShader *pixelShader,
+                          const nvrhi::FramebufferInfo &framebufferInfo);
     /// @brief Builds the shadow pipeline for @p info and @p bias if it is not
     /// already.
     [[nodiscard]] bool EnsureShadowPipeline(const nvrhi::FramebufferInfo &info, ShadowBias bias);

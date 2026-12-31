@@ -25,6 +25,7 @@
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/Core/Platform.hpp>
 #include <Assisi/Core/Sinks.hpp>
+#include <Assisi/Core/TaskGroup.hpp>
 #include <Assisi/Math/GLM.hpp>
 #include <Assisi/Mondrian/FontReader.hpp>
 #include <Assisi/Mondrian/SampleScreen.hpp>
@@ -385,9 +386,10 @@ bool Application::InitializePresentation()
         // A pass that fails to build stays off and has said why; the tone map,
         // which every frame needs, failed fatally above.
         _passes = std::make_unique<Passes::AppPassGraph>();
+        Core::TaskGroup tasks(&_jobs);
         _passes->Initialize(Passes::AppPassInit{.device = vulkanContext->GetDevice(),
                                                 .fullscreenVertexShader = _postProcess.FullscreenVertexShader()},
-                            vulkanContext->GetFramebufferInfo());
+                            vulkanContext->GetFramebufferInfo(), tasks);
 
         // Built against the swapchain, which the UI draws onto after the post
         // chain has finished with it.
@@ -396,6 +398,8 @@ bool Application::InitializePresentation()
             Core::Log::Fatal("Failed to initialize the UI pass.");
             return false;
         }
+        tasks.Wait();
+        tasks.LogTimings("Application: built the post-process pipelines");
         _ui = std::make_unique<Mondrian::Ui>(_universalEvents);
         _ui->SetHoverFocuses(_config.uiHoverFocuses);
         _ui->SetScaleMatch(_config.uiScaleMatch);
