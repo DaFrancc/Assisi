@@ -181,7 +181,7 @@ Described DescribeMpeg(Bytes bytes)
     movie.width = static_cast<std::uint32_t>(plm_get_width(player.get()));
     movie.height = static_cast<std::uint32_t>(plm_get_height(player.get()));
     movie.seconds = static_cast<double>(contents.video.pictures) / pictureRate;
-    movie.soundDelay = contents.soundStart.value_or(0.0) - contents.videoStart.value_or(0.0);
+    movie.soundTiming.start = contents.soundStart.value_or(0.0) - contents.videoStart.value_or(0.0);
     movie.hasSound = contents.hasSound;
     return movie;
 }

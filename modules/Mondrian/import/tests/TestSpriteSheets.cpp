@@ -204,10 +204,13 @@ TEST_CASE("Images: an image names a sprite a listed sheet has, or an image file,
 TEST_CASE("Images: an image can be a movie, and a file that is neither fails the compile")
 {
     ScreenRules rules;
-    rules.read =
-        Serving({{"ui/clouds.mpg", FileBytes(ASSISI_TEST_MOVIE_PATH)}, {"ui/words.mpg", "not a movie at all"}});
+    rules.read = Serving({{"ui/clouds.mpg", FileBytes(ASSISI_TEST_MOVIE_PATH)},
+                          {"ui/words.mpg", "not a movie at all"},
+                          {"ui/face.amov", "{}"}});
     const ScreenDocument screen = Compiled(ImageScreen(R"(texture="ui/clouds.mpg")"), {}, rules);
     CHECK(NodeNamed(screen, "picture").texture.View() == "ui/clouds.mpg");
+    const ScreenDocument joined = Compiled(ImageScreen(R"(texture="ui/face.amov")"), {}, rules);
+    CHECK(NodeNamed(joined, "picture").texture.View() == "ui/face.amov");
     CHECK(Refused(ImageScreen(R"(texture="ui/words.mpg")"), {}, rules).message.find("is not an image or a movie") !=
           std::string::npos);
 }

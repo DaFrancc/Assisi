@@ -4,13 +4,15 @@ add_executable(Assisi-Movie-Tests
   TestMovieFiles.cpp
   TestMovieKind.cpp
   TestMoviePlayer.cpp
+  TestMovieTracks.cpp
 )
 
-# The movie kind and its cook step, taken directly rather than through
+# The movie kind, its cook step and what a .amov is read with, taken directly rather than through
 # assisi_link_reflections: a static library would drop their registrations.
 target_sources(Assisi-Movie-Tests PRIVATE
   $<TARGET_OBJECTS:Assisi-Movie-AssetKind>
   $<TARGET_OBJECTS:Assisi-Movie-AssetCook>
+  $<TARGET_OBJECTS:Assisi-Movie-Generated>
 )
 
 Assisi_apply_test_defaults(Assisi-Movie-Tests)

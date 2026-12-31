@@ -9,6 +9,7 @@ target_sources(Assisi-Movie
     "include/Assisi/Movie/Movie.hpp"
     "include/Assisi/Movie/MoviePlayer.hpp"
     "include/Assisi/Movie/MovieReader.hpp"
+    "include/Assisi/Movie/MovieTracks.hpp"
   PRIVATE
     "src/Formats.hpp"
     "src/Gif.cpp"
@@ -37,6 +38,14 @@ target_link_libraries(Assisi-Movie
     webp
     webpdemux
     pl_mpeg::pl_mpeg
+)
+
+# MovieTracks is an AASSET: reflectgen emits its AssetTypeRegistry registration,
+# which is what reads a .amov.
+assisi_reflect(
+  TARGET Assisi-Movie
+  HEADERS
+    include/Assisi/Movie/MovieTracks.hpp
 )
 
 # The "movie" asset kind. The cook step is kept apart so a shipped game, which

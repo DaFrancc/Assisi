@@ -15,8 +15,8 @@ and stops when nothing on screen shows it.
 
 | Format | Sound | See-through parts | Good for |
 |---|---|---|---|
-| `.webp` | From a [second file](#sound-for-a-gif-or-webp) | Yes, including partly see-through | Animated icons and logos, talking portraits |
-| `.gif` | From a [second file](#sound-for-a-gif-or-webp) | Yes, but each pixel is fully there or not at all | GIFs you already have |
+| `.webp` | [In a `.amov`](#joining-a-video-and-a-sound) | Yes, including partly see-through | Animated icons and logos, talking portraits |
+| `.gif` | [In a `.amov`](#joining-a-video-and-a-sound) | Yes, but each pixel is fully there or not at all | GIFs you already have |
 | `.mpg` | Yes | No | Anything large or long |
 
 A `.webp` or `.gif` keeps every pixel sharp, but takes more disk space and more
@@ -47,25 +47,68 @@ ffmpeg -i clouds.mp4 -vf scale=out_color_matrix=bt601 -c:v mpeg1video -q:v 4 -c:
 
 Then put the file in `assets/`, such as `assets/ui/clouds.mpg`.
 
-## Sound for a GIF or WebP
+## Joining a video and a sound
 
-GIF and WebP files can't hold sound. To give one a sound, put a sound file next
-to it with the same name:
+GIF and WebP files can't hold sound. To give one a sound, write a small text file
+that names both. Its name ends in `.amov`, such as `assets/ui/face.amov`:
 
-```text
-assets/ui/face.webp
-assets/ui/face.ogg
+```json
+{
+  "version": 1,
+  "type": "MovieTracks",
+  "video": "ui/face.webp",
+  "audio": "ui/face.ogg"
+}
 ```
 
-The two are now one movie. You still name only the picture,
-`texture="ui/face.webp"`, and the sound plays with it.
+The `.amov` is now a movie of its own. Use it wherever a movie goes:
 
-- **The sound file** can be an `.ogg`, `.flac` or `.wav`. With more than one, the
-  engine uses the first of those three that is there.
-- **The pictures decide the length.** A longer sound is cut off where they end,
-  and a shorter one is followed by silence, so both start over together.
-- **If you add the sound file while the editor is open**, click **Reimport** in
-  the asset browser.
+```xml
+<image texture="ui/face.amov" />
+```
+
+- **`video`** is a `.gif`, `.webp` or `.mpg`. If it is a `.mpg` with a sound of
+  its own, you hear `audio` instead.
+- **`audio`** is an `.ogg`, `.flac` or `.wav`.
+
+The two files can have any names and be in any folders, and several `.amov` files
+can use the same one. `ui/face.webp` by itself still plays without sound.
+
+### When the two are not the same length
+
+As written above, the movie lasts as long as its video. A longer sound is cut
+off, and a shorter one is followed by silence. Add any of these lines to change
+that:
+
+| Setting | Values | What it decides |
+|---|---|---|
+| `length` | `"Video"`, `"Audio"` or `"Longest"` | Which of the two the movie lasts as long as. `"Video"` if left out. |
+| `videoFit` | `"Once"`, `"Loop"` or `"Stretch"` | What the video does to fill the movie. `"Once"` if left out. |
+| `audioFit` | `"Once"`, `"Loop"` or `"Stretch"` | The same for the sound. |
+| `videoStart` | Seconds | How long into the movie the video starts. Its first picture is up until then. |
+| `audioStart` | Seconds | How long into the movie the sound starts. |
+
+- **`"Once"`** plays it one time. A video then stays on its last picture, and a
+  sound goes silent.
+- **`"Loop"`** plays it over and over until the movie ends.
+- **`"Stretch"`** slows it down or speeds it up to end with the movie. A slowed
+  sound also gets deeper, and a sped-up one higher, so stretch a sound only a
+  little.
+
+For example, a face whose mouth moves in a short loop for as long as it speaks:
+
+```json
+{
+  "version": 1,
+  "type": "MovieTracks",
+  "video": "ui/face.webp",
+  "audio": "ui/speech.ogg",
+  "length": "Audio",
+  "videoFit": "Loop"
+}
+```
+
+When the movie ends, both start over together.
 
 ## Size and fit
 
@@ -91,9 +134,8 @@ which suits a menu.
 
 A television should be heard from the television. To play a movie's sound
 anywhere else, give it to an [emitter](audio.md#emitters): set the `clip` of an
-`AudioEmitter` to the movie. For a GIF or WebP, name the picture and not its
-sound file. The sound then comes from the emitter and no longer from the `Music`
-bus.
+`AudioEmitter` to the movie, the same file the screen names. The sound then comes
+from the emitter and no longer from the `Music` bus.
 
 For a television whose [screen is in the
 world](ui-world.md#a-screen-on-a-surface):

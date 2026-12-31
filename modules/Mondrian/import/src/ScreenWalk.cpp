@@ -6,7 +6,9 @@
 #include "ScreenAttributes.hpp"
 #include "ThemeTokens.hpp"
 
+#include <Assisi/Core/AssetKind.hpp>
 #include <Assisi/Mondrian/Import/ScreenCompiler.hpp>
+#include <Assisi/Movie/MovieTracks.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -792,7 +794,9 @@ std::expected<void, MarkupError> ApplyTexture(const Walk &walk, ScreenNode &node
             return std::unexpected(
                 At(attribute, "the texture '" + attribute.value + "' could not be read (" + bytes.error() + ")."));
         }
-        if (const std::expected<Extent, std::string> size = PictureSize(*bytes); !size)
+        // What a movie's track list names is checked when that file is cooked.
+        const bool listsTracks = Core::ExtensionOf(attribute.value) == Movie::kMovieTracksExtension;
+        if (const std::expected<Extent, std::string> size = PictureSize(*bytes); !size && !listsTracks)
         {
             return std::unexpected(At(attribute, "'" + attribute.value + "' " + size.error()));
         }
