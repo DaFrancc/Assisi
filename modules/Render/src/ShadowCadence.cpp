@@ -60,10 +60,24 @@ bool Contains(const ShadowCascade &kept, const glm::vec3 &center, float radius)
 /// margin it never uses.
 constexpr float kRoomLeft = 0.2f;
 
-/// How far past the tolerated drift the sun may turn before a map is no longer
-/// worth waiting with. A day of ten minutes stays well inside it with every map
-/// taking turns; one of seconds does not, and is drawn whole every frame.
-constexpr float kMostDriftOverTolerance = 16.f;
+/// The step a shadow may take in a map too coarse to show a smaller one, in its
+/// texels. The softest edge the filters leave is about this wide.
+constexpr float kLeastStepTexels = 0.5f;
+
+/// The lowest sun, as the sine of its height, that steps are kept small for.
+/// Towards the horizon a shadow grows without end and no map could keep up.
+constexpr float kLowestSunSine = 0.1f;
+
+/// The furthest the sun may turn before a map is due, whatever its texels hide:
+/// a hill far away throws its shadow much further than a tree does.
+constexpr float kLongestTurn = 0.002f;
+
+/// The furthest the sun may turn, in radians, before a map is no longer worth
+/// waiting with: half the sun's own width in the sky, up to which an edge is
+/// still inside the soft one a real shadow has. A day of ten minutes stays well
+/// inside it with every map taking turns; one of seconds does not, and is drawn
+/// whole every frame.
+constexpr float kMostTurn = 0.0047f;
 
 /// A zoom map this much larger than the view now needs is too coarse to keep.
 constexpr float kTooCoarse = 1.4f;
@@ -75,10 +89,21 @@ constexpr std::uint32_t Bit(std::uint32_t index)
 {
     return 1u << index;
 }
+
+/// How far the sun may turn from @p lightDirection before a shadow in a map with
+/// texels @p texel wide has moved by @p shadowStep on flat ground.
+float AllowedTurn(const glm::vec3 &lightDirection, float texel, float shadowStep)
+{
+    const float step = std::max(shadowStep, kLeastStepTexels * texel);
+    // The tip of a shadow is the height over the tangent of the sun's away, and
+    // the slope of that is one over the sine squared.
+    const float sine = std::max(std::abs(lightDirection.y), kLowestSunSine);
+    return std::min(step * sine * sine / kShadowStepCasterHeight, kLongestTurn);
+}
 } // namespace
 
 SunShadowCadence::Fitness SunShadowCadence::Judge(const Slice &slice, const ShadowCascade &candidate, bool zoomMap,
-                                                  const glm::vec3 &lightDirection, float driftTexels)
+                                                  const glm::vec3 &lightDirection, float shadowStep)
 {
     // A zoom map's splits follow the field of view, so while a scope is raised
     // they change every frame; where it reaches is what counts for one.
@@ -87,24 +112,14 @@ SunShadowCadence::Fitness SunShadowCadence::Judge(const Slice &slice, const Shad
         return Fitness::Useless;
     }
 
-    // Measured against the texel of the depth actually held rather than the
-    // candidate's: the bound is a claim about how far the picture in this slice
-    // has slid, and this slice is the one with the texels.
-    const float allowance = driftTexels * slice.cascade.worldUnitsPerTexel;
-
-    // The sun's rotation times the lever arm is how far a shadow edge moves: an
-    // occluder a map's width away from what it shades swings by the angle times
-    // that width.
-    //
-    // It trips every cascade at once, and that is arithmetic rather than an
-    // oversight. A cascade's texel is its width over the resolution, so the
-    // ratio between the two is the resolution in every cascade alike. Only
-    // where the camera is separates the cascades' cadences.
-    const float width = 2.f * slice.cascade.extent;
-    const float drift = Math::AngleBetween(slice.lightDirection, lightDirection) * width;
-    if (drift > allowance * kMostDriftOverTolerance)
+    const float turn = Math::AngleBetween(slice.lightDirection, lightDirection);
+    if (turn > kMostTurn)
     {
         return Fitness::Useless;
+    }
+    if (turn > AllowedTurn(lightDirection, slice.cascade.worldUnitsPerTexel, shadowStep))
+    {
+        return Fitness::Turned;
     }
 
     // The map covers its sphere with a margin (see kCascadePadding), so it stays
@@ -112,10 +127,6 @@ SunShadowCadence::Fitness SunShadowCadence::Judge(const Slice &slice, const Shad
     // candidate's own snapped centre does not matter: the kept map is sampled
     // through its own matrix, on its own texel lattice.
     const bool coarse = zoomMap && slice.cascade.extent > candidate.extent * kTooCoarse;
-    if (drift > allowance)
-    {
-        return Fitness::Turned;
-    }
     if (coarse || !Contains(slice.cascade, candidate.center, candidate.radius))
     {
         return Fitness::Late;
@@ -138,7 +149,11 @@ SunShadowCadence::Queue SunShadowCadence::Sort(const SunShadowCadenceFrame &fram
     for (std::uint32_t i = 0; i < candidate.count; ++i)
     {
         const bool zoomMap = i >= cascades;
-        switch (Judge(_slices[i], candidate.cascades[i], zoomMap, lightDirection, frame.settings.driftTexels))
+        // The farthest cascade is what stands in for every other, so a place it
+        // does not hold would have no shadow at all.
+        const bool farthest = i + 1u == cascades;
+        const bool covers = Contains(_slices[i].cascade, candidate.cascades[i].center, candidate.cascades[i].radius);
+        switch (Judge(_slices[i], candidate.cascades[i], zoomMap, lightDirection, frame.settings.shadowStep))
         {
         case Fitness::Useless:
             // The cascades under a zoom map shadow all it would.
@@ -147,12 +162,10 @@ SunShadowCadence::Queue SunShadowCadence::Sort(const SunShadowCadenceFrame &fram
             break;
         case Fitness::Turned:
             queue.whole |= Bit(i);
-            (i + 1u == cascades ? queue.now : queue.late) |= Bit(i);
+            (farthest && !covers ? queue.now : queue.late) |= Bit(i);
             break;
         case Fitness::Late:
-            // The farthest cascade is what stands in for every other, so a
-            // place it does not hold would have no shadow at all.
-            (i + 1u == cascades ? queue.now : queue.late) |= Bit(i);
+            (farthest ? queue.now : queue.late) |= Bit(i);
             break;
         case Fitness::Early:
             queue.early |= Bit(i);

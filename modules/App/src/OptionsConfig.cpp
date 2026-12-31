@@ -281,7 +281,7 @@ OptionsConfig OptionsConfig::FromJsonText(std::string_view text, const OptionsCo
                 {
                     const auto &cadence = sun.at("cadence");
                     ReadField(cadence, "enabled", shadows.sun.cadence.enabled);
-                    ReadField(cadence, "driftTexels", shadows.sun.cadence.driftTexels);
+                    ReadField(cadence, "shadowStep", shadows.sun.cadence.shadowStep);
                 }
             }
             if (sh.contains("local"))
@@ -544,7 +544,7 @@ nlohmann::json FullJson(const OptionsConfig &options)
     sun["normalOffsetTexels"] = shadows.sun.normalOffsetTexels;
     sun["cascadeBlend"] = shadows.sun.cascadeBlend;
     sun["cadence"]["enabled"] = shadows.sun.cadence.enabled;
-    sun["cadence"]["driftTexels"] = shadows.sun.cadence.driftTexels;
+    sun["cadence"]["shadowStep"] = shadows.sun.cadence.shadowStep;
 
     nlohmann::json &local = json["shadows"]["local"];
     local["enabled"] = shadows.local.enabled;

@@ -267,16 +267,17 @@ inline constexpr float kMaxNormalOffsetTexels = 8.0f;
 inline constexpr float kMinCascadeBlend = 0.0f;
 inline constexpr float kMaxCascadeBlend = 1.0f;
 
-/// @brief Texels of shadow-edge drift a kept cascade may accumulate before it is
-/// drawn again.
+/// @brief How far, in metres, a tall tree's shadow may move with the sun before
+/// a kept cascade is drawn again.
 ///
-/// Zero is not "no cadence": it is the exact-inputs skip alone, where a cascade
-/// is kept only while its fit is bit-identical and nothing has moved in it. The
-/// ceiling is where the drift is wider than the widest filter kernel, past which
-/// the lag stops reading as a slightly late edge and starts reading as a shadow
-/// detached from its caster.
-inline constexpr float kMinCascadeDriftTexels = 0.0f;
-inline constexpr float kMaxCascadeDriftTexels = 4.0f;
+/// Zero draws one again as soon as an edge in it would move by half a texel. At
+/// the ceiling shadows jump by a stride at a time.
+inline constexpr float kMinShadowStep = 0.0f;
+inline constexpr float kMaxShadowStep = 1.0f;
+
+/// @brief The height of what casts the shadow a step is measured on. A shadow's
+/// tip moves in proportion to it, so one of something lower takes smaller steps.
+inline constexpr float kShadowStepCasterHeight = 20.0f;
 
 /// @brief Keeping a cascade's depth instead of drawing it again.
 ///
@@ -297,18 +298,13 @@ struct SunShadowCadenceSettings
     /// measurement here is quoted against.
     bool enabled = true;
 
-    /// Texels of tolerated shadow-edge drift.
+    /// How far a shadow may move at once, in metres, as the sun turns: the tip of
+    /// the shadow something kShadowStepCasterHeight tall throws on flat ground.
     ///
-    /// A cascade's own texel, so this means the same thing in a near cascade
-    /// covering a courtyard and a far one covering the district. What is
-    /// measured against it is how far the sun's rotation moves an edge over the
-    /// cascade's depth range. The camera's movement is not: a kept map stays
-    /// right for as long as what it is read for is inside it (see kCascadePadding).
-    ///
-    /// Half a texel is at or below the half-texel the bilinear tap already
-    /// softens every edge by, so the step a re-render makes is
-    /// inside the penumbra the cheapest filter already has.
-    float driftTexels = 0.5f;
+    /// A distance on the ground rather than an angle of the sun, because the same
+    /// turn moves a shadow many times as far when the sun is low. A cascade too
+    /// coarse to show a step this small waits for half of one of its texels.
+    float shadowStep = 0.025f;
 };
 
 /// @brief The sun's shadows, as the user edits them.
@@ -653,8 +649,8 @@ struct ShadowSettings
                                                     kMaxNormalOffsetTexels, defaults.normalOffsetTexels);
     settings.cascadeBlend =
         ClampFiniteShadow(settings.cascadeBlend, kMinCascadeBlend, kMaxCascadeBlend, defaults.cascadeBlend);
-    settings.cadence.driftTexels = ClampFiniteShadow(settings.cadence.driftTexels, kMinCascadeDriftTexels,
-                                                     kMaxCascadeDriftTexels, defaults.cadence.driftTexels);
+    settings.cadence.shadowStep =
+        ClampFiniteShadow(settings.cadence.shadowStep, kMinShadowStep, kMaxShadowStep, defaults.cadence.shadowStep);
     return settings;
 }
 

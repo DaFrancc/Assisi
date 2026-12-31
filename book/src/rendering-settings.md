@@ -163,7 +163,7 @@ The sun's shadow, under `shadows.sun`:
 | `normalOffsetTexels` | **Normal Offset** | 0 to 8 | `0.5` |
 | `cascadeBlend` | **Cascade Blend** | 0 to 1 | `0.33` |
 | `cadence.enabled` | **Keep Still Cascades** | `true`, `false` | `true` |
-| `cadence.driftTexels` | **Cascade Drift** | 0 to 4 | `0.5` |
+| `cadence.shadowStep` | **Shadow Step** | 0 to 1 m | `0.025` |
 
 - **`cascades`** and **`maxDistance`**: your game can start players with other
   values than these, with `sunShadowCascades` and `sunShadowDistance` in
@@ -175,9 +175,10 @@ The sun's shadow, under `shadows.sun`:
 - **`cadence.enabled`** keeps a cascade from the previous frame when nothing in
   it has changed. Turning it off redraws every cascade every frame, which only
   costs time.
-- **`cadence.driftTexels`** is how far, in texels, the sun may turn a kept
-  cascade's shadows before it is redrawn. Raising it redraws less often while
-  the sun moves, with shadows that lag a little.
+- **`cadence.shadowStep`** is how far, in metres, the tip of a 20 m tree's shadow
+  may move with the sun before it is redrawn. Raise it to redraw less often; the
+  shadows then move in larger jumps. See
+  [When the sun moves](rendering-shadows.md#when-the-sun-moves).
 
 Spot and point light shadows, under `shadows.local`:
 
