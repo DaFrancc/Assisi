@@ -175,4 +175,10 @@ std::expected<AssetId, AssetError> CookingProvider::Resolve(std::string_view vpa
     return _source->Resolve(vpath);
 }
 
+std::optional<AssetKindId> CookingProvider::KindOf(AssetId id) const
+{
+    const std::optional<std::string> name = _kindOf(id);
+    return name ? std::optional<AssetKindId>{AssetKindId{*name}} : std::nullopt;
+}
+
 } // namespace Assisi::Core

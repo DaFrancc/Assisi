@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace Assisi::Mondrian::Engine
 {
@@ -179,12 +180,31 @@ bool QuadPass::EnsureInstanceCapacity(uint32_t instanceCount)
     return true;
 }
 
-TextureId QuadPass::RegisterTexture(nvrhi::ITexture *texture)
+nvrhi::BindingSetHandle QuadPass::MakeTextureSet(nvrhi::ITexture *texture) const
 {
+    if (texture == nullptr)
+    {
+        return nullptr;
+    }
     nvrhi::BindingSetDesc setDesc;
     setDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(0, texture));
     setDesc.addItem(nvrhi::BindingSetItem::Sampler(0, _sampler));
-    nvrhi::BindingSetHandle set = texture != nullptr ? _device->createBindingSet(setDesc, _textureLayout) : nullptr;
+    return _device->createBindingSet(setDesc, _textureLayout);
+}
+
+void QuadPass::ReplaceTexture(TextureId id, nvrhi::ITexture *texture)
+{
+    ASSISI_ASSERT(id.value < _textureSets.size(), "QuadPass::ReplaceTexture given an id nothing was registered as");
+    // One that cannot be made leaves what was there, which is better than a hole.
+    if (nvrhi::BindingSetHandle set = MakeTextureSet(texture))
+    {
+        _textureSets[id.value] = std::move(set);
+    }
+}
+
+TextureId QuadPass::RegisterTexture(nvrhi::ITexture *texture)
+{
+    nvrhi::BindingSetHandle set = MakeTextureSet(texture);
     if (!set)
     {
         // White rather than a hole: a quad that draws plain is easier to notice

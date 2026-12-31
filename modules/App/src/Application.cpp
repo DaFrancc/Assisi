@@ -20,6 +20,7 @@
 
 #include <Assisi/Chiara/Profile.hpp>
 #include <Assisi/Chiara/Serializer.hpp>
+#include <Assisi/Core/AssetProvider.hpp>
 #include <Assisi/Core/AssetSystem.hpp>
 #include <Assisi/Core/EventQueue.hpp>
 #include <Assisi/Core/Logger.hpp>
@@ -536,6 +537,8 @@ Application::~Application()
         _uiPlaceholderTexture = Render::Texture{};
         _uiFontAtlas = Render::Texture{};
         _uiTextures.clear();
+        _uiMovieTextures.clear();
+        _uiMovieUploads = nullptr;
         _readback = FrameReadback{};
         _passes.reset();
         _postProcess.Shutdown();
@@ -1005,6 +1008,7 @@ void Application::Run()
                        .height = static_cast<uint32_t>(std::max(size.Height, 0))});
             NoteRedrawnUiSurfaces();
         }
+        UpdateUiMovies();
         if (!_headless)
         {
             SyncUiInputMode();
@@ -1295,7 +1299,11 @@ void Application::RenderFrame()
     }
     if (!frame.has_value())
     {
-        return; // minimized, or swapchain is stale and about to be resized
+        // Minimized, or the swapchain is stale and about to be resized. Uploads
+        // go on without frames, such as a movie's pictures, and ending a frame
+        // is what lets go of the memory they used.
+        vulkanContext->GetDevice()->runGarbageCollection();
+        return;
     }
     if (opening)
     {
@@ -1589,6 +1597,14 @@ std::optional<Mondrian::Sprite> Application::LoadUiTexture(std::string_view vpat
     {
         return std::nullopt;
     }
+    if (_content != nullptr)
+    {
+        const std::expected<Core::AssetId, Core::AssetError> id = _content->Resolve(vpath);
+        if (id && IsMovie(*id))
+        {
+            return LoadUiMovie(*id, vpath);
+        }
+    }
     Render::Texture texture;
     const std::optional<Mondrian::Extent> size =
         Mondrian::Engine::UploadUiTexture(texture, vulkanContext->GetDevice(), vpath);
@@ -1601,6 +1617,10 @@ std::optional<Mondrian::Sprite> Application::LoadUiTexture(Core::AssetId id)
     if (vulkanContext == nullptr)
     {
         return std::nullopt;
+    }
+    if (IsMovie(id))
+    {
+        return LoadUiMovie(id, id.ToString());
     }
     Render::Texture texture;
     const std::optional<Mondrian::Extent> size =
@@ -1618,6 +1638,91 @@ std::optional<Mondrian::Sprite> Application::KeepUiTexture(Render::Texture textu
     const Mondrian::TextureId id = _uiPass.RegisterTexture(texture.NativeTexture());
     _uiTextures.push_back(std::move(texture));
     return Mondrian::WholeTexture(id, size->width, size->height);
+}
+
+bool Application::IsMovie(Core::AssetId id) const
+{
+    return _content != nullptr && _content->KindOf(id) == Movie::kMovieKind;
+}
+
+std::optional<Mondrian::Sprite> Application::LoadUiMovie(Core::AssetId id, std::string_view name)
+{
+    const std::vector<UiMovieTexture>::const_iterator loaded =
+        std::ranges::find(_uiMovieTextures, id, &UiMovieTexture::movie);
+    if (loaded != _uiMovieTextures.end())
+    {
+        return loaded->sprite;
+    }
+    std::expected<std::shared_ptr<const Movie::MovieFile>, Core::AssetError> movie = Movie::LoadMovie(*_content, id);
+    if (!movie)
+    {
+        Core::Log::Error("UI: the movie '{}' could not be loaded: {}.", name, Core::ToString(movie.error()));
+        return std::nullopt;
+    }
+    nvrhi::IDevice *device = Render::RenderSystem::GetVulkanContext()->GetDevice();
+    if (_uiMovieUploads == nullptr)
+    {
+        _uiMovieUploads = device->createCommandList();
+    }
+    // Stands in until Add, below, gives it a picture of its own.
+    const Mondrian::TextureId texture = _uiPass.RegisterTexture(_uiPlaceholderTexture.NativeTexture());
+    const Mondrian::Sprite sprite = Mondrian::WholeTexture(texture, (*movie)->width, (*movie)->height);
+    _uiMovieTextures.push_back(UiMovieTexture{.texture = {}, .movie = id, .sprite = sprite});
+    _uiMovies.Add(texture, std::move(*movie));
+    return sprite;
+}
+
+void Application::SetUiMoviePicture(Mondrian::TextureId texture, const Image::DecodedImage &picture)
+{
+    ASSISI_PROFILE_SCOPE("ui-movie-upload");
+    Render::Texture &shown =
+        std::ranges::find(_uiMovieTextures, texture, [](const UiMovieTexture &movie) { return movie.sprite.texture; })
+            ->texture;
+    nvrhi::IDevice *device = Render::RenderSystem::GetVulkanContext()->GetDevice();
+    nvrhi::ITexture *current = shown.NativeTexture();
+    if (current == nullptr || current->getDesc().width != picture.width || current->getDesc().height != picture.height)
+    {
+        nvrhi::TextureHandle made = Render::Texture::CreateImage(device, picture, "UiMovie");
+        if (made == nullptr)
+        {
+            return;
+        }
+        shown.Adopt(std::move(made));
+        _uiPass.ReplaceTexture(texture, shown.NativeTexture());
+    }
+    _uiMovieUploads->open();
+    Render::Texture::RecordMips(_uiMovieUploads, shown.NativeTexture(), picture);
+    _uiMovieUploads->close();
+    device->executeCommandList(_uiMovieUploads);
+}
+
+void Application::UpdateUiMovies()
+{
+    ASSISI_PROFILE_SCOPE("ui-movies");
+    // With the UI hidden nothing is noted, and every movie stops.
+    if (_uiShown)
+    {
+        _uiMovies.NoteDrawn(_ui->GetDrawList());
+        for (const UiSurface &surface : _uiSurfaces)
+        {
+            if (const Mondrian::DrawList *drawList = _ui->TargetDrawList(surface.target))
+            {
+                _uiMovies.NoteDrawn(*drawList);
+            }
+        }
+    }
+    _uiMovies.Update(Movie::MoviePlayer::Clock::now(), _mixer.get());
+    if (!_uiShown)
+    {
+        return;
+    }
+    // The sync sees no change in a screen whose movie moved on, but the surface
+    // it is drawn on shows the old picture until it is drawn again.
+    for (UiSurface &surface : _uiSurfaces)
+    {
+        const Mondrian::DrawList *drawList = _ui->TargetDrawList(surface.target);
+        surface.needsDraw = surface.needsDraw || (drawList != nullptr && _uiMovies.ChangedIn(*drawList));
+    }
 }
 
 void Application::ShowUiSurfacesThrough(Render::AssetCache *cache)

@@ -200,7 +200,8 @@ within 3 metres. For that, the monitor needs a [collider](physics.md).
 A screen on a surface is drawn again only when it changes: when something it
 binds to changes, when code changes one of its nodes, or while it is being
 used. An idle monitor is a still picture, and costs no UI work each frame
-beyond reading its bindings.
+beyond reading its bindings. One showing a [movie](ui-movies.md) is drawn again
+for each of the movie's pictures.
 
 At most 64 screen surfaces can exist at once.
 

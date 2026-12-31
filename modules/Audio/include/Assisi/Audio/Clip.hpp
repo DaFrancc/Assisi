@@ -30,4 +30,8 @@ struct PcmClip
 /// downstream ever resamples or remixes a clip.
 [[nodiscard]] std::expected<PcmClip, AudioError> DecodeClip(std::span<const std::byte> encoded);
 
+/// @brief @p samples, interleaved stereo at @p sampleRate, as a clip in the
+/// engine format. Empty when @p sampleRate is zero.
+[[nodiscard]] PcmClip ConvertClip(std::span<const float> samples, std::uint32_t sampleRate);
+
 } // namespace Assisi::Audio

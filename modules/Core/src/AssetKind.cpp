@@ -70,7 +70,8 @@ AssetKindRegistry::AssetKindRegistry()
     _kinds.push_back(BuiltIn(kStringTableKind, {ReadFormat(".csv")}));
     _kinds.push_back(BuiltIn(kThemeKind, {ReadFormat(".amth")}));
     _kinds.push_back(BuiltIn(kSpriteSheetKind, {ReadFormat(".amsp")}));
-    _kinds.push_back(BuiltIn(kVerbatimKind, {ReadFormat(".webp")}));
+    // Not preferred, so a new one is given the kind that plays it.
+    _kinds.push_back(BuiltIn(kVerbatimKind, {AssetFormat{.extension = ".webp"}}));
 }
 
 AssetKindRegistry &AssetKindRegistry::Instance()

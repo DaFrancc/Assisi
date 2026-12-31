@@ -1,0 +1,121 @@
+# Movies
+
+A screen can show moving pictures: a GIF, an animated WebP, or a video with
+sound. The engine calls all three **movies**. A movie goes wherever an image
+file does, in the `texture` attribute:
+
+```xml
+<image texture="ui/clouds.mpg" />
+```
+
+It starts from its beginning when it appears on screen, plays over and over,
+and stops when nothing on screen shows it.
+
+## Which format to use
+
+| Format | Sound | See-through parts | Good for |
+|---|---|---|---|
+| `.webp` | No | Yes, including partly see-through | Animated icons and logos |
+| `.gif` | No | Yes, but each pixel is fully there or not at all | GIFs you already have |
+| `.mpg` | Yes | No | Anything large or long, and anything with sound |
+
+A `.webp` or `.gif` keeps every pixel sharp, but takes more disk space and more
+work to play as it gets larger. Keep those small, and make a full-screen movie
+a `.mpg`.
+
+> **MP4 files don't play.** The usual encoding inside them, H.264, is covered by
+> patents that can require a paid licence. Convert them to `.mpg` as below.
+
+## Making a video
+
+A `.mpg` has to hold **MPEG-1** video and, if it has sound, **MP2** sound. The
+free program [ffmpeg](https://ffmpeg.org) converts almost any video to that:
+
+```sh
+ffmpeg -i clouds.mp4 -vf scale=out_color_matrix=bt601 -c:v mpeg1video -q:v 4 -c:a mp2 clouds.mpg
+```
+
+- **`-q:v 4`** is the quality, from 2 (best, largest file) to 31 (worst,
+  smallest).
+- **`-vf scale=out_color_matrix=bt601`** keeps the colours right. HD videos
+  store colours in a different way from MPEG-1, and without this they come out
+  slightly wrong.
+- **To leave the sound out**, put `-an` in place of `-c:a mp2`.
+- **If ffmpeg says the frame rate is not supported**, add `-r 30` before
+  `clouds.mpg`. MPEG-1 only allows 23.976, 24, 25, 29.97, 30, 50, 59.94 and 60
+  pictures a second.
+
+Then put the file in `assets/`, such as `assets/ui/clouds.mpg`.
+
+## Size and fit
+
+A movie is sized like any picture: as large as its file says, or stretched,
+fitted or cropped by `fit` when the element has a size of its own. To fill the
+screen behind a menu:
+
+```xml
+<image texture="ui/clouds.mpg" width="grow" height="grow" fit="cover" />
+```
+
+`tint`, `corner_radius` and the rest of [the image
+element](ui-images.md#the-image-element) work too. A sprite sheet can't be cut
+from a movie, so `sprite` and `background_image` don't take one.
+
+## Sound
+
+A video's sound plays on the `Music` [bus](audio.md#buses), so the player's
+music volume sets how loud it is. It is heard at the same loudness wherever the
+screen is, including on a [surface in the world](ui-world.md#a-screen-on-a-surface).
+
+## Choosing a movie from the game
+
+A `texture` bound to a field shows whichever movie or image the field's
+`AssetId` names, and changes when the field does:
+
+```xml
+<image texture="{Television.channel}" />
+```
+
+See [Pictures](ui-bindings.md#pictures).
+
+## Several at once
+
+- **The same movie shown twice** is played once. Both show the same picture at
+  the same moment, and its sound is heard once.
+- **Different movies** each play on their own.
+
+A movie on a [surface in the world](ui-world.md#a-screen-on-a-surface) plays for
+as long as that screen exists, even while the player looks away from it. Every
+movie stops while the UI is hidden.
+
+## What it costs
+
+- **Processor:** each playing movie decodes its pictures on a thread of its own,
+  so a slow one skips pictures instead of slowing the game down.
+- **Memory while it plays:** about five pictures, each four bytes a pixel. At
+  1920x1080 that is 40 MB. A video's sound takes 23 MB for each minute.
+- **Memory while it doesn't:** the size of its file.
+
+## When a movie is broken
+
+The cook refuses a movie it can't play and says why:
+
+```text
+cook: ui/clouds.mpg: the data is stored in a form this build cannot read (the video is MPEG-2 and must be MPEG-1)
+```
+
+If one can't be loaded while the game runs, a checkerboard stands in for it and
+the log has an error naming the file. An element without a `width` and `height`
+shows nothing instead, because it takes its size from the movie.
+
+## Notices your game has to include
+
+The code that plays these formats is free to use in a game you sell. In return,
+two of the licences ask you to ship their notice, for example in your credits
+screen:
+
+- **`.webp`:** libwebp, BSD licence: <https://github.com/webmproject/libwebp>
+- **`.mpg`:** pl_mpeg by Dominic Szablewski, MIT licence:
+  <https://github.com/phoboslab/pl_mpeg>
+
+They are part of every game built with the engine, whether or not it has movies.

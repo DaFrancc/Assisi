@@ -691,8 +691,8 @@ target_include_directories(stb-headers SYSTEM INTERFACE "${stb_SOURCE_DIR}")
 add_library(stb::stb ALIAS stb-headers)
 
 # --- libwebp (WebP decode, incl. animated frames via the demux/AnimDecoder API)
-# stb_image can't read WebP, so the loading-spinner's animated .webp is decoded
-# here instead. We only need to *decode*, so disable every encoder/tool/mux and
+# stb_image can't read WebP, so movies and the editor's loading spinner are
+# decoded here instead. We only need to *decode*, so disable every encoder/tool/mux and
 # the JS/extras targets — libwebp still builds the `webp` + `webpdemux` static
 # libs that WebPAnimDecoder lives in. Marked SYSTEM so its headers don't trip our
 # strict warnings. libwebp ships a proper root CMakeLists, so MakeAvailable
@@ -877,6 +877,31 @@ else()
     target_link_libraries(miniaudio PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
 endif()
 add_library(miniaudio::miniaudio ALIAS miniaudio)
+
+# --- pl_mpeg (MPEG-1 video and MP2 sound decoding; Assisi::Movie)
+#
+# One header, compiled here as a library of its own because it does not build
+# clean under our warning set. Reading files is compiled out, since assets come
+# from a package as bytes. That define is PUBLIC because the header declares a
+# different set of functions with it.
+#
+# The repository publishes no tags, so the pin is a commit.
+FetchContent_Declare(pl_mpeg
+    GIT_REPOSITORY https://github.com/phoboslab/pl_mpeg.git
+    GIT_TAG        c871f2be022ece7ef4f64230b4fb8e1fb9eb6023 # pl_mpeg has no tagged releases; pinned to a specific commit
+    SOURCE_SUBDIR  cmake-entry-point-that-does-not-exist
+)
+FetchContent_MakeAvailable(pl_mpeg)
+add_library(pl_mpeg STATIC "${CMAKE_CURRENT_SOURCE_DIR}/cmake/pl_mpeg/pl_mpeg.c")
+target_include_directories(pl_mpeg SYSTEM PUBLIC "${pl_mpeg_SOURCE_DIR}")
+target_compile_definitions(pl_mpeg PUBLIC PLM_NO_STDIO)
+set_target_properties(pl_mpeg PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if (MSVC)
+    target_compile_options(pl_mpeg PRIVATE /w)
+else()
+    target_compile_options(pl_mpeg PRIVATE -w)
+endif()
+add_library(pl_mpeg::pl_mpeg ALIAS pl_mpeg)
 
 # --- Assimp (deferred catch-all import backend; off by default, see ASSISI_ENABLE_ASSIMP)
 if (ASSISI_ENABLE_ASSIMP)
@@ -1633,6 +1658,8 @@ add_subdirectory(modules/Image)
 # Audio needs only Core and Math: it plays samples and decodes files, and knows
 # nothing about entities. The layer that turns components into sound sits above ECS.
 add_subdirectory(modules/Audio)
+# Movie sits on Image and Audio: a movie is pictures and a sound.
+add_subdirectory(modules/Movie)
 # Steam needs only Core; without the Steamworks SDK it builds a stand-in that
 # reports Steam unavailable.
 add_subdirectory(modules/Steam)

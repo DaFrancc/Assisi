@@ -770,7 +770,7 @@ std::expected<void, MarkupError> ApplySprite(const Walk &walk, ScreenNode &node,
     return {};
 }
 
-/// `texture`, which must be an image the project has.
+/// `texture`, which must be an image or a movie the project has.
 std::expected<void, MarkupError> ApplyTexture(const Walk &walk, ScreenNode &node, const MarkupAttribute &attribute)
 {
     if (const std::expected<void, MarkupError> refused =
@@ -792,7 +792,7 @@ std::expected<void, MarkupError> ApplyTexture(const Walk &walk, ScreenNode &node
             return std::unexpected(
                 At(attribute, "the texture '" + attribute.value + "' could not be read (" + bytes.error() + ")."));
         }
-        if (const std::expected<Extent, std::string> size = ImageSize(*bytes); !size)
+        if (const std::expected<Extent, std::string> size = PictureSize(*bytes); !size)
         {
             return std::unexpected(At(attribute, "'" + attribute.value + "' " + size.error()));
         }

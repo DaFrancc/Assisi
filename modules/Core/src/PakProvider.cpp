@@ -158,6 +158,12 @@ std::expected<AssetId, AssetError> PakProvider::Resolve(std::string_view vpath) 
     return entry->id;
 }
 
+std::optional<AssetKindId> PakProvider::KindOf(AssetId id) const
+{
+    const std::unordered_map<AssetId, std::size_t>::const_iterator found = _byId.find(id);
+    return found != _byId.end() ? std::optional<AssetKindId>{_entries[found->second].kind} : std::nullopt;
+}
+
 const PakEntry *PakProvider::Find(std::string_view vpath) const
 {
     const auto found = _byPath.find(DerivedAssetId(vpath));

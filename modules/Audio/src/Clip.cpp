@@ -62,4 +62,22 @@ std::expected<PcmClip, AudioError> DecodeClip(std::span<const std::byte> encoded
     return clip;
 }
 
+PcmClip ConvertClip(std::span<const float> samples, std::uint32_t sampleRate)
+{
+    PcmClip clip;
+    if (sampleRate == 0)
+    {
+        return clip;
+    }
+    const ma_uint64 framesIn = FrameCount(samples.size());
+    // Asked first how many frames it makes, by giving it nowhere to put them.
+    const ma_uint64 framesOut = ma_convert_frames(nullptr, 0, ma_format_f32, kChannelCount, kSampleRate, samples.data(),
+                                                  framesIn, ma_format_f32, kChannelCount, sampleRate);
+    clip.samples.resize(static_cast<std::size_t>(framesOut) * kChannelCount);
+    const ma_uint64 made = ma_convert_frames(clip.samples.data(), framesOut, ma_format_f32, kChannelCount, kSampleRate,
+                                             samples.data(), framesIn, ma_format_f32, kChannelCount, sampleRate);
+    clip.samples.resize(static_cast<std::size_t>(made) * kChannelCount);
+    return clip;
+}
+
 } // namespace Assisi::Audio

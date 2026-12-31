@@ -57,4 +57,7 @@ inline constexpr std::string_view kSpriteSheetExtension = ".amsp";
 /// why they are no image.
 [[nodiscard]] std::expected<Extent, std::string> ImageSize(std::string_view bytes);
 
+/// @brief The same for what a screen can show, which a movie is as well.
+[[nodiscard]] std::expected<Extent, std::string> PictureSize(std::string_view bytes);
+
 } // namespace Assisi::Mondrian::Import

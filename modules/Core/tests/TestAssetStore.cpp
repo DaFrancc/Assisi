@@ -455,6 +455,8 @@ TEST_CASE("Source files cook on demand and load through the same store")
     SourceTree tree;
     const Core::AssetId kSource = tree.Add("things/sample.tbytes", "test reversed bytes", "abc");
     const Core::CookingProvider cooking = tree.Provider();
+    CHECK(cooking.KindOf(kSource) == Core::AssetKindId{"test reversed bytes"});
+    CHECK_FALSE(cooking.KindOf(Core::DerivedAssetId("things/absent.tbytes")).has_value());
 
     Core::JobSystem jobs(kWorkers);
     Core::AssetStore store;

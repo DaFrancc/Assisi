@@ -85,6 +85,9 @@ Any element can show a picture with `sprite` or `texture`, drawn under its
 text. `<image>` is the element that is a picture and nothing else, and one that
 names neither fails the cook.
 
+`texture` also takes a GIF, an animated WebP or a video, which plays while it is
+on screen. See [Movies](ui-movies.md).
+
 ## Background images
 
 `background_image` draws a sprite across a whole element, over its

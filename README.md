@@ -422,8 +422,9 @@ nothing in it is a package to install, pin, or vendor, on any platform:
 | [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo) | The editor's move/rotate/scale gizmo |
 | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | Rigid-body simulation |
 | [fastgltf](https://github.com/spnda/fastgltf) | glTF mesh/material import |
-| [stb](https://github.com/nothings/stb) | Image decoding (PNG, JPEG, …) and PNG encoding |
-| [libwebp](https://github.com/webmproject/libwebp) | WebP decoding, including animated |
+| [stb](https://github.com/nothings/stb) | Image decoding (PNG, JPEG, …), PNG encoding, and playing GIFs |
+| [libwebp](https://github.com/webmproject/libwebp) | WebP decoding, including playing animated ones |
+| [pl_mpeg](https://github.com/phoboslab/pl_mpeg) | Playing videos: MPEG-1 pictures and MP2 sound. MIT licence |
 | [FreeType](https://github.com/freetype/freetype) | Font rasterization |
 | [miniaudio](https://github.com/mackron/miniaudio) | Audio device output, device listing, and WAV/FLAC decoding |
 | [stb_vorbis](https://github.com/nothings/stb) | Ogg Vorbis decoding, through the copy miniaudio ships with |

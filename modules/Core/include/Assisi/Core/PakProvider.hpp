@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <unordered_map>
@@ -50,6 +51,9 @@ public:
 
     /// @brief The id packed under @p vpath, found by its DerivedAssetId.
     [[nodiscard]] std::expected<AssetId, AssetError> Resolve(std::string_view vpath) const override;
+
+    /// @brief The kind the index gives @p id.
+    [[nodiscard]] std::optional<AssetKindId> KindOf(AssetId id) const override;
 
     /// @brief The index row packed under @p vpath, or null when the pak has no such
     ///        path. Valid as long as the provider is.

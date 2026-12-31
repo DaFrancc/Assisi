@@ -314,4 +314,7 @@ TEST_CASE("A pak lists its slices of one kind")
     {
         CHECK(entry.kind == kSceneKind);
     }
+    CHECK(mounted->KindOf(IdOf("levels/a.alvl")) == kSceneKind);
+    CHECK(mounted->KindOf(IdOf("textures/t.png")) == kTextureKind);
+    CHECK_FALSE(mounted->KindOf(IdOf("levels/absent.alvl")).has_value());
 }

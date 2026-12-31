@@ -80,6 +80,7 @@ target_compile_definitions(Assisi-MondrianImport-Tests PRIVATE
   # Any image will do for a sheet's texture; this one has been 256 pixels
   # square since it was added.
   ASSISI_TEST_IMAGE_PATH="${CMAKE_SOURCE_DIR}/assets/textures/checker.png"
+  ASSISI_TEST_MOVIE_PATH="${CMAKE_SOURCE_DIR}/modules/Movie/tests/fixtures/silent.mpg"
   # The book's table of each control's parts, which the controls' own list of
   # them is checked against.
   ASSISI_BOOK_CONTROLS_PATH="${CMAKE_SOURCE_DIR}/book/src/ui-controls.md"

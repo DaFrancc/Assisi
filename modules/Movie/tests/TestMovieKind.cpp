@@ -1,0 +1,98 @@
+/* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
+
+/// @file TestMovieKind.cpp
+/// @brief Movies are an asset kind: new files are given it, the cook refuses one
+/// that would not play and ships the rest as authored, and one loads by id.
+
+#include "MovieTesting.hpp"
+
+#include <Assisi/Core/AssetKind.hpp>
+#include <Assisi/Core/AssetProvider.hpp>
+#include <Assisi/Movie/Movie.hpp>
+
+#include <doctest/doctest.h>
+
+#include <expected>
+#include <memory>
+#include <string_view>
+#include <vector>
+
+using namespace Assisi;
+using namespace Assisi::Movie::Testing;
+
+namespace
+{
+
+/// One cooked blob, whatever id is asked for.
+class OneBlob final : public Core::AssetProvider
+{
+  public:
+    explicit OneBlob(std::vector<std::byte> blob) : _blob(std::move(blob)) {}
+
+    [[nodiscard]] std::expected<std::vector<std::byte>, Core::AssetError> Open(Core::AssetId) const override
+    {
+        return _blob;
+    }
+
+    [[nodiscard]] std::expected<Core::AssetId, Core::AssetError> Resolve(std::string_view) const override
+    {
+        return std::unexpected(Core::AssetErrorCode::UnknownAssetId);
+    }
+
+  private:
+    std::vector<std::byte> _blob;
+};
+
+const Core::AssetId kAnyId = Core::DerivedAssetId("ui/clouds.mpg");
+
+} // namespace
+
+TEST_CASE("A new .gif, .webp or .mpg file is given the movie kind")
+{
+    for (const std::string_view extension : {".gif", ".webp", ".mpg"})
+    {
+        CAPTURE(extension);
+        const Core::AssetKind *kind = Core::AssetKindRegistry::Instance().KindForNewFile(extension);
+        REQUIRE(kind != nullptr);
+        CHECK(kind->id == Movie::kMovieKind);
+    }
+}
+
+TEST_CASE("The movie cook step ships a movie as authored and refuses one that would not play")
+{
+    const Core::AssetCookStep *step = Core::AssetKindRegistry::Instance().CookStepFor(Movie::kMovieKind);
+    REQUIRE(step != nullptr);
+    for (const std::string_view fixture : {"colors.webp", "still.webp", "silent.mpg", "tone.mpg"})
+    {
+        CAPTURE(fixture);
+        const std::vector<std::byte> source = ReadFixture(fixture);
+        const std::expected<std::vector<std::byte>, Core::AssetError> cooked =
+            step->cook(source, Core::NoCookContext());
+        REQUIRE(cooked.has_value());
+        CHECK(*cooked == source);
+    }
+    const std::expected<std::vector<std::byte>, Core::AssetError> refused =
+        step->cook(ReadFixture("mpeg2.mpg"), Core::NoCookContext());
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == Core::AssetErrorCode::UnsupportedEncoding);
+}
+
+TEST_CASE("A cooked movie loads by id, and an asset of another kind does not")
+{
+    const Core::AssetKind *kind = Core::AssetKindRegistry::Instance().Find(Movie::kMovieKind);
+    REQUIRE(kind != nullptr);
+    std::expected<std::vector<std::byte>, Core::AssetError> blob =
+        Core::CookAssetBytes(*kind, ReadFixture("silent.mpg"));
+    REQUIRE(blob.has_value());
+    const std::expected<std::shared_ptr<const Movie::MovieFile>, Core::AssetError> movie =
+        Movie::LoadMovie(OneBlob{*blob}, kAnyId);
+    REQUIRE(movie.has_value());
+    CHECK((*movie)->bytes == ReadFixture("silent.mpg"));
+
+    Core::BitWriter writer;
+    Core::WriteCookedHeader(writer, Core::kTextureKind);
+    const std::expected<std::shared_ptr<const Movie::MovieFile>, Core::AssetError> texture =
+        Movie::LoadMovie(OneBlob{{writer.Data().begin(), writer.Data().end()}}, kAnyId);
+    REQUIRE_FALSE(texture.has_value());
+    CHECK(texture.error() == Core::AssetErrorCode::WrongType);
+}

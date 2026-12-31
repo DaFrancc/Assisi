@@ -82,8 +82,8 @@ Every one of these fails the cook with the file, line and column:
   can't hold. A style or a token used while `ui.json` lists no theme. A state
   on `style`, or a token for an attribute about what an element is or does.
 - A `sprite` or `background_image` naming a sheet `config/ui.json` doesn't
-  list, or a sprite its sheet doesn't have. A `texture` naming an image that
-  isn't there. An `<image>` naming no picture, or a `sprite` and a `texture` on
+  list, or a sprite its sheet doesn't have. A `texture` naming a file that
+  isn't there, or that is neither an image nor a [movie](ui-movies.md). An `<image>` naming no picture, or a `sprite` and a `texture` on
   one element.
 
 An error inside a template library names the library's file. An error about a

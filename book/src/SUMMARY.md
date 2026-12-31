@@ -51,6 +51,7 @@
     - [String tables](ui-string-tables.md)
     - [Themes](ui-themes.md)
     - [Images](ui-images.md)
+    - [Movies](ui-movies.md)
     - [Screens at run time](ui-run-time.md)
     - [Showing values from the world](ui-bindings.md)
     - [UI in the world](ui-world.md)

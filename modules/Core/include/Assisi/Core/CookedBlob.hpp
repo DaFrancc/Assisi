@@ -85,7 +85,7 @@ inline constexpr AssetKindId kMeshKind{"mesh"};
 inline constexpr AssetKindId kTextureKind{"texture"};
 /// SPIR-V, exactly as the compiler emitted it.
 inline constexpr AssetKindId kShaderKind{"shader"};
-/// Bytes with no cooker of their own — an animated WebP, a licence text.
+/// Bytes with no cooker of their own — the editor's loading spinner, a licence text.
 inline constexpr AssetKindId kVerbatimKind{"verbatim"};
 /// A glyph atlas with its metrics and kerning.
 inline constexpr AssetKindId kFontKind{"font"};
