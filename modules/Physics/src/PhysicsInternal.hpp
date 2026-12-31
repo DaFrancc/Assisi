@@ -1610,6 +1610,11 @@ private:
         /// add up to, taken by its next step and then cleared.
         JPH::Vec3 push = JPH::Vec3::sZero();
 
+        /// The velocity gravity adds in the step under way. Ground the character
+        /// can stand on lets none of it out as motion downhill; see
+        /// CharacterContacts.
+        JPH::Vec3 gravityStep = JPH::Vec3::sZero();
+
         /// While riding, the feet in the base's frame, taken after the
         /// character's own sweep and before the bodies are solved.
         JPH::Vec3 localFeet = JPH::Vec3::sZero();
@@ -2072,6 +2077,13 @@ public:
         void OnCharacterContactAdded(const JPH::CharacterVirtual *character, const JPH::CharacterVirtual *other,
                                      const JPH::SubShapeID &subShapeId, JPH::RVec3Arg contactPosition,
                                      JPH::Vec3Arg contactNormal, JPH::CharacterContactSettings &settings) override;
+
+        /// Keeps gravity from creeping a character down ground it can stand on.
+        void OnContactSolve(const JPH::CharacterVirtual *character, const JPH::BodyID &bodyId,
+                            const JPH::SubShapeID &subShapeId, JPH::RVec3Arg contactPosition,
+                            JPH::Vec3Arg contactNormal, JPH::Vec3Arg contactVelocity,
+                            const JPH::PhysicsMaterial *contactMaterial, JPH::Vec3Arg characterVelocity,
+                            JPH::Vec3 &newCharacterVelocity) override;
 
         /// For a riding character, every body's velocity as seen from its base:
         /// the base itself is still, so friction holds the character on the deck

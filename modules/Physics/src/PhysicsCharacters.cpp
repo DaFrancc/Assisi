@@ -531,8 +531,11 @@ bool PhysicsWorld::Impl::MoveCharacter(CharacterRecord &record, const CharacterI
         newVelocity += kCharacterUp * locomotion.jumpSpeed;
     }
 
+    // Added even to a character standing still: a sweep that nothing presses
+    // into the ground does not report touching it.
     const JPH::Vec3 gravity = physicsSystem.GetGravity() * locomotion.gravityScale;
-    newVelocity += gravity * deltaTime;
+    record.gravityStep = gravity * deltaTime;
+    newVelocity += record.gravityStep;
 
     // After gravity, so a long fall reaches the limit and holds it.
     const float fallingSpeed = -newVelocity.Dot(kCharacterUp);

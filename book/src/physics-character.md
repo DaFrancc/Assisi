@@ -412,7 +412,7 @@ but still meet everything else, other characters included.
 | `crouchHalfHeight` | 0.3 | The same while crouched. |
 | `eyeHeight`, `crouchEyeHeight` | 1.5, 0.9 | Height of the eye above the feet in each stance. |
 | `eyeSpeed` | 3 | How fast the eye moves between the two heights. |
-| `maxSlopeDegrees` | 50 | Steeper ground cannot be stood on; the character slides. |
+| `maxSlopeDegrees` | 50 | The steepest ground the character can stand on. It stays put on anything up to this and slides down anything steeper. |
 | `maxStepHeight` | 0.4 | The tallest step climbed without jumping. |
 | `mass`, `pushStrength` | 70, 100 | How the character pushes bodies and is pushed. |
 | `options` | all | What the character does: `PushesBodies` and `Pushable` turn either direction of pushing bodies off; `RidesBases` and `TurnsWithBase` are described under riding a moving body. |
