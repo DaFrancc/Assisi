@@ -148,13 +148,13 @@ TEST_CASE("Video: sound that starts late or early is moved to where it belongs")
     constexpr double kShift = 0.1;
     const std::ptrdiff_t shifted =
         std::llround(kShift * Audio::kSampleRate) * static_cast<std::ptrdiff_t>(Audio::kChannelCount);
-    movie.soundDelay += kShift;
+    movie.soundTiming.start += kShift;
     const std::vector<float> late = Movie::DecodeSound(movie)->samples;
     CHECK(late.size() == inPlace.size());
     CHECK(Loudest(std::span{late}.first(static_cast<std::size_t>(shifted) / 2)) == 0.f);
     CHECK(std::equal(late.begin() + shifted, late.end(), inPlace.begin()));
 
-    movie.soundDelay -= 2 * kShift;
+    movie.soundTiming.start -= 2 * kShift;
     const std::vector<float> early = Movie::DecodeSound(movie)->samples;
     CHECK(early.size() == inPlace.size());
     CHECK(std::equal(inPlace.begin() + shifted, inPlace.end(), early.begin()));

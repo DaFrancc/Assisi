@@ -2,8 +2,9 @@
 #pragma once
 
 /// @file Movie.hpp
-/// @brief The "movie" asset kind: a `.gif`, `.webp` or `.mpg` file, and what is
-///        known of it before a frame is decoded.
+/// @brief The "movie" asset kind: a `.gif`, `.webp` or `.mpg` file, or a `.amov`
+///        that joins one of those with a sound file, and what is known of it
+///        before a frame is decoded.
 ///
 /// Registered by MovieKind.cpp, cooked by MovieCook.cpp. Both name the kind
 /// through these constants, so the cook step cannot name a kind that is not the
@@ -12,8 +13,8 @@
 /// The asset store loads a movie as its sound, an Audio::PcmClip, so an emitter
 /// plays one as it does a sound file.
 ///
-/// A `.gif` or `.webp` holds no sound of its own. One with a sound file of the
-/// same name beside it is cooked together with that, and the two are one movie.
+/// A `.amov` (MovieTracks.hpp) is cooked into the two files it names, so nothing
+/// that plays a movie knows which kind of file it was.
 
 #include <Assisi/Core/AssetId.hpp>
 #include <Assisi/Core/CookedBlob.hpp>
@@ -52,21 +53,35 @@ enum class MovieFormat : std::uint8_t
     Count_
 };
 
+/// @brief When a movie's pictures, or its sound, play in it.
+struct TrackTiming
+{
+    /// How long into the movie it starts, in seconds. Less than zero for one
+    /// whose beginning is left out.
+    double start = 0.0;
+
+    /// How many times its own length it takes to play.
+    double stretch = 1.0;
+
+    /// How long after one time through the next begins, in seconds. Zero when it
+    /// plays once.
+    double repeatEvery = 0.0;
+};
+
 /// @brief A movie as its file has it, still encoded.
 struct MovieFile
 {
     std::vector<std::byte> bytes;
 
-    /// The sound file that goes with a GIF or WebP, still encoded. Empty for one
-    /// without, and for a video, whose sound is among its own bytes.
+    /// The sound file of a `.amov`, still encoded. Empty for every other movie: a
+    /// video's own sound is among its bytes.
     std::vector<std::byte> sound;
 
     /// How long it plays, once through. Zero when it is a single picture.
     double seconds = 0.0;
 
-    /// How long after the first picture its sound starts; less than zero when
-    /// the sound starts first.
-    double soundDelay = 0.0;
+    TrackTiming videoTiming;
+    TrackTiming soundTiming;
 
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -83,9 +98,8 @@ struct MovieFile
 ///         without pictures.
 [[nodiscard]] std::expected<MovieFile, Core::AssetError> ReadMovie(std::span<const std::byte> bytes);
 
-/// @brief What a package carries for a movie: the bytes of its own file, and of
-/// the sound file that goes with it, or none.
-[[nodiscard]] std::vector<std::byte> WriteMovie(std::span<const std::byte> pictures, std::span<const std::byte> sound);
+/// @brief What a package carries for @p movie.
+[[nodiscard]] std::vector<std::byte> WriteMovie(const MovieFile &movie);
 
 /// @brief The movie in @p payload, as WriteMovie made it. Fails as ReadMovie does.
 [[nodiscard]] std::expected<MovieFile, Core::AssetError> ReadCookedMovie(std::span<const std::byte> payload);

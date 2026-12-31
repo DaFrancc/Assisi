@@ -9,6 +9,7 @@
 #include <Assisi/Core/AssetKind.hpp>
 #include <Assisi/Movie/Movie.hpp>
 #include <Assisi/Movie/MovieReader.hpp>
+#include <Assisi/Movie/MovieTracks.hpp>
 
 #include <optional>
 #include <string>
@@ -38,12 +39,13 @@ std::expected<Audio::PcmClip, Core::AssetError> LoadSound(std::span<const std::b
 
 bool Register()
 {
-    return Core::AssetKindRegistry::Instance().Register(
-        Core::MakeAssetKind<Audio::PcmClip>(std::string{kMovieKindName},
-                                            {Core::AssetFormat{.extension = ".gif", .preferred = true},
-                                             Core::AssetFormat{.extension = ".webp", .preferred = true},
-                                             Core::AssetFormat{.extension = ".mpg", .preferred = true}},
-                                            LoadSound));
+    return Core::AssetKindRegistry::Instance().Register(Core::MakeAssetKind<Audio::PcmClip>(
+        std::string{kMovieKindName},
+        {Core::AssetFormat{.extension = ".gif", .preferred = true},
+         Core::AssetFormat{.extension = ".webp", .preferred = true},
+         Core::AssetFormat{.extension = ".mpg", .preferred = true},
+         Core::AssetFormat{.extension = std::string{kMovieTracksExtension}, .preferred = true}},
+        LoadSound));
 }
 
 [[maybe_unused]] const bool kRegistered = Register();
