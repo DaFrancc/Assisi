@@ -358,12 +358,10 @@ void EditorOptionsPanel::DrawShadowSettings(const Frame &frame)
     {
         ImGui::BeginDisabled();
     }
-    changed |=
-        ImGui::SliderFloat("Cascade Drift", &shadows.sun.cadence.driftTexels, Assisi::Render::kMinCascadeDriftTexels,
-                           Assisi::Render::kMaxCascadeDriftTexels, "%.2f texels");
-    ImGui::SetItemTooltip("How far a shadow edge may slide before its cascade is drawn again, in that cascade's "
-                          "own texels. Zero keeps a cascade only while its fit is unchanged; half a texel is "
-                          "inside the softness the cheapest filter already has.");
+    changed |= ImGui::SliderFloat("Shadow Step", &shadows.sun.cadence.shadowStep, Assisi::Render::kMinShadowStep,
+                                  Assisi::Render::kMaxShadowStep, "%.3f m");
+    ImGui::SetItemTooltip("How far the shadow of a 20 m tree may move before it is drawn again, while the sun "
+                          "moves. Smaller steps look smoother and draw shadows more often.");
     if (!shadows.sun.cadence.enabled)
     {
         ImGui::EndDisabled();

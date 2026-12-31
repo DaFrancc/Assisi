@@ -71,8 +71,8 @@ struct SunShadowCadenceFrame
     SunShadowCadenceSettings settings;
 
     /// The direction the sun's light travels this frame. Compared against the
-    /// direction each kept cascade was drawn at, which is what the drift term
-    /// measures.
+    /// direction each kept cascade was drawn at, which says how far the shadows
+    /// in it have moved since.
     glm::vec3 lightDirection{0.f, -1.f, 0.f};
 
     /// Casters drawn into the moving layers this frame, and where they stand
@@ -241,7 +241,7 @@ private:
     };
 
     [[nodiscard]] static Fitness Judge(const Slice &slice, const ShadowCascade &candidate, bool zoomMap,
-                                       const glm::vec3 &lightDirection, float driftTexels);
+                                       const glm::vec3 &lightDirection, float shadowStep);
 
     [[nodiscard]] Queue Sort(const SunShadowCadenceFrame &frame, const CascadeFit &candidate,
                              const glm::vec3 &lightDirection) const;

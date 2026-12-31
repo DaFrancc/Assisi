@@ -79,9 +79,34 @@ a mesh that starts or stops moving, a placed model that is hidden, or a clock se
 to another time. Every cascade the change touches is redrawn in that frame.
 
 The cost of the sun's shadow is roughly the number of cascades redrawn, times
-the shadow-casting meshes in each. A sun that moves all the time, as in a fast
-day and night cycle, costs the most, because each cascade it touches is redrawn
-whole.
+the shadow-casting meshes in each. A sun that moves costs the most, because
+cascades are then redrawn whole.
+
+### When the sun moves
+
+With a day and night cycle, shadows creep over the ground all the time. The
+engine doesn't redraw them every frame. It waits until the shadow of a 20 m tree
+would have moved 2.5 cm, which is hard to notice, and then redraws the
+cascades one a frame.
+
+- **A low sun costs more.** The lower the sun, the faster shadows move: with the
+  sun 20 degrees up, they move four times as fast as at 45 degrees and are redrawn
+  four times as often.
+- **A shorter day costs more**, because its sun moves faster. In a day shorter than
+  about two minutes the cascades can't wait for each other, and several are redrawn
+  in the same frame.
+- **Cascades far from the camera wait longer.** Their texels are too coarse to
+  show such a small step.
+- **Close to sunrise and sunset** shadows move too fast for redrawing one cascade a
+  frame to keep up, so they move in larger steps.
+
+To redraw less often, raise **Shadow Step** in the F11 window, or
+`shadows.sun.cadence.shadowStep` in
+[`options.json`](rendering-settings.md#shadows). At 0.1, shadows are redrawn about
+a third as often and move in jumps of 10 cm. Jumps are easiest to see at midday, on
+plain ground. In an hour-long day with the sun 10 degrees up, a larger step saves
+almost nothing: shadows move so fast that a cascade is redrawn nearly every frame
+either way.
 
 ### Zooming in
 

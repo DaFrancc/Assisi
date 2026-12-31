@@ -13,6 +13,7 @@
 
 #include <Assisi/Render/ShadowCadence.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -91,6 +92,32 @@ ShadowMover CasterAt(std::uint64_t id, const glm::vec3 &position, float radius =
 glm::vec3 SunTiltedBy(float radians)
 {
     return glm::vec3(0.f, -std::cos(radians), std::sin(radians));
+}
+
+/// How far an overhead sun turns while a shadow moves by @p step.
+float TurnOver(float step)
+{
+    return step / kShadowStepCasterHeight;
+}
+
+/// How often one map of @p radius is drawn again while the sun, @p height radians
+/// above the horizon to begin with, sinks by @p perFrame a frame for @p frames.
+std::uint32_t RedrawsAt(float height, float radius, float perFrame, std::uint32_t frames)
+{
+    constexpr float kOverhead = 1.57079633f;
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    CascadeFit fit;
+    fit.count = 1;
+    fit.cascades[0] = CascadeOf(radius, glm::vec3(0.f), 0.1f, radius);
+    std::uint32_t redraws = 0;
+    for (std::uint32_t frame = 0; frame <= frames; ++frame)
+    {
+        const float tilt = kOverhead - height + perFrame * static_cast<float>(frame);
+        cadence.Plan(FrameAt(frame + 1, {}, SunTiltedBy(tilt)), fit, plan);
+        redraws += frame > 0 ? plan.redrawCount : 0u;
+    }
+    return redraws;
 }
 } // namespace
 
@@ -254,11 +281,10 @@ TEST_CASE("SunShadowCadence: a map with something wrong in it is drawn whole, no
         cadence.Plan(frame, moved, plan);
         CHECK(cadence.Stats().dirtiedByMotion == 1);
     }
-    SUBCASE("the sun has turned further than an edge may drift")
+    SUBCASE("the sun has turned further than a shadow may step")
     {
         cadence.Plan(FrameAt(1), drawn, plan);
-        const float texelAngle = 1.f / static_cast<float>(kResolution);
-        cadence.Plan(FrameAt(2, {}, SunTiltedBy(2.f * texelAngle)), moved, plan);
+        cadence.Plan(FrameAt(2, {}, SunTiltedBy(TurnOver(SunShadowCadenceSettings{}.shadowStep) * 1.2f)), moved, plan);
     }
     SUBCASE("it covers other distances now")
     {
@@ -279,7 +305,7 @@ TEST_CASE("SunShadowCadence: a map with something wrong in it is drawn whole, no
     CHECK(plan.fit.cascades[0].center == moved.cascades[0].center);
 }
 
-TEST_CASE("SunShadowCadence: sliding a map over does not restart the sun's drift")
+TEST_CASE("SunShadowCadence: sliding a map over does not restart the sun's step")
 {
     SunShadowCadence cadence;
     SunShadowCadencePlan plan;
@@ -287,7 +313,7 @@ TEST_CASE("SunShadowCadence: sliding a map over does not restart the sun's drift
     cadence.Plan(FrameAt(1), drawn, plan);
 
     // Half of what is allowed, and the camera leaves the map.
-    const float allowed = SunShadowCadenceSettings{}.driftTexels / static_cast<float>(kResolution);
+    const float allowed = TurnOver(SunShadowCadenceSettings{}.shadowStep);
     const float margin = drawn.cascades[0].radius * kCascadePadding;
     const CascadeFit moved = FitOf(1, glm::vec3(margin * 1.5f, 0.f, 0.f));
     cadence.Plan(FrameAt(2, {}, SunTiltedBy(allowed * 0.6f)), moved, plan);
@@ -299,50 +325,45 @@ TEST_CASE("SunShadowCadence: sliding a map over does not restart the sun's drift
     CHECK(plan.scrolledMask == 0u);
 }
 
-TEST_CASE("SunShadowCadence: the sun's rotation trips every cascade at once")
+TEST_CASE("SunShadowCadence: cascades the sun has moved a step for take turns")
 {
     SunShadowCadence cadence;
     SunShadowCadencePlan plan;
     const CascadeFit fit = FitOf(4);
     cadence.Plan(FrameAt(1), fit, plan);
 
-    // A cascade's depth range is twice its radius and its texel is twice its
-    // radius over the resolution, so the ratio between them is the resolution in
-    // every cascade alike. The sun term therefore has no per-cascade cadence in
-    // it whatever the radii are: it trips all of them or none.
-    const float threshold = 0.5f / static_cast<float>(kResolution);
+    // All of these are fine enough to show a step, so all are due after the same one.
+    const float threshold = TurnOver(SunShadowCadenceSettings{}.shadowStep);
 
     cadence.Plan(FrameAt(2, {}, SunTiltedBy(threshold * 0.5f)), fit, plan);
     CHECK(plan.redrawCount == 0);
 
-    // All four are due, the farthest first since it stands in for the rest, and
-    // they are drawn over the next four frames instead of in one.
+    // All four are due, and are drawn over the next four frames instead of in one.
     std::uint32_t drawn = 0;
     for (std::uint32_t frame = 3; frame < 7; ++frame)
     {
-        cadence.Plan(FrameAt(frame, {}, SunTiltedBy(threshold * 2.f)), fit, plan);
+        cadence.Plan(FrameAt(frame, {}, SunTiltedBy(threshold * 1.5f)), fit, plan);
         REQUIRE(plan.redrawCount == 1);
         CHECK(cadence.Stats().waiting == 6 - frame);
         drawn |= 1u << plan.redraw[0];
     }
     CHECK(drawn == 0xFu);
-    cadence.Plan(FrameAt(7, {}, SunTiltedBy(threshold * 2.f)), fit, plan);
+    cadence.Plan(FrameAt(7, {}, SunTiltedBy(threshold * 1.5f)), fit, plan);
     CHECK(plan.redrawCount == 0);
 }
 
-TEST_CASE("SunShadowCadence: a day-length sun turns slowly enough to be kept for minutes")
+TEST_CASE("SunShadowCadence: under a real day's sun a map is kept for many seconds")
 {
     SunShadowCadence cadence;
     SunShadowCadencePlan plan;
     const CascadeFit fit = FitOf(4);
 
-    // A 24-hour cycle at 60 fps, which is the rate the whole feature is for. The
-    // half-texel threshold is 0.5 / 2048 radians, so this should hold for about
-    // 200 frames and then trip — and it is small enough that a dot-product angle
+    // A 24-hour cycle at 60 fps. An overhead sun takes about a thousand frames to
+    // move a shadow one step, and turns so little in one that a dot-product angle
     // would measure it as no rotation at all and hold for ever.
     constexpr float kPerFrame = 1.2e-6f;
     std::uint32_t firstRedraw = 0;
-    for (std::uint32_t frameIndex = 1; frameIndex <= 400; ++frameIndex)
+    for (std::uint32_t frameIndex = 1; frameIndex <= 1500; ++frameIndex)
     {
         cadence.Plan(FrameAt(frameIndex, {}, SunTiltedBy(kPerFrame * static_cast<float>(frameIndex))), fit, plan);
         if (frameIndex > 1 && plan.redrawCount > 0 && firstRedraw == 0)
@@ -350,8 +371,8 @@ TEST_CASE("SunShadowCadence: a day-length sun turns slowly enough to be kept for
             firstRedraw = frameIndex;
         }
     }
-    CHECK(firstRedraw > 100);
-    CHECK(firstRedraw < 400);
+    CHECK(firstRedraw > 900);
+    CHECK(firstRedraw < 1200);
 }
 
 TEST_CASE("SunShadowCadence: a six-second day redraws every cascade every frame")
@@ -360,9 +381,7 @@ TEST_CASE("SunShadowCadence: a six-second day redraws every cascade every frame"
     SunShadowCadencePlan plan;
     const CascadeFit fit = FitOf(4);
 
-    // The other end of the same expression, with no boundary crossed between the
-    // two: 0.017 radians a frame is past every cascade's threshold, so the
-    // system is the per-frame implementation exactly.
+    // The sun crosses more than its own width a frame, so no map is worth waiting with.
     constexpr float kPerFrame = 0.017f;
     for (std::uint32_t frameIndex = 1; frameIndex <= 10; ++frameIndex)
     {
@@ -371,35 +390,89 @@ TEST_CASE("SunShadowCadence: a six-second day redraws every cascade every frame"
     }
 }
 
-TEST_CASE("SunShadowCadence: a wider tolerance keeps a rotation a narrower one redraws")
+TEST_CASE("SunShadowCadence: a longer step keeps a map a shorter one redraws")
 {
-    // Between the two tolerances: a two-texel edge step is more than half a texel
-    // and less than four.
-    const float rotation = 2.f / static_cast<float>(kResolution);
+    const float rotation = TurnOver(0.03f);
     const CascadeFit fit = FitOf(2);
 
     SunShadowCadence tight;
     SunShadowCadencePlan plan;
     SunShadowCadenceFrame frame = FrameAt(1);
-    frame.settings.driftTexels = 0.5f;
+    frame.settings.shadowStep = 0.02f;
     tight.Plan(frame, fit, plan);
     frame = FrameAt(2, {}, SunTiltedBy(rotation));
-    frame.settings.driftTexels = 0.5f;
+    frame.settings.shadowStep = 0.02f;
     tight.Plan(frame, fit, plan);
     CHECK(plan.redrawCount == 1);
     CHECK(tight.Stats().waiting == 1);
 
     SunShadowCadence loose;
     frame = FrameAt(1);
-    frame.settings.driftTexels = 4.f;
+    frame.settings.shadowStep = 0.1f;
     loose.Plan(frame, fit, plan);
     frame = FrameAt(2, {}, SunTiltedBy(rotation));
-    frame.settings.driftTexels = 4.f;
+    frame.settings.shadowStep = 0.1f;
     loose.Plan(frame, fit, plan);
     CHECK(plan.redrawCount == 0);
 }
 
-TEST_CASE("SunShadowCadence: a changed split redraws whatever the drift says")
+TEST_CASE("SunShadowCadence: a low sun has maps drawn as often as its shadows move")
+{
+    constexpr float kHigh = 1.57079633f;
+    constexpr float kLow = 0.34906585f; // 20 degrees, where a shadow moves 8.5 times as far
+    constexpr float kPerFrame = 2.5e-5f;
+    const std::uint32_t high = RedrawsAt(kHigh, 4.f, kPerFrame, 1000);
+    const std::uint32_t low = RedrawsAt(kLow, 4.f, kPerFrame, 1000);
+    CHECK(high >= 18);
+    CHECK(high <= 21);
+    // It sinks while this runs, so it ends up a little over that.
+    CHECK(low > high * 8);
+    CHECK(low < high * 12);
+
+    // On the horizon it is still not every frame.
+    CHECK(RedrawsAt(0.01f, 4.f, 1e-6f, 1000) < 150);
+}
+
+TEST_CASE("SunShadowCadence: a map too coarse to show a step waits for half a texel")
+{
+    constexpr float kHigh = 1.57079633f;
+    constexpr float kPerFrame = 2.5e-5f;
+    const std::uint32_t fine = RedrawsAt(kHigh, 4.f, kPerFrame, 1000);
+    // Texels 6.4 cm wide, so 3.2 cm at a time instead of 2.5.
+    const std::uint32_t coarse = RedrawsAt(kHigh, 60.f, kPerFrame, 1000);
+    CHECK(coarse < fine);
+    CHECK(coarse >= 14);
+    // Texels half a metre wide, which would hide a turn a far hill's shadow does not.
+    CHECK(RedrawsAt(kHigh, 500.f, kPerFrame, 1000) >= 12);
+}
+
+TEST_CASE("SunShadowCadence: the farthest cascade is not drawn ahead of its turn because the sun moved")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    const CascadeFit fit = FitOf(3);
+    cadence.Plan(FrameAt(1), fit, plan);
+    const float turn = TurnOver(SunShadowCadenceSettings{}.shadowStep) * 1.2f;
+
+    // Due every time, as at sunset, all three get the same number of turns.
+    std::array<std::uint32_t, 3> draws{};
+    for (std::uint32_t frame = 1; frame <= 9; ++frame)
+    {
+        cadence.Plan(FrameAt(frame + 1, {}, SunTiltedBy(turn * static_cast<float>(frame))), fit, plan);
+        REQUIRE(plan.redrawCount == 1);
+        ++draws[plan.redraw[0]];
+    }
+    CHECK(draws[0] == 3);
+    CHECK(draws[1] == 3);
+    CHECK(draws[2] == 3);
+
+    // Once the camera has left it as well there is nothing to stand in for it.
+    const CascadeFit away = FitOf(3, glm::vec3(8.f, 0.f, 0.f));
+    cadence.Plan(FrameAt(20, {}, SunTiltedBy(turn * 11.f)), away, plan);
+    CHECK(plan.IsRedrawn(2));
+}
+
+TEST_CASE("SunShadowCadence: a changed split redraws however little the sun moved")
 {
     SunShadowCadence cadence;
     SunShadowCadencePlan plan;
