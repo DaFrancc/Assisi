@@ -10,6 +10,7 @@
 
 #include <Assisi/Chiara/Profile.hpp>
 #include <Assisi/Core/Logger.hpp>
+#include <Assisi/Core/TaskGroup.hpp>
 #include <Assisi/ECS/BlueprintMember.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/Math/Matrix.hpp>
@@ -137,6 +138,7 @@ SceneRenderer::~SceneRenderer() = default;
 bool SceneRenderer::Initialize(const InitParams &params)
 {
     _device = params.device;
+    _jobs = params.jobs;
 
     const glm::mat4 projection = ProjectionMatrix(params.camera, AspectRatio(params.width, params.height));
 
@@ -181,7 +183,6 @@ bool SceneRenderer::Initialize(const InitParams &params)
 
     if (!_meshPass.Initialize(
             Render::MeshPass::InitParams{.device = _device,
-                                         .framebufferInfo = params.framebufferInfo,
                                          .vertexShaderSpvPath = kSceneVertexShader,
                                          .pixelShaderSpvPath = kScenePixelShader,
                                          .blendedPixelShaderSpvPath = kSceneBlendedPixelShader,
@@ -203,8 +204,49 @@ bool SceneRenderer::Initialize(const InitParams &params)
         return false;
     }
 
-    // The sky. Non-fatal: without it the scene target keeps its clear colour,
-    // which is what every scene looked like before there was a sky at all.
+    _groundMaps.Initialize(params.jobs);
+    _terrainAssets =
+        TerrainAssets{.heightmaps = params.assets, .materials = params.materials, .groundMaps = &_groundMaps};
+    _placedAssets = PlacedAssets{.lists = params.assets, .models = params.materials};
+
+    // Everything else reads only what is built above, so it is built at the same
+    // time: compiling these shaders is most of a first launch.
+    Core::TaskGroup tasks(params.jobs);
+    _meshPass.RebuildPipelines(params.framebufferInfo, tasks);
+    tasks.Add("terrain", [this, &params, &tasks] { InitializeTerrain(params, tasks); });
+    tasks.Add("sky", [this, &params] { InitializeSky(params); });
+    tasks.Add("scene-distance", [this] { InitializeSceneDistance(); });
+    tasks.Add("ssao", [this] { InitializeSsao(); });
+    tasks.Add("mesh-cull", [this] { InitializeMeshCuller(); });
+    tasks.Add("placed-cull", [this] { InitializePlaced(); });
+    tasks.Add("impostor-maker", [this, &params] { InitializeImpostorMaker(params); });
+    // The passes' own pieces; each that fails to start says so and stays off.
+    _graph->Initialize(Passes::ScenePassInit{.device = _device,
+                                             .shadowDepthRenderer = &_shadowDepthRenderer,
+                                             .meshFrameLayout = _meshPass.FrameBindingLayout()},
+                       params.framebufferInfo, tasks);
+    tasks.Wait();
+    tasks.LogTimings("SceneRenderer: built the scene's pipelines");
+
+    if (!_terrainRenderer.IsValid())
+    {
+        Core::Log::Warn("SceneRenderer: ground from heightmaps unavailable (its pipelines failed to initialise).");
+    }
+    if (_impostorMaker.IsValid())
+    {
+        _placedAssets.impostors = &_impostorMaker;
+    }
+    if (!_meshPass.IsValid())
+    {
+        Core::Log::Error("SceneRenderer: failed to build the scene mesh pass's pipelines.");
+        return false;
+    }
+    return true;
+}
+
+void SceneRenderer::InitializeSky(const InitParams &params)
+{
+    // Non-fatal: without it the scene target keeps its clear colour.
     if (!_skyPass.Initialize(Render::SkyPass::InitParams{.device = _device,
                                                          .framebufferInfo = params.framebufferInfo,
                                                          .vertexShaderSpvPath = kSkyVertexShader,
@@ -214,9 +256,11 @@ bool SceneRenderer::Initialize(const InitParams &params)
     {
         Core::Log::Warn("SceneRenderer: sky unavailable (the sky pass failed to initialise).");
     }
+}
 
-    // Non-fatal: without it no screen-space feature runs, and the frame is the
-    // one there was before any of them existed.
+void SceneRenderer::InitializeSceneDistance()
+{
+    // Non-fatal: without it no screen-space feature runs.
     if (!_sceneDistancePass.Initialize(
             Render::SceneDistancePass::InitParams{.device = _device,
                                                   .vertexShaderSpvPath = kFullscreenVertexShader,
@@ -226,9 +270,11 @@ bool SceneRenderer::Initialize(const InitParams &params)
         Core::Log::Warn("SceneRenderer: scene depth unavailable (its pipelines failed to initialise); ambient "
                         "occlusion is off.");
     }
+}
 
-    // Non-fatal too: without it the indirect term is unoccluded, which is what
-    // it was before there was any occlusion.
+void SceneRenderer::InitializeSsao()
+{
+    // Non-fatal: without it the indirect term is unoccluded.
     if (!_ssaoPass.Initialize(Render::SsaoPass::InitParams{.device = _device,
                                                            .vertexShaderSpvPath = kFullscreenVertexShader,
                                                            .occlusionShaderSpvPath = kSsaoOcclusionShader,
@@ -236,19 +282,23 @@ bool SceneRenderer::Initialize(const InitParams &params)
     {
         Core::Log::Warn("SceneRenderer: ambient occlusion unavailable (its pipelines failed to initialise).");
     }
+}
 
-    // GPU-driven cull (stage F1). Non-fatal: if the compute pipeline fails to
-    // build, the "GPU Cull" toggle stays a no-op and the CPU draw path runs.
+void SceneRenderer::InitializeMeshCuller()
+{
+    // Non-fatal: without it the "GPU Cull" toggle stays a no-op and the CPU draw
+    // path runs.
     if (!_meshCuller.Initialize(_device))
     {
         Core::Log::Warn("SceneRenderer: GPU cull unavailable (mesh_cull compute pipeline failed to build).");
     }
+}
 
-    // Non-fatal: without it a level's ground is not drawn.
-    _groundMaps.Initialize(params.jobs);
-    _terrainAssets =
-        TerrainAssets{.heightmaps = params.assets, .materials = params.materials, .groundMaps = &_groundMaps};
-    if (!_terrainRenderer.Initialize(
+void SceneRenderer::InitializeTerrain(const InitParams &params, Core::TaskGroup &tasks)
+{
+    // Non-fatal: without it a level's ground is not drawn, which Initialize says
+    // once the pipelines added here are built as well.
+    if (_terrainRenderer.Initialize(
             Render::TerrainRenderer::InitParams{.device = _device,
                                                 .frameLayout = _meshPass.FrameBindingLayout(),
                                                 .bindlessLayout = params.bindlessLayout,
@@ -261,42 +311,43 @@ bool SceneRenderer::Initialize(const InitParams &params)
                                                 .keptPixelSpvPath = kTerrainKeptPixelShader,
                                                 .pictureSpvPath = kTerrainPictureShader,
                                                 .pictureMipSpvPath = kTerrainPictureMipShader,
-                                                .cacheSpvPath = kTerrainCacheShader}) ||
-        !_terrainRenderer.RebuildPipelines(params.framebufferInfo))
+                                                .cacheSpvPath = kTerrainCacheShader}))
     {
-        Core::Log::Warn("SceneRenderer: ground from heightmaps unavailable (its pipelines failed to initialise).");
+        _terrainRenderer.RebuildPipelines(params.framebufferInfo, tasks);
     }
+}
 
+void SceneRenderer::InitializePlaced()
+{
     // Non-fatal: without it no placement list is drawn.
-    _placedAssets = PlacedAssets{.lists = params.assets, .models = params.materials};
     if (!_placedRenderer.Initialize(_device))
     {
         Core::Log::Warn("SceneRenderer: placement lists unavailable (their cull shader failed to initialise).");
     }
+}
 
+void SceneRenderer::InitializeImpostorMaker(const InitParams &params)
+{
     // Non-fatal: without it copies far off are drawn as their meshes.
-    if (_impostorMaker.Initialize(Render::ImpostorMaker::InitParams{.device = _device,
-                                                                    .jobs = params.jobs,
-                                                                    .bindlessLayout = params.bindlessLayout,
-                                                                    .bindlessTable = params.bindlessTable,
-                                                                    .materialTable = params.materialTable,
-                                                                    .photoVertexSpvPath = kImpostorPhotoVertexShader,
-                                                                    .photoPixelSpvPath = kImpostorPhotoPixelShader,
-                                                                    .shrinkSpvPath = kImpostorShrinkShader}))
-    {
-        _placedAssets.impostors = &_impostorMaker;
-    }
-    else
+    if (!_impostorMaker.Initialize(Render::ImpostorMaker::InitParams{.device = _device,
+                                                                     .jobs = params.jobs,
+                                                                     .bindlessLayout = params.bindlessLayout,
+                                                                     .bindlessTable = params.bindlessTable,
+                                                                     .materialTable = params.materialTable,
+                                                                     .photoVertexSpvPath = kImpostorPhotoVertexShader,
+                                                                     .photoPixelSpvPath = kImpostorPhotoPixelShader,
+                                                                     .shrinkSpvPath = kImpostorShrinkShader}))
     {
         Core::Log::Warn("SceneRenderer: impostors unavailable (their pipelines failed to initialise).");
     }
+}
 
-    // The passes' own pieces; each that fails to start says so and stays off.
-    _graph->Initialize(Passes::ScenePassInit{.device = _device,
-                                             .shadowDepthRenderer = &_shadowDepthRenderer,
-                                             .meshFrameLayout = _meshPass.FrameBindingLayout()},
-                       params.framebufferInfo);
-    return true;
+void SceneRenderer::RebuildSky(const nvrhi::FramebufferInfo &framebufferInfo)
+{
+    if (!_skyPass.RebuildPipeline(framebufferInfo))
+    {
+        Core::Log::Warn("SceneRenderer: sky pipeline rebuild failed; sky disabled.");
+    }
 }
 
 void SceneRenderer::WarnNewSkyWarnings(const SkyWarnings &warnings)
@@ -318,18 +369,25 @@ bool SceneRenderer::OnRenderTargetsChanged(const nvrhi::FramebufferInfo &framebu
     {
         return true; // nothing built yet — nothing to rebuild
     }
+    const bool hadTerrain = _terrainRenderer.IsValid();
+    Core::TaskGroup tasks(_jobs);
+    _meshPass.RebuildPipelines(framebufferInfo, tasks);
     // The sky targets the scene format: it holds radiance and is drawn before the
     // tone map, like the geometry it sits behind.
-    if (!_skyPass.RebuildPipeline(framebufferInfo))
+    tasks.Add("sky", [this, &framebufferInfo] { RebuildSky(framebufferInfo); });
+    if (hadTerrain)
     {
-        Core::Log::Warn("SceneRenderer: sky pipeline rebuild failed; sky disabled.");
+        _terrainRenderer.RebuildPipelines(framebufferInfo, tasks);
     }
-    if (!_terrainRenderer.RebuildPipelines(framebufferInfo))
+    _graph->OnTargetsChanged(framebufferInfo, tasks);
+    tasks.Wait();
+    tasks.LogTimings("SceneRenderer: rebuilt the pipelines for a changed render target");
+
+    if (hadTerrain && !_terrainRenderer.IsValid())
     {
         Core::Log::Warn("SceneRenderer: ground pipeline rebuild failed; ground from heightmaps disabled.");
     }
-    _graph->OnTargetsChanged(framebufferInfo);
-    return _meshPass.RebuildPipeline(framebufferInfo);
+    return _meshPass.IsValid();
 }
 
 void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, const ECS::WorldMatrix &cameraWorld,

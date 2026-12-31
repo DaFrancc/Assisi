@@ -71,6 +71,7 @@ add_executable(Assisi-Core-Tests
   TestStringCodec.cpp
   TestStringPool.cpp
   TestStructRegistry.cpp
+  TestTaskGroup.cpp
   TestTrivialString.cpp
 )
 

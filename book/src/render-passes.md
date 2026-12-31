@@ -246,6 +246,15 @@ the build.
 | `bool Initialize(const ScenePassInit &init)` | Once, at start-up | Load shaders and build pipelines. Return `false`, after logging why, and the pass stays off for the run |
 | `bool OnTargetsChanged(const nvrhi::FramebufferInfo &targets)` | When the scene's image changes format or sample count, such as when MSAA is switched on | Rebuild pipelines built for the old one |
 
+`Initialize` and `OnTargetsChanged` run on a worker thread, at the same time as
+the other passes' own, so that a game starts sooner. In them, change only the
+pass's own members, and don't read another pass's. Everything in
+`ScenePassInit` is ready to use.
+
+Building a pipeline is slow the first time a game runs on a computer, because
+the graphics driver has to compile its shaders. The log says how long it took
+and which passes took longest; look for `built the scene's pipelines`.
+
 In `AppPasses.hpp` the types are `AppFrame` and `AppPassInit` instead. A scene
 pass that runs once for each camera view also takes `const ViewFrame &view`,
 after the frame, in both `Record` and, if it needs it, `Wanted`.

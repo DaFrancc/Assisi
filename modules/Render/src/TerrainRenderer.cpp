@@ -3,6 +3,7 @@
 #include <Assisi/Render/TerrainRenderer.hpp>
 
 #include <Assisi/Core/Logger.hpp>
+#include <Assisi/Core/TaskGroup.hpp>
 #include <Assisi/Render/GpuMarker.hpp>
 #include <Assisi/Render/GroundNoise.hpp>
 #include <Assisi/Render/RenderSystem.hpp>
@@ -240,12 +241,18 @@ bool TerrainRenderer::Initialize(const InitParams &params)
     return true;
 }
 
-bool TerrainRenderer::RebuildPipelines(const nvrhi::FramebufferInfo &framebufferInfo)
+void TerrainRenderer::RebuildPipelines(const nvrhi::FramebufferInfo &framebufferInfo, Core::TaskGroup &tasks)
 {
-    if (_device == nullptr || _viewLayout == nullptr)
-    {
-        return false;
-    }
+    // Two of the largest shaders the engine has, so each is a task of its own.
+    tasks.Add("terrain-depth", [this, framebufferInfo] { BuildDepthPipeline(framebufferInfo); });
+    tasks.Add("terrain-lit", [this, framebufferInfo]
+              { BuildLitPipeline(_litPipeline, _pixelShader, framebufferInfo); });
+    tasks.Add("terrain-kept", [this, framebufferInfo]
+              { BuildLitPipeline(_keptPipeline, _keptPixelShader, framebufferInfo); });
+}
+
+nvrhi::GraphicsPipelineDesc TerrainRenderer::GroundPipelineDesc() const
+{
     nvrhi::GraphicsPipelineDesc desc;
     desc.primType = nvrhi::PrimitiveType::TriangleList;
     desc.addBindingLayout(_frameLayout);    // set 0: the mesh pass's frame
@@ -255,33 +262,38 @@ bool TerrainRenderer::RebuildPipelines(const nvrhi::FramebufferInfo &framebuffer
     desc.renderState.rasterState.frontCounterClockwise = true;
     desc.renderState.rasterState.cullMode = nvrhi::RasterCullMode::Back;
     desc.renderState.depthStencilState.depthTestEnable = true;
+    return desc;
+}
 
+void TerrainRenderer::BuildDepthPipeline(const nvrhi::FramebufferInfo &framebufferInfo)
+{
     // Depth alone, then each pixel shaded once for the ground the depth kept
     // there: the two passes MeshPass draws solid meshes in, on its terms.
+    nvrhi::GraphicsPipelineDesc desc = GroundPipelineDesc();
     desc.VS = _depthVertexShader;
     desc.renderState.depthStencilState.depthWriteEnable = true;
     desc.renderState.depthStencilState.depthFunc = kSceneDepthNearer;
     desc.renderState.blendState.targets[0].colorWriteMask = static_cast<nvrhi::ColorMask>(0);
     _depthPipeline = _device->createGraphicsPipeline(desc, framebufferInfo);
+    if (_depthPipeline == nullptr)
+    {
+        Core::Log::Error("TerrainRenderer: the ground's depth pipeline failed to build.");
+    }
+}
 
+void TerrainRenderer::BuildLitPipeline(nvrhi::GraphicsPipelineHandle &pipeline, nvrhi::IShader *pixelShader,
+                                       const nvrhi::FramebufferInfo &framebufferInfo)
+{
+    nvrhi::GraphicsPipelineDesc desc = GroundPipelineDesc();
     desc.VS = _vertexShader;
-    desc.PS = _pixelShader;
+    desc.PS = pixelShader;
     desc.renderState.depthStencilState.depthWriteEnable = false;
     desc.renderState.depthStencilState.depthFunc = kSceneDepthNearerOrSame;
-    desc.renderState.blendState.targets[0].colorWriteMask = nvrhi::ColorMask::All;
-    _litPipeline = _device->createGraphicsPipeline(desc, framebufferInfo);
-    desc.PS = _keptPixelShader;
-    _keptPipeline = _device->createGraphicsPipeline(desc, framebufferInfo);
-
-    if (_depthPipeline == nullptr || _litPipeline == nullptr || _keptPipeline == nullptr)
+    pipeline = _device->createGraphicsPipeline(desc, framebufferInfo);
+    if (pipeline == nullptr)
     {
-        Core::Log::Error("TerrainRenderer: the ground's pipelines failed to build.");
-        _depthPipeline = nullptr;
-        _litPipeline = nullptr;
-        _keptPipeline = nullptr;
-        return false;
+        Core::Log::Error("TerrainRenderer: the pipeline of '{}' failed to build.", pixelShader->getDesc().debugName);
     }
-    return true;
 }
 
 bool TerrainRenderer::CreatePatch()

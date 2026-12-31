@@ -44,6 +44,11 @@
 #include <span>
 #include <vector>
 
+namespace Assisi::Core
+{
+class TaskGroup;
+} // namespace Assisi::Core
+
 namespace Assisi::Runtime
 {
 namespace Passes
@@ -80,8 +85,8 @@ public:
         /// renderer; null leaves ground undrawn.
         Render::AssetCache *materials = nullptr;
         Core::AssetStore *assets = nullptr;
-        /// What works out which materials cover ground where. Must outlive the
-        /// renderer; null does it on the calling thread.
+        /// What builds the pipelines, and works out which materials cover ground
+        /// where. Must outlive the renderer; null does it on the calling thread.
         Core::JobSystem *jobs = nullptr;
     };
 
@@ -506,7 +511,21 @@ private:
     /// @brief Log each sky warning that was not raised last frame.
     void WarnNewSkyWarnings(const SkyWarnings &warnings);
 
+    /// @brief Initialize's tasks. Each touches its own renderer and what
+    /// Initialize built before starting them.
+    void InitializeSky(const InitParams &params);
+    void InitializeSceneDistance();
+    void InitializeSsao();
+    void InitializeMeshCuller();
+    void InitializeTerrain(const InitParams &params, Core::TaskGroup &tasks);
+    void InitializePlaced();
+    void InitializeImpostorMaker(const InitParams &params);
+    /// @brief The sky's part of OnRenderTargetsChanged.
+    void RebuildSky(const nvrhi::FramebufferInfo &framebufferInfo);
+
     nvrhi::IDevice *_device = nullptr;
+    // See InitParams::jobs.
+    Core::JobSystem *_jobs = nullptr;
     // The frame's passes, in the order their declarations fix, and what they
     // hand one another. Behind a pointer so this header need not include the
     // generated one.

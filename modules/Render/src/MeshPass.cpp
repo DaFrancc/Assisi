@@ -6,6 +6,7 @@
 
 #include <Assisi/Core/Assert.hpp>
 #include <Assisi/Core/Logger.hpp>
+#include <Assisi/Core/TaskGroup.hpp>
 #include <Assisi/Render/AssetCache.hpp>
 #include <Assisi/Render/RenderSystem.hpp>
 #include <Assisi/Render/SceneDepth.hpp>
@@ -111,12 +112,25 @@ nvrhi::TextureHandle CreateEmptyShadowMap(nvrhi::IDevice *device, const char *de
     return device->createTexture(desc);
 }
 
+nvrhi::RasterCullMode CullModeOf(MeshPipeline pipeline)
+{
+    return MeshPipelineIsDoubleSided(pipeline) ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
+}
+
+void ReportIfMissing(const nvrhi::GraphicsPipelineHandle &handle, const char *stage, MeshPipeline pipeline)
+{
+    if (handle == nullptr)
+    {
+        Core::Log::Error("MeshPass: failed to create the {} pipeline ({}, {}).", stage,
+                         MeshPipelineIsMasked(pipeline) ? "masked" : "opaque",
+                         MeshPipelineIsDoubleSided(pipeline) ? "double-sided" : "back-face culled");
+    }
+}
 } // namespace
 
 bool MeshPass::Initialize(const InitParams &params)
 {
     nvrhi::IDevice *const device = params.device;
-    const nvrhi::FramebufferInfo &framebufferInfo = params.framebufferInfo;
     const std::string &vertexShaderSpvPath = params.vertexShaderSpvPath;
 
     _device = device;
@@ -329,96 +343,128 @@ bool MeshPass::Initialize(const InitParams &params)
         return false;
     }
 
-    return RebuildPipeline(framebufferInfo);
+    return true;
 }
 
-bool MeshPass::RebuildPipeline(const nvrhi::FramebufferInfo &framebufferInfo)
+void MeshPass::RebuildPipelines(const nvrhi::FramebufferInfo &framebufferInfo, Core::TaskGroup &tasks)
 {
-    // Every pipeline is built from one desc, so they differ in nothing but what
-    // is set per stage and per MeshPipeline below: a surface that rasterized
-    // differently in the prepass would hold depth the lit pass cannot match.
-    nvrhi::GraphicsPipelineDesc pipelineDesc;
-    pipelineDesc.primType = nvrhi::PrimitiveType::TriangleList;
-    pipelineDesc.inputLayout = _inputLayout;
-    pipelineDesc.addBindingLayout(_bindingLayout);  // set 0: CBs, sampler, light buffers
-    pipelineDesc.addBindingLayout(_bindlessLayout);  // set 1: bindless material textures
+    // Split by pixel shader, not by pipeline. Built one after another, pipelines
+    // that share a shader reuse what the driver compiled for an earlier one where
+    // it can; built at the same moment, each would compile it.
+    tasks.Add("mesh-depth", [this, framebufferInfo] { BuildDepthPipelines(framebufferInfo); });
+    tasks.Add("mesh-lit", [this, framebufferInfo] { BuildLitPipelines(framebufferInfo); });
+    tasks.Add("mesh-impostor", [this, framebufferInfo] { BuildImpostorLitPipeline(framebufferInfo); });
+    tasks.Add("mesh-blended", [this, framebufferInfo] { BuildBlendedPipelines(framebufferInfo); });
+}
+
+nvrhi::GraphicsPipelineDesc MeshPass::SurfacePipelineDesc() const
+{
+    nvrhi::GraphicsPipelineDesc desc;
+    desc.primType = nvrhi::PrimitiveType::TriangleList;
+    desc.inputLayout = _inputLayout;
+    desc.addBindingLayout(_bindingLayout);  // set 0: CBs, sampler, light buffers
+    desc.addBindingLayout(_bindlessLayout);  // set 1: bindless material textures
     // Meshes are authored CCW-front (standard convention). NVRHI's Vulkan backend
     // flips the viewport (VKViewportWithDXCoords) to undo Vulkan's native Y-down
     // clip space, which also flips the winding order the rasterizer perceives —
     // without this, back-face culling culls the actual front faces instead.
-    pipelineDesc.renderState.rasterState.frontCounterClockwise = true;
-    pipelineDesc.renderState.depthStencilState.depthTestEnable = true;
+    desc.renderState.rasterState.frontCounterClockwise = true;
+    desc.renderState.depthStencilState.depthTestEnable = true;
+    return desc;
+}
 
-    StagePipelines &prepass = _pipelines[std::to_underlying(MeshPassStage::DepthPrepass)];
-    StagePipelines &lit = _pipelines[std::to_underlying(MeshPassStage::Lit)];
-    const nvrhi::ShaderHandle maskedDepthPixelShader =
+void MeshPass::BuildDepthPipelines(const nvrhi::FramebufferInfo &framebufferInfo)
+{
+    nvrhi::GraphicsPipelineDesc desc = SurfacePipelineDesc();
+    // Depth and nothing else. The scene framebuffer has a colour target, and a
+    // pipeline with no fragment stage leaves what it would write there
+    // undefined, so the mask is what keeps the clear intact for the sky.
+    desc.renderState.depthStencilState.depthWriteEnable = true;
+    desc.renderState.depthStencilState.depthFunc = kSceneDepthNearer;
+    desc.renderState.blendState.targets[0].colorWriteMask = static_cast<nvrhi::ColorMask>(0);
+
+    const nvrhi::ShaderHandle maskedPixelShader =
         SpecializeForSamples(_maskedDepthPixelShader, framebufferInfo.sampleCount);
-    const nvrhi::ShaderHandle impostorDepthPixelShader =
-        SpecializeForSamples(_impostorDepthPixelShader, framebufferInfo.sampleCount);
-    // The classes of mesh, and after them the impostors' cards, which are drawn
-    // as a cutout with one side is but through shaders of their own.
-    for (uint32_t i = 0; i <= kMeshPipelineCount; ++i)
+    StagePipelines &pipelines = _pipelines[std::to_underlying(MeshPassStage::DepthPrepass)];
+    for (uint32_t i = 0; i < kMeshPipelineCount; ++i)
     {
-        const bool impostor = i == kMeshPipelineCount;
-        const MeshPipeline pipeline = impostor ? MeshPipeline::Mask : static_cast<MeshPipeline>(i);
+        const MeshPipeline pipeline = static_cast<MeshPipeline>(i);
         const bool masked = MeshPipelineIsMasked(pipeline);
-        pipelineDesc.renderState.rasterState.cullMode =
-            MeshPipelineIsDoubleSided(pipeline) ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
-
-        // Depth and nothing else. The scene framebuffer has a colour target,
-        // and a pipeline with no fragment stage leaves what it would write
-        // there undefined, so the mask is what keeps the clear intact for the
-        // sky. An opaque surface gets no fragment stage at all, which is what
-        // keeps early depth rejection whole. Multisampled, a cutout writes its
-        // depth only to the samples its coverage keeps.
-        pipelineDesc.VS = masked ? _maskedDepthVertexShader : _depthVertexShader;
-        pipelineDesc.PS = masked ? maskedDepthPixelShader : nullptr;
-        if (impostor)
-        {
-            pipelineDesc.VS = _impostorDepthVertexShader;
-            pipelineDesc.PS = impostorDepthPixelShader;
-        }
-        pipelineDesc.renderState.depthStencilState.depthWriteEnable = true;
-        pipelineDesc.renderState.depthStencilState.depthFunc = kSceneDepthNearer;
-        pipelineDesc.renderState.blendState.targets[0].colorWriteMask = static_cast<nvrhi::ColorMask>(0);
-        pipelineDesc.renderState.blendState.alphaToCoverageEnable = masked && framebufferInfo.sampleCount > 1;
-        nvrhi::GraphicsPipelineHandle &prepassPipeline =
-            impostor ? _impostorPipelines[std::to_underlying(MeshPassStage::DepthPrepass)] : prepass[i];
-        prepassPipeline = _device->createGraphicsPipeline(pipelineDesc, framebufferInfo);
-
-        // Shades each pixel once, for the surface the prepass kept there: equal
-        // passes it and everything behind fails. The depth is already written,
-        // and writing it again would only cost bandwidth. A cutout needs no
-        // alpha test here, so it gets the shader that keeps early depth
-        // rejection; multisampled, the per-sample depth test already confines
-        // it to the samples the prepass covered.
-        pipelineDesc.VS = impostor ? _impostorVertexShader : _invariantVertexShader;
-        pipelineDesc.PS = impostor ? _impostorPixelShader : _pixelShaders[kPixelShaderOpaque];
-        pipelineDesc.renderState.blendState.alphaToCoverageEnable = false;
-        pipelineDesc.renderState.depthStencilState.depthWriteEnable = false;
-        pipelineDesc.renderState.depthStencilState.depthFunc = AfterPrepassDepthTest(pipeline);
-        pipelineDesc.renderState.blendState.targets[0].colorWriteMask = nvrhi::ColorMask::All;
-        nvrhi::GraphicsPipelineHandle &litPipeline =
-            impostor ? _impostorPipelines[std::to_underlying(MeshPassStage::Lit)] : lit[i];
-        litPipeline = _device->createGraphicsPipeline(pipelineDesc, framebufferInfo);
-
-        if (prepassPipeline == nullptr || litPipeline == nullptr)
-        {
-            Core::Log::Error("MeshPass: failed to create the graphics pipelines ({}, {}).", masked ? "masked" : "opaque",
-                             MeshPipelineIsDoubleSided(pipeline) ? "double-sided" : "back-face culled");
-            return false;
-        }
+        // An opaque surface gets no fragment stage at all, which is what keeps
+        // early depth rejection whole. Multisampled, a cutout writes its depth
+        // only to the samples its coverage keeps.
+        desc.renderState.rasterState.cullMode = CullModeOf(pipeline);
+        desc.VS = masked ? _maskedDepthVertexShader : _depthVertexShader;
+        desc.PS = masked ? maskedPixelShader : nullptr;
+        desc.renderState.blendState.alphaToCoverageEnable = masked && framebufferInfo.sampleCount > 1;
+        pipelines[i] = _device->createGraphicsPipeline(desc, framebufferInfo);
+        ReportIfMissing(pipelines[i], "depth", pipeline);
     }
 
+    // The impostors' cards, drawn as a cutout with one side is but through
+    // shaders of their own.
+    desc.renderState.rasterState.cullMode = CullModeOf(MeshPipeline::Mask);
+    desc.VS = _impostorDepthVertexShader;
+    desc.PS = SpecializeForSamples(_impostorDepthPixelShader, framebufferInfo.sampleCount);
+    desc.renderState.blendState.alphaToCoverageEnable = framebufferInfo.sampleCount > 1;
+    nvrhi::GraphicsPipelineHandle &impostor = _impostorPipelines[std::to_underlying(MeshPassStage::DepthPrepass)];
+    impostor = _device->createGraphicsPipeline(desc, framebufferInfo);
+    ReportIfMissing(impostor, "impostor depth", MeshPipeline::Mask);
+}
+
+nvrhi::GraphicsPipelineDesc MeshPass::LitPipelineDesc(MeshPipeline pipeline) const
+{
+    // Built from the same desc as the prepass's: a surface that rasterized
+    // differently there would hold depth this pass cannot match.
+    //
+    // Shades each pixel once, for the surface the prepass kept there: equal
+    // passes it and everything behind fails. The depth is already written, and
+    // writing it again would only cost bandwidth.
+    nvrhi::GraphicsPipelineDesc desc = SurfacePipelineDesc();
+    desc.renderState.rasterState.cullMode = CullModeOf(pipeline);
+    desc.renderState.depthStencilState.depthWriteEnable = false;
+    desc.renderState.depthStencilState.depthFunc = AfterPrepassDepthTest(pipeline);
+    return desc;
+}
+
+void MeshPass::BuildLitPipelines(const nvrhi::FramebufferInfo &framebufferInfo)
+{
+    StagePipelines &pipelines = _pipelines[std::to_underlying(MeshPassStage::Lit)];
+    for (uint32_t i = 0; i < kMeshPipelineCount; ++i)
+    {
+        const MeshPipeline pipeline = static_cast<MeshPipeline>(i);
+        nvrhi::GraphicsPipelineDesc desc = LitPipelineDesc(pipeline);
+        // A cutout needs no alpha test here, so it gets the shader that keeps
+        // early depth rejection; multisampled, the per-sample depth test already
+        // confines it to the samples the prepass covered.
+        desc.VS = _invariantVertexShader;
+        desc.PS = _pixelShaders[kPixelShaderOpaque];
+        pipelines[i] = _device->createGraphicsPipeline(desc, framebufferInfo);
+        ReportIfMissing(pipelines[i], "lit", pipeline);
+    }
+}
+
+void MeshPass::BuildImpostorLitPipeline(const nvrhi::FramebufferInfo &framebufferInfo)
+{
+    nvrhi::GraphicsPipelineDesc desc = LitPipelineDesc(MeshPipeline::Mask);
+    desc.VS = _impostorVertexShader;
+    desc.PS = _impostorPixelShader;
+    nvrhi::GraphicsPipelineHandle &pipeline = _impostorPipelines[std::to_underlying(MeshPassStage::Lit)];
+    pipeline = _device->createGraphicsPipeline(desc, framebufferInfo);
+    ReportIfMissing(pipeline, "impostor lit", MeshPipeline::Mask);
+}
+
+void MeshPass::BuildBlendedPipelines(const nvrhi::FramebufferInfo &framebufferInfo)
+{
     // See-through surfaces are tested against the solid depth but write none:
     // each blends over everything behind it, which may be another of them.
     // Premultiplied, because the shader adds reflections alpha does not fade.
-    pipelineDesc.VS = _vertexShader;
-    pipelineDesc.PS = _pixelShaders[kPixelShaderBlended];
-    pipelineDesc.renderState.blendState.alphaToCoverageEnable = false;
-    pipelineDesc.renderState.depthStencilState.depthWriteEnable = false;
-    pipelineDesc.renderState.depthStencilState.depthFunc = kSceneDepthNearerOrSame;
-    nvrhi::BlendState::RenderTarget &blend = pipelineDesc.renderState.blendState.targets[0];
+    nvrhi::GraphicsPipelineDesc desc = SurfacePipelineDesc();
+    desc.VS = _vertexShader;
+    desc.PS = _pixelShaders[kPixelShaderBlended];
+    desc.renderState.depthStencilState.depthWriteEnable = false;
+    desc.renderState.depthStencilState.depthFunc = kSceneDepthNearerOrSame;
+    nvrhi::BlendState::RenderTarget &blend = desc.renderState.blendState.targets[0];
     blend.blendEnable = true;
     blend.srcBlend = nvrhi::BlendFactor::One;
     blend.destBlend = nvrhi::BlendFactor::InvSrcAlpha;
@@ -427,17 +473,15 @@ bool MeshPass::RebuildPipeline(const nvrhi::FramebufferInfo &framebufferInfo)
     for (uint32_t i = 0; i < std::to_underlying(BlendedFaces::Count_); ++i)
     {
         const BlendedFaces faces = static_cast<BlendedFaces>(i);
-        pipelineDesc.renderState.rasterState.cullMode =
+        desc.renderState.rasterState.cullMode =
             faces == BlendedFaces::Back ? nvrhi::RasterCullMode::Front : nvrhi::RasterCullMode::Back;
-        _blendedPipelines[i] = _device->createGraphicsPipeline(pipelineDesc, framebufferInfo);
+        _blendedPipelines[i] = _device->createGraphicsPipeline(desc, framebufferInfo);
         if (_blendedPipelines[i] == nullptr)
         {
             Core::Log::Error("MeshPass: failed to create the blended pipeline ({} faces).",
                              faces == BlendedFaces::Back ? "back" : "front");
-            return false;
         }
     }
-    return true;
 }
 
 nvrhi::ShaderHandle MeshPass::SpecializeForSamples(nvrhi::IShader *shader, uint32_t samples) const
