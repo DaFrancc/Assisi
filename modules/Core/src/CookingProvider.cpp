@@ -89,6 +89,15 @@ CookingProvider::CookingProvider(const AssetProvider &source, TextOf pathOf, Tex
 {
 }
 
+CookingProvider::WatchedFile CookingProvider::Look(std::string path) const
+{
+    WatchedFile file;
+    file.stamp = _stampOf(path);
+    file.isKnown = _source->Resolve(path).has_value();
+    file.path = std::move(path);
+    return file;
+}
+
 void CookingProvider::Watch(AssetId id, std::vector<std::string> paths) const
 {
     if (!_stampOf)
@@ -98,8 +107,7 @@ void CookingProvider::Watch(AssetId id, std::vector<std::string> paths) const
     std::vector<WatchedFile> files;
     for (std::string &path : paths)
     {
-        const std::optional<std::int64_t> stamp = _stampOf(path);
-        files.push_back(WatchedFile{.path = std::move(path), .stamp = stamp});
+        files.push_back(Look(std::move(path)));
     }
     const std::lock_guard lock{_watchedMutex};
     _watched[id] = std::move(files);
@@ -112,8 +120,8 @@ std::vector<AssetId> CookingProvider::ChangedAssets()
     for (std::unordered_map<AssetId, std::vector<WatchedFile>>::iterator entry = _watched.begin();
          entry != _watched.end();)
     {
-        const bool moved = std::ranges::any_of(
-            entry->second, [this](const WatchedFile &file) { return _stampOf(file.path) != file.stamp; });
+        const bool moved =
+            std::ranges::any_of(entry->second, [this](const WatchedFile &file) { return Look(file.path) != file; });
         if (!moved)
         {
             ++entry;

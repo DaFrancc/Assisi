@@ -46,8 +46,8 @@ class CookingProvider final : public AssetProvider
     ///        ChangedAssets. Called from workers too.
     CookingProvider(const AssetProvider &source, TextOf pathOf, TextOf kindOf, StampOf stampOf = {});
 
-    /// @brief The assets whose file, or a file their cook read, was written
-    ///        since they cooked; each is named once, until it cooks again. Empty
+    /// @brief The assets whose file, or a file their cook read or looked for, was
+    ///        written, added or removed since they cooked; each is named once, until it cooks again. Empty
     ///        when nothing is watched. For a host to forget them and load anew.
     [[nodiscard]] std::vector<AssetId> ChangedAssets();
 
@@ -67,7 +67,15 @@ class CookingProvider final : public AssetProvider
     {
         std::string path;
         std::optional<std::int64_t> stamp;
+        /// Whether the source knew it by its path. A new file is on disk before
+        /// the source knows it, and a cook can only read it afterwards.
+        bool isKnown = false;
+
+        friend bool operator==(const WatchedFile &, const WatchedFile &) = default;
     };
+
+    /// @p path as it is now.
+    [[nodiscard]] WatchedFile Look(std::string path) const;
 
     /// Records @p paths' stamps as @p id's, in place of any before.
     void Watch(AssetId id, std::vector<std::string> paths) const;

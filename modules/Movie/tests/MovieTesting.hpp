@@ -21,13 +21,19 @@
 namespace Assisi::Movie::Testing
 {
 
-/// @brief The bytes of fixtures/@p name, or empty if it cannot be read.
-inline std::vector<std::byte> ReadFixture(std::string_view name)
+/// @brief The bytes of @p name in @p folder, or empty if it cannot be read.
+inline std::vector<std::byte> ReadFixture(std::string_view name, std::string_view folder = ASSISI_MOVIE_FIXTURE_DIR)
 {
-    std::ifstream file(std::filesystem::path{ASSISI_MOVIE_FIXTURE_DIR} / name, std::ios::binary);
+    std::ifstream file(std::filesystem::path{folder} / name, std::ios::binary);
     const std::vector<char> chars{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     const std::byte *first = reinterpret_cast<const std::byte *>(chars.data());
     return std::vector<std::byte>{first, first + chars.size()};
+}
+
+/// @brief The bytes of the sound file @p name.
+inline std::vector<std::byte> ReadSoundFixture(std::string_view name)
+{
+    return ReadFixture(name, ASSISI_AUDIO_FIXTURE_DIR);
 }
 
 using Rgba = std::array<std::uint8_t, 4>;

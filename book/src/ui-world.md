@@ -197,9 +197,9 @@ within 3 metres. For that, the monitor needs a [collider](physics.md).
 
 ### Sound from a surface
 
-A [video](ui-movies.md) on a surface is heard at the same loudness everywhere
+A [movie](ui-movies.md) on a surface is heard at the same loudness everywhere
 until you give its sound to an emitter. Put an `AudioEmitter` on the monitor's
-entity, with the video as its `clip` and `InWorld` as its `space`. See [Sound
+entity, with the movie as its `clip` and `InWorld` as its `space`. See [Sound
 from a place in the world](ui-movies.md#sound-from-a-place-in-the-world).
 
 ### What it costs

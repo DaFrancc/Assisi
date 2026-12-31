@@ -3,9 +3,12 @@
 
 #include "Formats.hpp"
 
+#include <Assisi/Audio/AudioError.hpp>
 #include <Assisi/Audio/AudioFormat.hpp>
+#include <Assisi/Audio/Clip.hpp>
 #include <Assisi/Core/AssetProvider.hpp>
 #include <Assisi/Core/BitStream.hpp>
+#include <Assisi/Core/Logger.hpp>
 
 #include <algorithm>
 #include <array>
@@ -23,6 +26,10 @@ namespace
 constexpr std::string_view kGifStart = "GIF8";
 constexpr std::string_view kWebPStart = "RIFF";
 constexpr std::string_view kMpegStart{"\x00\x00\x01\xBA", 4};
+
+/// A cooked movie starts with how many bytes its own file has. The sound file is
+/// whatever follows those.
+constexpr std::size_t kPictureBytesSize = sizeof(std::uint64_t);
 
 bool StartsWith(Bytes bytes, std::string_view start)
 {
@@ -46,6 +53,23 @@ Described Describe(Bytes bytes)
     }
     return std::unexpected(
         Core::AssetError{Core::AssetErrorCode::UnsupportedEncoding, "it is not a GIF, a WebP or an MPEG-1 video"});
+}
+
+/// The samples of @p movie's sound, wherever it has it.
+Audio::PcmClip DecodeSamples(const MovieFile &movie)
+{
+    if (movie.sound.empty())
+    {
+        return DecodeMpegSound(movie);
+    }
+    std::expected<Audio::PcmClip, Audio::AudioError> clip = Audio::DecodeClip(movie.sound);
+    if (!clip)
+    {
+        Core::Log::Error("Movie: a movie plays without its sound, which could not be decoded ({}).",
+                         Audio::ToString(clip.error()));
+        return {};
+    }
+    return std::move(*clip);
 }
 
 } // namespace
@@ -73,6 +97,34 @@ std::expected<MovieFile, Core::AssetError> ReadMovie(std::span<const std::byte> 
     return movie;
 }
 
+std::vector<std::byte> WriteMovie(std::span<const std::byte> pictures, std::span<const std::byte> sound)
+{
+    Core::BitWriter writer{kPictureBytesSize + pictures.size() + sound.size()};
+    writer.WriteUInt64(pictures.size());
+    writer.WriteBytes(pictures);
+    writer.WriteBytes(sound);
+    return {writer.Data().begin(), writer.Data().end()};
+}
+
+std::expected<MovieFile, Core::AssetError> ReadCookedMovie(std::span<const std::byte> payload)
+{
+    Core::BitReader reader{payload};
+    const std::uint64_t pictureBytes = reader.ReadUInt64();
+    if (reader.Failed() || pictureBytes > payload.size() - kPictureBytesSize)
+    {
+        return std::unexpected(Core::AssetError{Core::AssetErrorCode::CorruptAsset, "it ends too early"});
+    }
+    const Bytes files = payload.subspan(kPictureBytesSize);
+    std::expected<MovieFile, Core::AssetError> movie = ReadMovie(files.first(pictureBytes));
+    const Bytes sound = files.subspan(pictureBytes);
+    if (movie && !sound.empty())
+    {
+        movie->sound.assign(sound.begin(), sound.end());
+        movie->hasSound = true;
+    }
+    return movie;
+}
+
 std::expected<std::shared_ptr<const MovieFile>, Core::AssetError> LoadMovie(const Core::AssetProvider &provider,
                                                                             Core::AssetId id)
 {
@@ -91,7 +143,7 @@ std::expected<std::shared_ptr<const MovieFile>, Core::AssetError> LoadMovie(cons
     {
         return std::unexpected(Core::AssetErrorCode::WrongType);
     }
-    std::expected<MovieFile, Core::AssetError> movie = ReadMovie(Bytes{*blob}.subspan(Core::kCookedHeaderBytes));
+    std::expected<MovieFile, Core::AssetError> movie = ReadCookedMovie(Bytes{*blob}.subspan(Core::kCookedHeaderBytes));
     if (!movie)
     {
         return std::unexpected(movie.error());
@@ -121,7 +173,7 @@ std::optional<Audio::PcmClip> DecodeSound(const MovieFile &movie)
     {
         return std::nullopt;
     }
-    Audio::PcmClip clip = DecodeMpegSound(movie);
+    Audio::PcmClip clip = DecodeSamples(movie);
 
     const std::ptrdiff_t delayFrames =
         static_cast<std::ptrdiff_t>(std::llround(movie.soundDelay * static_cast<double>(Audio::kSampleRate)));

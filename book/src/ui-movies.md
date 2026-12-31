@@ -15,9 +15,9 @@ and stops when nothing on screen shows it.
 
 | Format | Sound | See-through parts | Good for |
 |---|---|---|---|
-| `.webp` | No | Yes, including partly see-through | Animated icons and logos |
-| `.gif` | No | Yes, but each pixel is fully there or not at all | GIFs you already have |
-| `.mpg` | Yes | No | Anything large or long, and anything with sound |
+| `.webp` | From a [second file](#sound-for-a-gif-or-webp) | Yes, including partly see-through | Animated icons and logos, talking portraits |
+| `.gif` | From a [second file](#sound-for-a-gif-or-webp) | Yes, but each pixel is fully there or not at all | GIFs you already have |
+| `.mpg` | Yes | No | Anything large or long |
 
 A `.webp` or `.gif` keeps every pixel sharp, but takes more disk space and more
 work to play as it gets larger. Keep those small, and make a full-screen movie
@@ -47,6 +47,26 @@ ffmpeg -i clouds.mp4 -vf scale=out_color_matrix=bt601 -c:v mpeg1video -q:v 4 -c:
 
 Then put the file in `assets/`, such as `assets/ui/clouds.mpg`.
 
+## Sound for a GIF or WebP
+
+GIF and WebP files can't hold sound. To give one a sound, put a sound file next
+to it with the same name:
+
+```text
+assets/ui/face.webp
+assets/ui/face.ogg
+```
+
+The two are now one movie. You still name only the picture,
+`texture="ui/face.webp"`, and the sound plays with it.
+
+- **The sound file** can be an `.ogg`, `.flac` or `.wav`. With more than one, the
+  engine uses the first of those three that is there.
+- **The pictures decide the length.** A longer sound is cut off where they end,
+  and a shorter one is followed by silence, so both start over together.
+- **If you add the sound file while the editor is open**, click **Reimport** in
+  the asset browser.
+
 ## Size and fit
 
 A movie is sized like any picture: as large as its file says, or stretched,
@@ -63,16 +83,17 @@ from a movie, so `sprite` and `background_image` don't take one.
 
 ## Sound
 
-A video's sound plays on the `Music` [bus](audio.md#buses), so the player's
+A movie's sound plays on the `Music` [bus](audio.md#buses), so the player's
 music volume sets how loud it is. It is heard at the same loudness everywhere,
 which suits a menu.
 
 ### Sound from a place in the world
 
-A television should be heard from the television. To play a video's sound
+A television should be heard from the television. To play a movie's sound
 anywhere else, give it to an [emitter](audio.md#emitters): set the `clip` of an
-`AudioEmitter` to the video. The sound then comes from the emitter and no longer
-from the `Music` bus.
+`AudioEmitter` to the movie. For a GIF or WebP, name the picture and not its
+sound file. The sound then comes from the emitter and no longer from the `Music`
+bus.
 
 For a television whose [screen is in the
 world](ui-world.md#a-screen-on-a-surface):

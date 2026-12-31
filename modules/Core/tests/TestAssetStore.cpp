@@ -450,6 +450,20 @@ TEST_CASE("The cooking provider names the assets whose source, or a file it read
     CHECK(cooking.ChangedAssets() == std::vector<Core::AssetId>{kLink});
 }
 
+TEST_CASE("The cooking provider names an asset once a file its cook looked for is added")
+{
+    SourceTree tree;
+    const Core::AssetId kLink = tree.Add("things/link.tlink", "test linked bytes", "things/payload.traw");
+    Core::CookingProvider cooking = tree.Provider();
+    CHECK_FALSE(cooking.Open(kLink).has_value());
+    CHECK(cooking.ChangedAssets().empty());
+
+    // On disk already when it was looked for, and only now known by its path.
+    (void)tree.Add("things/payload.traw", "test raw bytes", "linked payload");
+    CHECK(cooking.ChangedAssets() == std::vector<Core::AssetId>{kLink});
+    CHECK(cooking.Open(kLink).has_value());
+}
+
 TEST_CASE("Source files cook on demand and load through the same store")
 {
     SourceTree tree;
