@@ -18,6 +18,8 @@ target_sources(Assisi-Window
     "src/InputContext.cpp"
     "src/LaunchWindow.cpp"
     "src/WindowContext.cpp"
+    "src/WindowFrame.cpp"
+    "src/WindowFrame.hpp"
 )
 
 target_include_directories(Assisi-Window

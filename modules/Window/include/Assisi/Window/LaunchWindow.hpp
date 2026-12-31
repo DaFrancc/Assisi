@@ -33,14 +33,21 @@ public:
 
     [[nodiscard]] bool IsValid() const { return _window != nullptr; }
 
-    /// @brief Makes it @p width by @p height, in pixels of a display that is not
-    /// scaled up, and shows it in the middle of the screen. Where the desktop
-    /// places windows itself, as Wayland's do, it decides where.
+    /// @brief Shows it with room in its middle for a picture @p width by
+    /// @p height, in pixels of a display that is not scaled up, that middle being
+    /// the screen's.
+    ///
+    /// It is that large, except where the desktop places windows itself, as
+    /// Wayland's do, and might put it anywhere. There it covers the whole screen,
+    /// and clicks go through all of it to what is behind.
     void ShowAt(int32_t width, int32_t height);
 
     /// @brief How many real pixels it has, which on a scaled-up display is more
     /// than it was asked to be.
     [[nodiscard]] WindowSize FramebufferSize() const;
+
+    /// @brief How many of them one pixel of a display that is not scaled up is.
+    [[nodiscard]] float ContentScale() const;
 
     /// @brief Puts what was drawn on screen, without waiting for the display.
     void Swap() const;

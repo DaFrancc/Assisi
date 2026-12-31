@@ -16,6 +16,10 @@ sees meanwhile. There are three kinds, shown in this order:
 A new game shows the Assisi logo as a launch screen and as a splash screen,
 and has no loading screen. You can replace either, remove them, or add more.
 
+Between the two, the last launch screen **grows into the game's window**: petals
+open from behind it, one after another, and swell until they cover the display.
+See [Growing into the window](#growing-into-the-window).
+
 ## Listing them
 
 The screens are listed in `assets/config/splash.json`:
@@ -42,6 +46,8 @@ The screens are listed in `assets/config/splash.json`:
 | `splashScreens` | The splash screens, in order. |
 | `loadingScreen` | The loading screen, which must be an `.amdn` file. `""` means none: the game goes from the last splash screen to the level, even if the level is still loading. |
 | `background` | The colour behind the splash screens: red, green, blue, alpha, from 0 to 1. |
+| `growSeconds` | How long the launch screen takes to cover the display as it grows. `0` turns it off. `1.8` if you leave it out. |
+| `growEdge` | The colour of the petals' edges. The petals themselves are `background`. |
 | `messages` | The words a screen can show about what the game is doing. See [Showing what the game is doing](#showing-what-the-game-is-doing). |
 
 Each launch and splash screen has two settings:
@@ -61,12 +67,31 @@ A file that can't be loaded is passed over, and the log says why.
 
 To turn everything off, delete `splash.json` and `splash.json.aast`.
 
+## Growing into the window
+
+The game's window opens **maximized** when the launch screen grows into it. The
+petals start as soon as the last launch screen has had its `seconds` and the
+game is ready. Once they cover the display, the window gets its title bar and
+the first splash screen fades in, with the petals' edges still spreading over
+it for a moment.
+
+The petals have the splash screens' `background` colour, so a launch screen with
+a panel of that same colour looks like it is opening up.
+
+With `growSeconds` at `0` there are no petals, and the window opens at the size
+in [`game.json`](game-settings.md). The same happens without any launch screen,
+and on a desktop that can't show what is behind a window, which includes every
+Linux desktop that runs X11 instead of Wayland.
+
 ## Using a picture
 
 A launch screen made of a picture is as large as the picture, one pixel of it
 per pixel of the desktop. Where the picture is see-through, the desktop shows
 through, so a logo can have any shape. A few desktops can't do that, and show
 black there instead.
+
+On Wayland, clicks go through a launch screen to whatever is behind it, so the
+player can go on using the computer while the game starts.
 
 A splash screen made of a picture is shown in the middle of the window at its
 natural size, and smaller if it doesn't fit. See

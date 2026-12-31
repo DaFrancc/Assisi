@@ -106,6 +106,15 @@ public:
     /// Waits for the device to go idle first.
     void SetVSync(bool enabled);
 
+    /// @brief Whether the window's surface can let the desktop show through.
+    [[nodiscard]] bool CanSeeThrough() const;
+
+    /// @brief Lets the desktop show through what is presented, whose colours are
+    /// then premultiplied by their alpha, or stops it. Recreates the swapchain
+    /// at its current extent; a no-op when asked for the same as last time.
+    /// Asked of a surface that cannot, it stays opaque.
+    void SetSeeThrough(bool seeThrough);
+
     /// @brief Whether the swapchain is currently presenting with vsync (FIFO).
     [[nodiscard]] bool IsVSyncEnabled() const { return _presentMode == VK_PRESENT_MODE_FIFO_KHR; }
 
@@ -259,6 +268,7 @@ private:
     // What was asked for, which the surface may not have been able to give. Kept
     // apart from _presentMode so that asking again is not taken for a change.
     bool _vsyncRequested = true;
+    bool _seeThrough = false;
     // Set when acquire/present reports VK_ERROR_OUT_OF_DATE_KHR. The window resize
     // callback only fires on a dimension change, so a *same-size* stale event
     // (display-mode / refresh-rate change, monitor hot-plug, compositor restart)

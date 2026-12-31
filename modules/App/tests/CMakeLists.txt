@@ -47,6 +47,7 @@ add_executable(Assisi-App-Tests
   TestSessionDriver.cpp
   TestShippedLevels.cpp
   TestSoundShadows.cpp
+  TestLaunchBloom.cpp
   TestSplashConfig.cpp
   TestSplashTimeline.cpp
   TestStartupScene.cpp

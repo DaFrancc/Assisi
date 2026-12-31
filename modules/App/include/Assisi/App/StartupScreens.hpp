@@ -17,6 +17,7 @@
 
 namespace Assisi::Mondrian
 {
+class DrawList;
 class Ui;
 } // namespace Assisi::Mondrian
 
@@ -72,6 +73,22 @@ public:
     /// must not have been shown yet, and in its UI. Both must outlive this.
     void UseGameWindow(Window::WindowContext &window, Mondrian::Ui &ui);
 
+    /// @brief Whether the last launch screen should grow into the game's window,
+    /// if the desktop can show through that.
+    [[nodiscard]] bool WantsToGrow() const { return _launch != nullptr && _config.growSeconds > 0.f; }
+
+    /// @brief Has it grow, when WantsToGrow. Once, after UseGameWindow.
+    void GrowIntoWindow();
+
+    /// @brief Whether it is growing, or its lines are still fading. The rest is
+    /// to be asked only while it is.
+    [[nodiscard]] bool IsGrowing() const { return _growth != nullptr; }
+    /// @brief Whether it covers the window, so the desktop no longer shows.
+    [[nodiscard]] bool CoversWindow() const;
+    /// @brief What is behind the UI, and what is over it.
+    [[nodiscard]] const Mondrian::DrawList &Petals() const;
+    [[nodiscard]] const Mondrian::DrawList &PetalLines() const;
+
     /// @brief Moves on by a frame of @p seconds, @p levelReady saying whether
     /// the level can be drawn whole. To be called once a frame, before it is
     /// drawn, after UseGameWindow.
@@ -84,6 +101,7 @@ public:
     [[nodiscard]] bool CloseRequested() const;
 
 private:
+    class Growth;
     class LaunchScreens;
     class GameScreens;
     class LastLogLine;
@@ -92,6 +110,10 @@ private:
     /// time and there is something to show in it.
     [[nodiscard]] bool WindowIsDue(bool levelReady) const;
     void RefreshLog();
+    /// Puts the game's window on screen, with what is to be seen in it first.
+    void OpenWindow();
+    /// Moves the growth on, opening the splash screens once it covers the window.
+    void Grow(double seconds);
 
     SplashConfig _config;
     StartupStatus _status;
@@ -99,6 +121,8 @@ private:
     /// Null when there is none, and once the game's window has taken over.
     std::unique_ptr<LaunchScreens> _launch;
     std::unique_ptr<GameScreens> _screens;
+    /// Null when nothing grows, and once it has.
+    std::unique_ptr<Growth> _growth;
     /// The game's, from UseGameWindow on.
     Window::WindowContext *_window = nullptr;
     Mondrian::Ui *_ui = nullptr;

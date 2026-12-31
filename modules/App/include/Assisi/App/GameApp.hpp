@@ -132,6 +132,8 @@ class GameApp : public Application
     /// Opens the launch screen, when the game lists one.
     void OnBeforePresentation() override;
     [[nodiscard]] bool OpensWindowHidden() const override;
+    [[nodiscard]] bool OpensSeeThrough() const override;
+    [[nodiscard]] std::optional<OpeningPicture> Opening() const override;
     [[nodiscard]] std::function<void()> WhileStarting() override;
 
     void OnStart() override;

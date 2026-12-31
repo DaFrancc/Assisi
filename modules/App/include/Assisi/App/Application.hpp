@@ -237,6 +237,23 @@ protected:
     /// until the app calls GetWindow().Show(). Asked after OnBeforePresentation.
     [[nodiscard]] virtual bool OpensWindowHidden() const { return false; }
 
+    /// @brief Whether the hidden window is made so that the desktop can show
+    /// through it, for OpeningPicture.
+    [[nodiscard]] virtual bool OpensSeeThrough() const { return false; }
+
+    /// @brief What a frame draws in place of the scene while the window opens.
+    struct OpeningPicture
+    {
+        const Mondrian::DrawList *behindUi = nullptr;
+        const Mondrian::DrawList *overUi = nullptr;
+        /// The desktop shows wherever neither these nor the UI draw.
+        bool seeThrough = false;
+    };
+
+    /// @brief What this frame draws while the window opens, or nothing for a
+    /// frame like any other.
+    [[nodiscard]] virtual std::optional<OpeningPicture> Opening() const { return std::nullopt; }
+
     /// @brief What the main thread calls over and over while it waits for
     /// pipelines to build, or empty to have it help build them.
     [[nodiscard]] virtual std::function<void()> WhileStarting() { return {}; }
