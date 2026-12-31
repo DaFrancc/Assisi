@@ -64,8 +64,40 @@ from a movie, so `sprite` and `background_image` don't take one.
 ## Sound
 
 A video's sound plays on the `Music` [bus](audio.md#buses), so the player's
-music volume sets how loud it is. It is heard at the same loudness wherever the
-screen is, including on a [surface in the world](ui-world.md#a-screen-on-a-surface).
+music volume sets how loud it is. It is heard at the same loudness everywhere,
+which suits a menu.
+
+### Sound from a place in the world
+
+A television should be heard from the television. To play a video's sound
+anywhere else, give it to an [emitter](audio.md#emitters): set the `clip` of an
+`AudioEmitter` to the video. The sound then comes from the emitter and no longer
+from the `Music` bus.
+
+For a television whose [screen is in the
+world](ui-world.md#a-screen-on-a-surface):
+
+1. Add an `AudioEmitter` to the entity with the `ScreenSurface`, or to a child of
+   it.
+2. Set its `clip` to the video the screen shows, such as `ui/news.mpg`.
+3. Set its `space` to `InWorld`.
+
+It now gets quieter as the player walks away. The emitter needn't be near the
+screen, and there can be several: two loudspeakers across the room can both name
+the video.
+
+The emitter works as it does for any other sound, with these differences while a
+screen shows the video:
+
+- **It starts and stops with the picture.** You don't push `PlaySound`. If you
+  stop it with `StopEmitter`, the video goes on in silence, and `PlaySound`
+  brings the sound back.
+- **It starts where the picture is**, so the two stay together when an emitter
+  appears halfway through or is resumed after a pause.
+- **It starts over when the picture does**, whether or not `Looping` is on.
+
+An emitter can also play a video no screen is showing, such as the sound of a
+news report from a radio. Push `PlaySound`, as for a sound file.
 
 ## Choosing a movie from the game
 
@@ -94,7 +126,8 @@ movie stops while the UI is hidden.
   so a slow one skips pictures instead of slowing the game down.
 - **Memory while it plays:** about five pictures, each four bytes a pixel. At
   1920x1080 that is 40 MB. A video's sound takes 23 MB for each minute.
-- **Memory while it doesn't:** the size of its file.
+- **Memory while it doesn't:** the size of its file. The sound of a video that an
+  emitter names stays in memory too, as every emitter's clip does.
 
 ## When a movie is broken
 

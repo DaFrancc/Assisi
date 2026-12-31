@@ -5,6 +5,7 @@
 #include <Assisi/App/SimulatedSounds.hpp>
 #include <Assisi/App/SoundShadows.hpp>
 #include <Assisi/App/SystemRegistry.hpp>
+#include <Assisi/App/UiMovies.hpp>
 #include <Assisi/App/World.hpp>
 #include <Assisi/Audio/AudioError.hpp>
 #include <Assisi/Audio/Mixer.hpp>
@@ -95,7 +96,9 @@ bool StartSound(Runtime::AudioEmitter &emitter, std::shared_ptr<const Audio::Pcm
     }
     const Audio::SoundHandle sound = *claimed;
     output.SetVolume(sound, emitter.volume);
-    output.SetLooping(sound, emitter.options.Has(Runtime::EmitterOption::Looping));
+    // A movie starts over when it ends, and its sound with it.
+    output.SetLooping(sound, emitter.options.Has(Runtime::EmitterOption::Looping) || !emitter.movie.IsNil());
+    output.SetStart(sound, emitter.startAt);
     output.SetPlacement(sound, emitter.placement);
     if (IsPaused(emitter))
     {
@@ -275,6 +278,67 @@ std::optional<glm::dvec3> PlaceEmitters(const SystemContext &ctx)
     return memory.position;
 }
 
+/// Asks @p entity's emitter to play or stop, as an event does.
+void Ask(const SystemContext &ctx, ECS::Entity entity, Runtime::AudioEmitter &emitter, SoundRequest request)
+{
+    if (emitter.space == Runtime::EmitterSpace::Simulated)
+    {
+        SendRequest(ctx, entity, emitter, request);
+    }
+    else if (request == SoundRequest::Stop)
+    {
+        StopAll(emitter, *ctx.mixer);
+    }
+    else
+    {
+        RequestPlay(emitter, ClipOf(emitter, ctx.assets), *ctx.mixer);
+    }
+}
+
+/// How long what @p emitter plays takes to reach the listener (s).
+double DelayOf(const Runtime::AudioEmitter &emitter)
+{
+    return emitter.space == Runtime::EmitterSpace::Simulated && emitter.placement
+               ? static_cast<double>(glm::length(emitter.placement->position) / Audio::kSpeedOfSound)
+               : 0.0;
+}
+
+/// Starts and stops the emitters whose clips are movies with their pictures, and
+/// says where in them a sound started this frame begins.
+void KeepToMovies(const SystemContext &ctx)
+{
+    if (ctx.movies == nullptr)
+    {
+        return;
+    }
+    // Collected first: asking a Simulated emitter can add a component to it,
+    // which can move what a query walks.
+    std::vector<ECS::Entity> changed;
+    for (auto [entity, emitter] : ctx.world.scene.Query<Mut<Runtime::AudioEmitter>>())
+    {
+        const std::shared_ptr<const Audio::PcmClip> clip = ClipOf(emitter, ctx.assets);
+        ctx.movies->NoteEmitter(emitter.clip, clip);
+        const std::optional<double> position = ctx.movies->PositionOf(emitter.clip, Movie::MoviePlayer::Clock::now());
+        // What reaches the listener now left the emitter a while ago.
+        emitter.startAt = position ? *position - DelayOf(emitter) : 0.0;
+        const Core::AssetId movie = position && clip != nullptr ? emitter.clip : Core::AssetId{};
+        if (movie != emitter.movie)
+        {
+            emitter.movie = movie;
+            changed.push_back(entity);
+        }
+    }
+    for (const ECS::Entity entity : changed)
+    {
+        Runtime::AudioEmitter &emitter = *ctx.world.scene.GetMut<Runtime::AudioEmitter>(entity);
+        Ask(ctx, entity, emitter, SoundRequest::Stop);
+        if (!emitter.movie.IsNil())
+        {
+            Ask(ctx, entity, emitter, SoundRequest::Play);
+        }
+    }
+}
+
 } // namespace
 
 bool IsPlaying(const Runtime::AudioEmitter &emitter)
@@ -404,9 +468,16 @@ void StopAll(Runtime::AudioEmitter &emitter, Audio::SoundOutput &output)
     emitter.queued = 0;
 }
 
-void ApplyPause(const Runtime::AudioEmitter &emitter, Audio::SoundOutput &output)
+void ApplyPause(Runtime::AudioEmitter &emitter, Audio::SoundOutput &output)
 {
     const bool paused = IsPaused(emitter);
+    if (!paused && !emitter.movie.IsNil())
+    {
+        const std::uint32_t replaced = static_cast<std::uint32_t>(emitter.playing.size());
+        StopAll(emitter, output);
+        emitter.queued = replaced;
+        return;
+    }
     for (const Audio::SoundHandle sound : emitter.playing)
     {
         if (paused)
@@ -454,6 +525,7 @@ void PlayWorldSounds(const SystemContext &ctx)
     // Before anything starts, so a sound's first buffer is already placed.
     const std::optional<glm::dvec3> listener = PlaceEmitters(ctx);
     SimulateSounds(ctx);
+    KeepToMovies(ctx);
 
     // The world's pause first, so a sound started below starts paused if it should.
     for (auto [entity, emitter] : scene.Query<Mut<Runtime::AudioEmitter>>())
@@ -470,18 +542,9 @@ void PlayWorldSounds(const SystemContext &ctx)
 
     for (const StopEmitter &event : ctx.events.Read<StopEmitter>())
     {
-        Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "StopEmitter");
-        if (emitter == nullptr)
+        if (Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "StopEmitter"))
         {
-            continue;
-        }
-        if (emitter->space == Runtime::EmitterSpace::Simulated)
-        {
-            SendRequest(ctx, event.target, *emitter, SoundRequest::Stop);
-        }
-        else
-        {
-            StopAll(*emitter, output);
+            Ask(ctx, event.target, *emitter, SoundRequest::Stop);
         }
     }
     for (const PauseEmitter &event : ctx.events.Read<PauseEmitter>())
@@ -494,7 +557,8 @@ void PlayWorldSounds(const SystemContext &ctx)
     }
     for (const ResumeEmitter &event : ctx.events.Read<ResumeEmitter>())
     {
-        if (Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "ResumeEmitter"))
+        Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "ResumeEmitter");
+        if (emitter != nullptr && emitter->state.Has(Runtime::EmitterState::PausedByRequest))
         {
             emitter->state.Reset(Runtime::EmitterState::PausedByRequest);
             ApplyPause(*emitter, output);
@@ -502,18 +566,9 @@ void PlayWorldSounds(const SystemContext &ctx)
     }
     for (const PlaySound &event : ctx.events.Read<PlaySound>())
     {
-        Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "PlaySound");
-        if (emitter == nullptr)
+        if (Runtime::AudioEmitter *emitter = EmitterOf(ctx.world, event.target, "PlaySound"))
         {
-            continue;
-        }
-        if (emitter->space == Runtime::EmitterSpace::Simulated)
-        {
-            SendRequest(ctx, event.target, *emitter, SoundRequest::Play);
-        }
-        else
-        {
-            RequestPlay(*emitter, ClipOf(*emitter, ctx.assets), output);
+            Ask(ctx, event.target, *emitter, SoundRequest::Play);
         }
     }
     // After every request is in and before any is answered, so a sound's first

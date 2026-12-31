@@ -357,6 +357,47 @@ TEST_CASE("A looping sound plays on past its clip's end, and a one-shot does not
     CHECK(mixer->IsFinished(*once));
 }
 
+TEST_CASE("A sound started part way into its clip fades in from there, past the end wraps, and at zero starts whole")
+{
+    constexpr std::uint64_t kClipFrames = kSampleRate;
+    // Louder all the way through, so its level says where in it the mixer is.
+    std::shared_ptr<PcmClip> rising = std::make_shared<PcmClip>();
+    for (std::uint64_t frame = 0; frame < kClipFrames; ++frame)
+    {
+        const float level = 0.5f + 0.5f * static_cast<float>(frame) / static_cast<float>(kClipFrames);
+        rising->samples.insert(rising->samples.end(), kChannelCount, level);
+    }
+    constexpr float kFaded = static_cast<float>(kSoundFadeFrames * 2) / static_cast<float>(kClipFrames);
+    for (const double seconds : {0.25, 1.25, -1.0, 0.0})
+    {
+        CAPTURE(seconds);
+        std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+        const std::expected<SoundHandle, AudioError> sound = mixer->Claim(rising, ToBusId(DefaultBus::Master));
+        REQUIRE(sound.has_value());
+        mixer->SetStart(*sound, seconds);
+        mixer->Play(*sound);
+        const std::vector<float> start = Render(*mixer, kSoundFadeFrames * 2);
+        const float into = seconds > 0.0 ? 0.25f : 0.0f;
+        CHECK(start.back() == doctest::Approx(0.5f + 0.5f * (into + kFaded)).epsilon(0.001));
+        CHECK((start.front() < 0.1f) == (seconds > 0.0));
+    }
+}
+
+TEST_CASE("A sound claimed part way into its clip and paused stays silent until it is resumed")
+{
+    std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());
+    const std::expected<SoundHandle, AudioError> sound =
+        mixer->Claim(ConstantClip(1.0f, kLongClipFrames), ToBusId(DefaultBus::Master));
+    REQUIRE(sound.has_value());
+    mixer->Pause(*sound);
+    mixer->SetStart(*sound, 0.5);
+    mixer->Play(*sound);
+    for (const float sample : Render(*mixer, kSoundFadeFrames * 2))
+    {
+        CHECK(sample == 0.0f);
+    }
+}
+
 TEST_CASE("A sound nobody holds between two updates fades out, and a held one plays on")
 {
     std::unique_ptr<Mixer> mixer = MakeMixer(BusLayout::Defaults());

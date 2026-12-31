@@ -115,11 +115,11 @@ std::unique_ptr<MovieReader> OpenMovie(const MovieFile &movie)
     return nullptr;
 }
 
-std::shared_ptr<const Audio::PcmClip> DecodeSound(const MovieFile &movie)
+std::optional<Audio::PcmClip> DecodeSound(const MovieFile &movie)
 {
     if (!movie.hasSound)
     {
-        return nullptr;
+        return std::nullopt;
     }
     Audio::PcmClip clip = DecodeMpegSound(movie);
 
@@ -138,7 +138,7 @@ std::shared_ptr<const Audio::PcmClip> DecodeSound(const MovieFile &movie)
     const std::size_t frames =
         static_cast<std::size_t>(std::llround(movie.seconds * static_cast<double>(Audio::kSampleRate)));
     clip.samples.resize(frames * Audio::kChannelCount, 0.f);
-    return std::make_shared<const Audio::PcmClip>(std::move(clip));
+    return clip;
 }
 
 } // namespace Assisi::Movie

@@ -8,6 +8,9 @@
 /// Registered by MovieKind.cpp, cooked by MovieCook.cpp. Both name the kind
 /// through these constants, so the cook step cannot name a kind that is not the
 /// one registered.
+///
+/// The asset store loads a movie as its sound, an Audio::PcmClip, so an emitter
+/// plays one as it does a sound file.
 
 #include <Assisi/Core/AssetId.hpp>
 #include <Assisi/Core/CookedBlob.hpp>

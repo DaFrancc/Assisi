@@ -205,6 +205,10 @@ AFIELD() Assisi::Core::AssetId clip;
 The engine loads it in the background when an emitter that plays it is placed.
 A missing or broken sound logs one warning and is not loaded again.
 
+A `.mpg` video with sound works anywhere a sound file does. While a screen shows
+that video, the emitter [keeps to its
+picture](ui-movies.md#sound-from-a-place-in-the-world).
+
 ## Emitters
 
 Every sound comes from an entity with an `AudioEmitter`. The emitter says what
@@ -212,7 +216,7 @@ it plays and how; an event says when.
 
 | Field | What it does |
 |---|---|
-| `clip` | The sound it plays. |
+| `clip` | The sound it plays: a sound file, or a [video](ui-movies.md#sound-from-a-place-in-the-world) for its sound. |
 | `bus` | The bus it plays on, by name: `SFX`, `Music`, `UI`, or one of your own. |
 | `volume` | Its own volume, from 0 to 1, on top of the bus's. A change reaches sounds already playing. |
 | `maxConcurrentSounds` | How many of its sounds play at once. |

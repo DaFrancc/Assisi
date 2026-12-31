@@ -22,6 +22,7 @@
 #include <optional>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace Assisi;
@@ -36,6 +37,7 @@ namespace
 constexpr std::chrono::seconds kPatience{20};
 
 constexpr Mondrian::TextureId kMovie{7};
+const Core::AssetId kMovieAsset = Core::DerivedAssetId("ui/movie.mpg");
 constexpr Mondrian::TextureId kOther{8};
 
 /// How long one picture of the fixtures is shown.
@@ -65,10 +67,11 @@ class CountingOutput final : public Audio::SoundOutput
   public:
     [[nodiscard]] std::optional<Audio::BusId> FindBus(std::string_view) const override { return std::nullopt; }
 
-    [[nodiscard]] std::expected<Audio::SoundHandle, Audio::AudioError> Claim(std::shared_ptr<const Audio::PcmClip>,
+    [[nodiscard]] std::expected<Audio::SoundHandle, Audio::AudioError> Claim(std::shared_ptr<const Audio::PcmClip> clip,
                                                                              Audio::BusId bus) override
     {
         ++claimed;
+        lastClip = std::move(clip);
         lastBus = bus;
         if (full)
         {
@@ -80,6 +83,7 @@ class CountingOutput final : public Audio::SoundOutput
     void Play(Audio::SoundHandle) override { ++played; }
     void SetVolume(Audio::SoundHandle, float) override {}
     void SetLooping(Audio::SoundHandle, bool looping) override { loops = looping; }
+    void SetStart(Audio::SoundHandle, double seconds) override { start = seconds; }
     void SetPlacement(Audio::SoundHandle, const std::optional<Audio::SoundPlacement> &) override {}
     void Pause(Audio::SoundHandle) override {}
     void Resume(Audio::SoundHandle) override {}
@@ -87,7 +91,9 @@ class CountingOutput final : public Audio::SoundOutput
     void Stop(Audio::SoundHandle) override { ++stopped; }
     [[nodiscard]] bool IsFinished(Audio::SoundHandle) const override { return false; }
 
+    std::shared_ptr<const Audio::PcmClip> lastClip;
     std::optional<Audio::BusId> lastBus;
+    double start = -1.0;
     std::uint32_t claimed = 0;
     std::uint32_t played = 0;
     std::uint32_t held = 0;
@@ -99,7 +105,7 @@ class CountingOutput final : public Audio::SoundOutput
 /// A UI with one movie in it, and the pictures it was given.
 struct Shown
 {
-    explicit Shown(std::string_view fixture) { movies.Add(kMovie, Fixture(fixture)); }
+    explicit Shown(std::string_view fixture) { movies.Add(kMovie, kMovieAsset, Fixture(fixture)); }
 
     /// Draws @p texture and updates at @p now until @p done or patience runs out.
     bool DrawUntil(Mondrian::TextureId texture, Clock::time_point now, const std::function<bool()> &done)
@@ -205,6 +211,52 @@ TEST_CASE("UI movies: its sound loops on the music bus for as long as it is draw
     CHECK(shown.sounds.held == held + 1);
 
     CHECK(shown.DrawUntil(kMovie, start, [&shown] { return shown.sounds.played == 2; }));
+}
+
+TEST_CASE("UI movies: a sound an emitter has leaves the music bus, and comes back where the picture is")
+{
+    Shown shown{"tone.mpg"};
+    const Clock::time_point start = Clock::now();
+    CHECK_FALSE(shown.movies.PositionOf(kMovieAsset, start).has_value());
+    REQUIRE(shown.DrawUntil(kMovie, start, [&shown] { return shown.sounds.played == 1; }));
+    CHECK(shown.sounds.start == 0.0);
+    CHECK(shown.movies.PositionOf(kMovieAsset, start + 1500ms) == doctest::Approx(1.5));
+
+    shown.movies.NoteEmitter(kMovieAsset, nullptr);
+    shown.Draw(kMovie, start + 1s);
+    CHECK(shown.sounds.stopped == 1);
+    shown.movies.NoteEmitter(kMovieAsset, nullptr);
+    shown.Draw(kMovie, start + 2s);
+    CHECK(shown.sounds.claimed == 1);
+    CHECK(shown.sounds.stopped == 1);
+
+    shown.Draw(kMovie, start + 3s);
+    CHECK(shown.sounds.played == 2);
+    CHECK(shown.sounds.start == doctest::Approx(3.0));
+
+    shown.Draw(kOther, start + 4s);
+    CHECK_FALSE(shown.movies.PositionOf(kMovieAsset, start + 4s).has_value());
+}
+
+TEST_CASE("UI movies: an emitter there from the start hands its sound over when it goes")
+{
+    Shown shown{"tone.mpg"};
+    const std::shared_ptr<const Audio::PcmClip> clip = std::make_shared<const Audio::PcmClip>();
+    const Clock::time_point start = Clock::now();
+    REQUIRE(shown.DrawUntil(kMovie, start,
+                            [&shown, &clip]
+                            {
+                                shown.movies.NoteEmitter(kMovieAsset, clip);
+                                return shown.LastWidth() == kMovieWidth;
+                            }));
+    CHECK(shown.sounds.claimed == 0);
+
+    shown.Draw(kMovie, start + 1s);
+    CHECK(shown.sounds.claimed == 0);
+    shown.Draw(kMovie, start + 1s);
+    CHECK(shown.sounds.played == 1);
+    CHECK(shown.sounds.lastClip == clip);
+    CHECK(shown.sounds.start == doctest::Approx(1.0));
 }
 
 TEST_CASE("UI movies: one there is no room for the sound of asks once and stops no other")

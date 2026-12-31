@@ -59,6 +59,10 @@ class MoviePlayer
     /// the next Update.
     [[nodiscard]] const Image::DecodedImage *Picture() const { return _current ? &*_current : nullptr; }
 
+    /// @brief How long the movie has played at @p now, in seconds since its first
+    /// picture was up, every time through counted. Empty before that picture.
+    [[nodiscard]] std::optional<double> PositionAt(Clock::time_point now) const;
+
     /// @brief The movie's sound, to be played over and over from when the first
     /// picture is up; null before that, and for a movie without any.
     [[nodiscard]] std::shared_ptr<const Audio::PcmClip> Sound() const;
