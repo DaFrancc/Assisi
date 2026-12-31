@@ -267,17 +267,37 @@ bool OpenGlQuads::Link(uint32_t vertexShader, uint32_t fragmentShader)
 
 TextureId OpenGlQuads::AddTexture(const Image::DecodedImage &image)
 {
+    uint32_t texture = 0;
+    _gl->GenTextures(1, &texture);
+    if (!Upload(texture, image))
+    {
+        _gl->DeleteTextures(1, &texture);
+        return kWhiteTexture;
+    }
+    _textures.push_back(texture);
+    return TextureId{static_cast<uint32_t>(_textures.size() - 1)};
+}
+
+void OpenGlQuads::SetTexture(TextureId texture, const Image::DecodedImage &image)
+{
+    ASSISI_ASSERT(texture.value < _textures.size(), "SetTexture names a texture that was never added");
+    if (texture.value < _textures.size())
+    {
+        (void)Upload(_textures[texture.value], image);
+    }
+}
+
+bool OpenGlQuads::Upload(uint32_t name, const Image::DecodedImage &image) const
+{
     const std::optional<TextureFormat> format = UncompressedFormat(image.format);
     const bool compressed = image.format == Image::PixelFormat::Bc7;
     if (image.mips.empty() || (!format && !compressed) || !Image::ValidateMipChain(image))
     {
-        Core::Log::Error("Mondrian: a picture OpenGL cannot be given draws white.");
-        return kWhiteTexture;
+        Core::Log::Error("Mondrian: OpenGL cannot be given a picture, so it is not drawn.");
+        return false;
     }
 
-    uint32_t texture = 0;
-    _gl->GenTextures(1, &texture);
-    _gl->BindTexture(Gl::kTexture2d, texture);
+    _gl->BindTexture(Gl::kTexture2d, name);
     // Rows are packed, and one of single bytes need not be a multiple of four.
     _gl->PixelStorei(Gl::kUnpackAlignment, 1);
 
@@ -308,9 +328,7 @@ TextureId OpenGlQuads::AddTexture(const Image::DecodedImage &image)
     _gl->TexParameteri(Gl::kTexture2d, Gl::kMagnifyFilter, Gl::kLinear);
     _gl->TexParameteri(Gl::kTexture2d, Gl::kWrapAcross, Gl::kClampToEdge);
     _gl->TexParameteri(Gl::kTexture2d, Gl::kWrapDown, Gl::kClampToEdge);
-
-    _textures.push_back(texture);
-    return TextureId{static_cast<uint32_t>(_textures.size() - 1)};
+    return true;
 }
 
 void OpenGlQuads::Clear() const

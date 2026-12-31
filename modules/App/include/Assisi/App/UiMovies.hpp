@@ -43,6 +43,23 @@ class UiMovies
     /// drawn. It is see-through until then.
     void Add(Mondrian::TextureId texture, Core::AssetId id, std::shared_ptr<const Movie::MovieFile> movie);
 
+    /// @brief Has the movie in @p texture play once the next time it starts, and
+    /// then hold its last picture. After that it plays over and over again.
+    void PlayOnceNext(Mondrian::TextureId texture);
+
+    /// @brief Goes on with what is playing in @p from, picture and sound, for each
+    /// movie that both have. It stops there. What is taken over has to be drawn
+    /// here before the next Update, and @p from has to have played its sounds on
+    /// the output this one does.
+    void TakeOver(UiMovies &from);
+
+    /// @brief In place of Update, shows each picture that the last Update of
+    /// @p playing gave a movie both have, for one that TakeOver took from here.
+    void Mirror(const UiMovies &playing);
+
+    /// @brief The movie in @p texture, or null when it holds none.
+    [[nodiscard]] const Movie::MovieFile *MovieIn(Mondrian::TextureId texture) const;
+
     /// @brief Notes what @p drawList draws, for the next Update. Every list on
     /// screen has to be, once a frame.
     void NoteDrawn(const Mondrian::DrawList &drawList);
@@ -57,6 +74,9 @@ class UiMovies
     /// every time through counted. Empty while it is not showing, and for an asset
     /// that is no movie here.
     [[nodiscard]] std::optional<double> PositionOf(Core::AssetId id, Movie::MoviePlayer::Clock::time_point now) const;
+    /// @brief The same for the movie in @p texture.
+    [[nodiscard]] std::optional<double> PositionIn(Mondrian::TextureId texture,
+                                                   Movie::MoviePlayer::Clock::time_point now) const;
 
     /// @brief Starts, moves on and stops each movie for what was noted since the
     /// last call. Sounds left to no emitter play on @p sounds, or not at all when
@@ -74,6 +94,7 @@ class UiMovies
         Changed,    ///< The last Update gave it another picture.
         OnEmitter,  ///< An emitter has named it since the last Update.
         SoundAsked, ///< Its sound was asked for, whether or not there was room.
+        OnceNext,   ///< It plays only once the next time it starts.
         Count_
     };
 

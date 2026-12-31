@@ -44,6 +44,56 @@ const UiMovies::Entry *UiMovies::Find(Mondrian::TextureId texture) const
     return found != _entries.end() ? &*found : nullptr;
 }
 
+const Movie::MovieFile *UiMovies::MovieIn(Mondrian::TextureId texture) const
+{
+    const Entry *const entry = Find(texture);
+    return entry != nullptr ? entry->movie.get() : nullptr;
+}
+
+void UiMovies::PlayOnceNext(Mondrian::TextureId texture)
+{
+    const std::vector<Entry>::iterator found = std::ranges::find(_entries, texture, &Entry::texture);
+    if (found != _entries.end())
+    {
+        found->state = found->state.With(State::OnceNext);
+    }
+}
+
+void UiMovies::TakeOver(UiMovies &from)
+{
+    for (Entry &playing : from._entries)
+    {
+        const std::vector<Entry>::iterator found = std::ranges::find(_entries, playing.id, &Entry::id);
+        if (playing.player == nullptr || found == _entries.end())
+        {
+            continue;
+        }
+        found->player = std::move(playing.player);
+        found->clip = std::move(playing.clip);
+        found->sound = std::exchange(playing.sound, std::nullopt);
+        playing.state = playing.state.Without(State::SoundAsked);
+        // The player gives a picture out once, and this one is out already.
+        if (const Image::DecodedImage *const picture = found->player->Picture())
+        {
+            _setPicture(found->texture, *picture);
+        }
+    }
+}
+
+void UiMovies::Mirror(const UiMovies &playing)
+{
+    for (Entry &entry : _entries)
+    {
+        entry.state = entry.state.Without(State::Changed);
+        const std::vector<Entry>::const_iterator found = std::ranges::find(playing._entries, entry.id, &Entry::id);
+        if (found != playing._entries.end() && found->player != nullptr && found->state.Has(State::Changed))
+        {
+            _setPicture(entry.texture, *found->player->Picture());
+            entry.state = entry.state.With(State::Changed);
+        }
+    }
+}
+
 void UiMovies::NoteDrawn(const Mondrian::DrawList &drawList)
 {
     if (_entries.empty())
@@ -84,6 +134,12 @@ std::optional<double> UiMovies::PositionOf(Core::AssetId id, Movie::MoviePlayer:
     return found->player->PositionAt(now);
 }
 
+std::optional<double> UiMovies::PositionIn(Mondrian::TextureId texture, Movie::MoviePlayer::Clock::time_point now) const
+{
+    const Entry *const entry = Find(texture);
+    return entry != nullptr && entry->player != nullptr ? entry->player->PositionAt(now) : std::nullopt;
+}
+
 bool UiMovies::ChangedIn(const Mondrian::DrawList &drawList) const
 {
     if (_entries.empty())
@@ -112,8 +168,12 @@ void UiMovies::Update(Movie::MoviePlayer::Clock::time_point now, Audio::SoundOut
         }
         if (entry.player == nullptr)
         {
+            // Decoded without an output too: one that opens while the movie
+            // plays, as at start-up, has the sound join in.
             entry.player = std::make_unique<Movie::MoviePlayer>(
-                entry.movie, sounds != nullptr && !onEmitter ? Movie::MovieSound::Play : Movie::MovieSound::Leave);
+                entry.movie, !onEmitter ? Movie::MovieSound::Play : Movie::MovieSound::Leave,
+                entry.state.Has(State::OnceNext) ? Movie::MovieEnd::Hold : Movie::MovieEnd::StartOver);
+            entry.state = entry.state.Without(State::OnceNext);
         }
         if (entry.player->Update(now))
         {
@@ -149,6 +209,11 @@ void UiMovies::KeepSoundPlaying(Entry &entry, double position, Audio::SoundOutpu
     // Before it can be refused, so that a refusal is logged once and not every
     // frame.
     entry.state = entry.state.With(State::SoundAsked);
+    const bool startsOver = entry.player->End() == Movie::MovieEnd::StartOver;
+    if (!startsOver && position >= entry.movie->seconds)
+    {
+        return;
+    }
     const std::expected<Audio::SoundHandle, Audio::AudioError> sound =
         sounds.Claim(entry.clip, Audio::ToBusId(Audio::DefaultBus::Music));
     if (!sound)
@@ -156,7 +221,7 @@ void UiMovies::KeepSoundPlaying(Entry &entry, double position, Audio::SoundOutpu
         Core::Log::Warn("UI: a movie plays without its sound ({}).", Audio::ToString(sound.error()));
         return;
     }
-    sounds.SetLooping(*sound, true);
+    sounds.SetLooping(*sound, startsOver);
     sounds.SetStart(*sound, position);
     sounds.Play(*sound);
     entry.sound = *sound;

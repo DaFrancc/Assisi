@@ -96,6 +96,28 @@ TEST_CASE("Player: after a long wait it catches up with where the movie would be
     CHECK(PixelAt(*player.Picture(), 0, 0) == kGreen);
 }
 
+TEST_CASE("Player: a movie that is held plays once and stays on its last picture")
+{
+    Movie::MoviePlayer player{ThreeColors(), Movie::MovieSound::Play, Movie::MovieEnd::Hold};
+    const Clock::time_point start = Clock::now();
+    REQUIRE(Shows(player, start, kRed));
+    CHECK(Shows(player, start + 210ms, kGreen));
+    CHECK(Shows(player, start + 410ms, kBlue));
+    std::this_thread::sleep_for(20ms);
+    CHECK_FALSE(player.Update(start + 610ms));
+    CHECK_FALSE(player.Update(start + 1h));
+    CHECK(PixelAt(*player.Picture(), 0, 0) == kBlue);
+    CHECK(player.PositionAt(start + 2s) == doctest::Approx(2.0));
+}
+
+TEST_CASE("Player: a held movie asked for only after its end shows its last picture")
+{
+    Movie::MoviePlayer player{ThreeColors(), Movie::MovieSound::Play, Movie::MovieEnd::Hold};
+    const Clock::time_point start = Clock::now();
+    REQUIRE(Shows(player, start, kRed));
+    CHECK(Shows(player, start + 60s, kBlue));
+}
+
 TEST_CASE("Player: a single picture stays up")
 {
     Movie::MoviePlayer player{Shared(ReadFixture("still.webp")), Movie::MovieSound::Play};

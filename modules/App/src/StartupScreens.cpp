@@ -3,6 +3,8 @@
 
 #include <Assisi/App/LaunchBloom.hpp>
 #include <Assisi/App/SplashTimeline.hpp>
+#include <Assisi/App/UiMovies.hpp>
+#include <Assisi/Core/AssetProvider.hpp>
 #include <Assisi/Core/ConfigReader.hpp>
 #include <Assisi/Core/EventCatalog.hpp>
 #include <Assisi/Core/EventQueue.hpp>
@@ -23,6 +25,7 @@
 #include <Assisi/Mondrian/ThemeReader.hpp>
 #include <Assisi/Mondrian/Ui.hpp>
 #include <Assisi/Mondrian/UiConfig.hpp>
+#include <Assisi/Movie/Movie.hpp>
 #include <Assisi/Window/LaunchWindow.hpp>
 #include <Assisi/Window/WindowContext.hpp>
 
@@ -46,7 +49,7 @@ namespace
 
 using Clock = std::chrono::steady_clock;
 
-/// What a file of a UI screen ends in; every other file is a picture.
+/// What a file of a UI screen ends in; every other file is a picture or a movie.
 constexpr std::string_view kScreenExtension = ".amdn";
 
 /// Where the splash screens' background is drawn: below every screen a game
@@ -71,6 +74,10 @@ constexpr double kOverlapSeconds = 0.25;
 /// The most one frame moves the growth on, so that a slow one, which loading a
 /// level makes, holds it up rather than skipping some of it.
 constexpr double kLongestGrowStep = 1.0 / 30.0;
+
+/// How long a transition's first picture is waited for before the game goes on
+/// without it.
+constexpr double kLongestMovieWait = 2.0;
 
 /// All of an axis, in hundredths of the window.
 constexpr float kWholeWindow = 100.f;
@@ -131,24 +138,39 @@ std::unique_ptr<Mondrian::Screen> LoadScreenFile(Mondrian::Ui &ui, NoWorld &worl
     return std::move(loaded->screen);
 }
 
-/// A screen of the picture at @p file in the middle, at its own size or as large
-/// as fits; null when it cannot be loaded, which the loader has logged.
-std::unique_ptr<Mondrian::Screen> MakePictureScreen(Mondrian::Ui &ui, NoWorld &world, std::string_view file)
+/// How large a video is shown. A GIF, a WebP and a still picture are their own
+/// size either way.
+enum class VideoSize : std::uint8_t
 {
-    const Mondrian::Sprite picture = ui.TextureSprite(file);
-    if (picture.width == 0 || picture.height == 0)
-    {
-        return nullptr;
-    }
+    Own,
+    Window, ///< As large as fits in the window.
+    Count_
+};
+
+/// A screen of @p picture, the file @p name, in the middle, at its own size or as
+/// large as fits.
+std::unique_ptr<Mondrian::Screen> MakePictureScreen(Mondrian::Ui &ui, NoWorld &world, const Mondrian::Sprite &picture,
+                                                    std::string_view name, VideoSize size)
+{
     std::unique_ptr<Mondrian::Screen> screen = std::make_unique<Mondrian::Screen>(
-        ui, world, Mondrian::ScreenTraits{}, Mondrian::kSortMenu, std::string{file});
+        ui, world, Mondrian::ScreenTraits{}, Mondrian::kSortMenu, std::string{name});
     Mondrian::Style root;
     root.childAlign = {Mondrian::Alignment::Center, Mondrian::Alignment::Center};
     screen->Tree().SetStyle(screen->Root(), root);
 
     Mondrian::Style style;
-    style.sizing[static_cast<std::size_t>(Mondrian::Axis::X)].max = Mondrian::Vw(kWholeWindow);
-    style.sizing[static_cast<std::size_t>(Mondrian::Axis::Y)].max = Mondrian::Vh(kWholeWindow);
+    Mondrian::Sizing &across = style.sizing[static_cast<std::size_t>(Mondrian::Axis::X)];
+    Mondrian::Sizing &down = style.sizing[static_cast<std::size_t>(Mondrian::Axis::Y)];
+    if (size == VideoSize::Window)
+    {
+        across = Mondrian::Sizing::Fixed(Mondrian::Vw(kWholeWindow));
+        down = Mondrian::Sizing::Fixed(Mondrian::Vh(kWholeWindow));
+    }
+    else
+    {
+        across.max = Mondrian::Vw(kWholeWindow);
+        down.max = Mondrian::Vh(kWholeWindow);
+    }
     style.fit = Mondrian::ImageFit::Contain;
     screen->Tree().SetImage(screen->Add(screen->Root(), style), picture);
     return screen;
@@ -159,32 +181,71 @@ bool IsScreenFile(std::string_view file)
     return file.ends_with(kScreenExtension);
 }
 
-/// The screen @p entry names, or null, logged.
-std::unique_ptr<Mondrian::Screen> LoadEntry(Mondrian::Ui &ui, NoWorld &world, const SplashEntry &entry)
+/// An entry of the list, ready to be shown.
+struct LoadedEntry
+{
+    std::unique_ptr<Mondrian::Screen> screen; ///< Null, logged, when it did not load.
+    double seconds = 0.0;
+    /// The movie that is to play once each time the screen is shown.
+    std::optional<Mondrian::TextureId> playsOnce;
+
+    void Show(UiMovies &movies) const
+    {
+        if (playsOnce)
+        {
+            movies.PlayOnceNext(*playsOnce);
+        }
+        screen->Show();
+    }
+};
+
+LoadedEntry LoadEntry(Mondrian::Ui &ui, NoWorld &world, const UiMovies &movies, const SplashEntry &entry,
+                      VideoSize videoSize)
 {
     const std::string_view file = entry.file.View();
-    return IsScreenFile(file) ? LoadScreenFile(ui, world, file) : MakePictureScreen(ui, world, file);
+    if (IsScreenFile(file))
+    {
+        return {.screen = LoadScreenFile(ui, world, file), .seconds = SecondsShown(entry, 0.0), .playsOnce = {}};
+    }
+    // The loader has logged one that does not load.
+    const Mondrian::Sprite picture = ui.TextureSprite(file);
+    if (picture.width == 0 || picture.height == 0)
+    {
+        return {};
+    }
+    const Movie::MovieFile *const movie = movies.MovieIn(picture.texture);
+    const bool isVideo = movie != nullptr && movie->format == Movie::MovieFormat::Mpeg;
+    LoadedEntry loaded{
+        .screen = MakePictureScreen(ui, world, picture, file, isVideo ? videoSize : VideoSize::Own),
+        .seconds = SecondsShown(entry, movie != nullptr ? movie->seconds : 0.0),
+        .playsOnce = {}};
+    if (movie != nullptr && !entry.loop)
+    {
+        loaded.playsOnce = picture.texture;
+    }
+    return loaded;
 }
 
 /// A list of screens and when each is up. An entry that does not load is left
 /// out of both.
 struct Sequence
 {
-    std::vector<std::unique_ptr<Mondrian::Screen>> screens;
+    std::vector<LoadedEntry> entries;
     SplashTimeline timeline{{}};
 };
 
-Sequence LoadSequence(Mondrian::Ui &ui, NoWorld &world, const std::vector<SplashEntry> &entries)
+Sequence LoadSequence(Mondrian::Ui &ui, NoWorld &world, const UiMovies &movies,
+                      const std::vector<SplashEntry> &entries, VideoSize videoSize)
 {
     Sequence sequence;
     std::vector<double> seconds;
     for (const SplashEntry &entry : entries)
     {
-        std::unique_ptr<Mondrian::Screen> screen = LoadEntry(ui, world, entry);
-        if (screen != nullptr)
+        LoadedEntry loaded = LoadEntry(ui, world, movies, entry, videoSize);
+        if (loaded.screen != nullptr)
         {
-            sequence.screens.push_back(std::move(screen));
-            seconds.push_back(entry.seconds);
+            seconds.push_back(loaded.seconds);
+            sequence.entries.push_back(std::move(loaded));
         }
     }
     sequence.timeline = SplashTimeline{std::move(seconds)};
@@ -249,9 +310,10 @@ class StartupScreens::LaunchScreens
 public:
     /// Null when this machine cannot show such a window or no entry loads.
     [[nodiscard]] static std::unique_ptr<LaunchScreens> Open(const std::vector<SplashEntry> &entries,
-                                                             const std::string &title, StartupStatus &status)
+                                                             const std::string &title, StartupStatus &status,
+                                                             const Core::AssetProvider *content)
     {
-        std::unique_ptr<LaunchScreens> launch = std::make_unique<LaunchScreens>(title);
+        std::unique_ptr<LaunchScreens> launch = std::make_unique<LaunchScreens>(title, content);
         if (!launch->_window.IsValid() || !launch->_quads.Initialize(Window::LaunchWindow::FindProcedure))
         {
             Core::Log::Warn("Start-up: this machine cannot show a launch screen, so the game starts without one.");
@@ -260,8 +322,8 @@ public:
         launch->LoadUi(std::ranges::any_of(entries, [](const SplashEntry &entry)
                                            { return IsScreenFile(entry.file.View()); }));
         launch->_ui.RegisterSource(status);
-        launch->_sequence = LoadSequence(launch->_ui, launch->_world, entries);
-        if (launch->_sequence.screens.empty())
+        launch->_sequence = LoadSequence(launch->_ui, launch->_world, launch->_movies, entries, VideoSize::Own);
+        if (launch->_sequence.entries.empty())
         {
             return nullptr;
         }
@@ -269,9 +331,10 @@ public:
         return launch;
     }
 
-    explicit LaunchScreens(const std::string &title)
+    LaunchScreens(const std::string &title, const Core::AssetProvider *content)
         : _window(title.c_str(), Mondrian::Engine::OpenGlQuads::kMajorVersion,
-                  Mondrian::Engine::OpenGlQuads::kMinorVersion)
+                  Mondrian::Engine::OpenGlQuads::kMinorVersion),
+          _content(content)
     {
     }
 
@@ -281,6 +344,18 @@ public:
 
     /// Draws the window again on the next Update, for text that changed.
     void Invalidate() { _stale = true; }
+
+    /// Has its movies heard on @p sounds from here on.
+    void UseSounds(Audio::SoundOutput *sounds) { _sounds = sounds; }
+
+    /// Hands what is playing to @p movies, which must outlive this. The window
+    /// goes on showing the same, since the one that comes over it may be
+    /// see-through.
+    void HandMoviesTo(UiMovies &movies)
+    {
+        movies.TakeOver(_movies);
+        _playing = &movies;
+    }
 
     void Update()
     {
@@ -292,6 +367,7 @@ public:
         {
             ShowCurrent();
         }
+        UpdateMovies(now);
         const Window::WindowSize size = _window.FramebufferSize();
         const bool resized = size != _drawnSize;
         if (_stale || resized || std::chrono::duration<double>(now - _lastDraw).count() >= kRedrawSeconds)
@@ -301,14 +377,27 @@ public:
     }
 
 private:
+    void UpdateMovies(Clock::time_point now)
+    {
+        if (_playing != nullptr)
+        {
+            _movies.Mirror(*_playing);
+        }
+        else
+        {
+            _movies.NoteDrawn(_ui.GetDrawList());
+            _movies.Update(now, _sounds);
+        }
+        _stale = _stale || _movies.ChangedIn(_ui.GetDrawList());
+    }
+
     /// Fonts and colours, and what only a screen can ask for when
     /// @p forScreens. Anything missing is logged and left out.
     void LoadUi(bool forScreens)
     {
         _ui.SetPlaceholderTexture(_quads.AddTexture(Mondrian::Engine::PlaceholderImage()));
-        _ui.SetTextureLoader([this](std::string_view vpath)
-                             { return Keep(Mondrian::Engine::LoadUiImage(vpath)); });
-        _ui.SetAssetTextureLoader([this](Core::AssetId id) { return Keep(Mondrian::Engine::LoadUiImage(id)); });
+        _ui.SetTextureLoader([this](std::string_view vpath) { return LoadTexture(vpath); });
+        _ui.SetAssetTextureLoader([this](Core::AssetId id) { return LoadTexture(id); });
         if (!forScreens)
         {
             return;
@@ -351,11 +440,50 @@ private:
         for (const Mondrian::ListedSheet &sheet : sheets->listed)
         {
             if (const std::optional<Mondrian::Sprite> texture =
-                    Keep(Mondrian::Engine::LoadUiImage(sheet.document.texture.View())))
+                    LoadTexture(sheet.document.texture.View()))
             {
                 _ui.AddSpriteSheet(sheet.vpath, sheet.document, texture->texture);
             }
         }
+    }
+
+    [[nodiscard]] std::optional<Mondrian::Sprite> LoadTexture(std::string_view vpath)
+    {
+        if (_content != nullptr)
+        {
+            const std::expected<Core::AssetId, Core::AssetError> id = _content->Resolve(vpath);
+            if (id && _content->KindOf(*id) == Movie::kMovieKind)
+            {
+                return LoadMovie(*id, vpath);
+            }
+        }
+        return Keep(Mondrian::Engine::LoadUiImage(vpath));
+    }
+
+    [[nodiscard]] std::optional<Mondrian::Sprite> LoadTexture(Core::AssetId id)
+    {
+        if (_content != nullptr && _content->KindOf(id) == Movie::kMovieKind)
+        {
+            return LoadMovie(id, id.ToString());
+        }
+        return Keep(Mondrian::Engine::LoadUiImage(id));
+    }
+
+    [[nodiscard]] std::optional<Mondrian::Sprite> LoadMovie(Core::AssetId id, std::string_view name)
+    {
+        std::expected<std::shared_ptr<const Movie::MovieFile>, Core::AssetError> movie =
+            Movie::LoadMovie(*_content, id);
+        if (!movie)
+        {
+            Core::Log::Error("Start-up: the movie '{}' could not be loaded: {}.", name,
+                             Core::ToString(movie.error()));
+            return std::nullopt;
+        }
+        // Stands in until Add gives the texture a picture of its own.
+        const Mondrian::TextureId texture = _quads.AddTexture(Mondrian::Engine::PlaceholderImage());
+        const Mondrian::Sprite sprite = Mondrian::WholeTexture(texture, (*movie)->width, (*movie)->height);
+        _movies.Add(texture, id, std::move(*movie));
+        return sprite;
     }
 
     [[nodiscard]] std::optional<Mondrian::Sprite> Keep(const std::optional<Image::DecodedImage> &image)
@@ -371,17 +499,17 @@ private:
     void ShowCurrent()
     {
         _shown = _sequence.timeline.Current();
-        for (std::size_t i = 0; i < _sequence.screens.size(); ++i)
+        for (std::size_t i = 0; i < _sequence.entries.size(); ++i)
         {
             if (i != _shown)
             {
-                _sequence.screens[i]->Hide();
+                _sequence.entries[i].screen->Hide();
             }
         }
-        Mondrian::Screen &screen = *_sequence.screens[_shown];
+        Mondrian::Screen &screen = *_sequence.entries[_shown].screen;
         screen.SetAttach({Mondrian::Alignment::Start, Mondrian::Alignment::Start});
         screen.SetAnchor({}, /*keepOnScreen=*/ false);
-        screen.Show();
+        _sequence.entries[_shown].Show(_movies);
 
         LayOut({.width = kMeasuringSide, .height = kMeasuringSide}, 1.f);
         const Mondrian::LayoutNode *const root = screen.GetLayout().Get(screen.Root());
@@ -422,7 +550,7 @@ private:
                                     .height = static_cast<uint32_t>(_drawnSize.Height)};
         const float width = static_cast<float>(area.width);
         const float height = static_cast<float>(area.height);
-        _sequence.screens[_shown]->SetAnchor({.x = width / 2.f, .y = height / 2.f}, /*keepOnScreen=*/ false);
+        _sequence.entries[_shown].screen->SetAnchor({.x = width / 2.f, .y = height / 2.f}, /*keepOnScreen=*/ false);
         // Smaller only where all of the window is too small for it.
         LayOut(area, std::min({_window.ContentScale(), width / static_cast<float>(_width),
                                height / static_cast<float>(_height)}));
@@ -439,6 +567,13 @@ private:
     Core::EventQueue _universalEvents;
     NoWorld _world;
     Mondrian::Ui _ui{_universalEvents};
+    UiMovies _movies{[this](Mondrian::TextureId texture, const Image::DecodedImage &picture)
+                     { _quads.SetTexture(texture, picture); }};
+    const Core::AssetProvider *_content;
+    /// What its movies were handed to. Null until then.
+    const UiMovies *_playing = nullptr;
+    /// Null until the game has any.
+    Audio::SoundOutput *_sounds = nullptr;
     Sequence _sequence;
     Clock::time_point _lastUpdate = Clock::now();
     Clock::time_point _lastDraw = _lastUpdate;
@@ -458,9 +593,9 @@ private:
 class StartupScreens::GameScreens
 {
 public:
-    GameScreens(const SplashConfig &config, Mondrian::Ui &ui, Window::WindowContext &window)
-        : _backdrop(ui, _world, Mondrian::ScreenTraits{}, kBackdropSort, "start-up background"),
-          _sequence(LoadSequence(ui, _world, config.splashScreens))
+    GameScreens(const SplashConfig &config, Mondrian::Ui &ui, UiMovies &movies, Window::WindowContext &window)
+        : _movies(movies), _backdrop(ui, _world, Mondrian::ScreenTraits{}, kBackdropSort, "start-up background"),
+          _sequence(LoadSequence(ui, _world, movies, config.splashScreens, VideoSize::Window))
     {
         if (!config.loadingScreen.View().empty())
         {
@@ -478,7 +613,7 @@ public:
     }
 
     /// Whether there is nothing to show in the game's window but the game.
-    [[nodiscard]] bool IsEmpty() const { return _sequence.screens.empty() && _loading == nullptr; }
+    [[nodiscard]] bool IsEmpty() const { return _sequence.entries.empty() && _loading == nullptr; }
 
     /// Puts the background up. What was pressed before that skips nothing.
     void Open()
@@ -500,14 +635,14 @@ public:
             _sequence.timeline.Skip();
         }
         const bool playing = !_sequence.timeline.IsDone();
-        for (std::size_t i = 0; i < _sequence.screens.size(); ++i)
+        for (std::size_t i = 0; i < _sequence.entries.size(); ++i)
         {
-            Mondrian::Screen &screen = *_sequence.screens[i];
+            Mondrian::Screen &screen = *_sequence.entries[i].screen;
             const bool current = playing && i == _sequence.timeline.Current();
             screen.SetOpacity(current ? _sequence.timeline.Opacity() : 0.f);
             if (current && !screen.IsShown())
             {
-                screen.Show();
+                _sequence.entries[i].Show(_movies);
             }
             else if (!current && screen.IsShown())
             {
@@ -540,6 +675,7 @@ public:
     }
 
 private:
+    UiMovies &_movies;
     NoWorld _world;
     Mondrian::Screen _backdrop;
     Sequence _sequence;
@@ -552,46 +688,168 @@ private:
 // From one to the other
 // ---------------------------------------------------------------------------
 
-/// The last launch screen in the game's window, where the launch window has it,
-/// and the flower that opens behind it until it covers the window.
-class StartupScreens::Growth
+namespace
+{
+
+/// A movie that plays once over the whole window, then fades out on its last
+/// picture.
+class Curtain
 {
 public:
-    Growth(const SplashConfig &config, Mondrian::Ui &ui, Window::WindowContext &window)
-        : _ui(ui), _window(window), _colors{.petal = config.background, .edge = config.growEdge},
-          _length(config.growSeconds)
+    /// Empty, logged, when @p file is no movie that loads.
+    [[nodiscard]] static std::optional<Curtain> Load(Mondrian::Ui &ui, UiMovies &movies, std::string_view file)
     {
-        // The last that loads, as in the launch window.
-        for (std::size_t i = config.launchScreens.size(); i > 0 && _card == nullptr; --i)
+        const Mondrian::Sprite sprite = ui.TextureSprite(file);
+        const Movie::MovieFile *const movie = movies.MovieIn(sprite.texture);
+        if (movie == nullptr)
         {
-            _card = LoadEntry(ui, _world, config.launchScreens[i - 1]);
+            Core::Log::Error("Start-up: the transition '{}' is no movie that loads, so petals grow instead.", file);
+            return std::nullopt;
+        }
+        return Curtain{movies, *movie, sprite};
+    }
+
+    [[nodiscard]] bool HasEnded() const { return _position >= _seconds; }
+    [[nodiscard]] bool IsGone() const { return Opacity() <= 0.f; }
+    /// Whether nothing behind it shows.
+    [[nodiscard]] bool HidesAll() const
+    {
+        return HasEnded() || (_start == CurtainStart::FadeIn && _position >= SplashTimeline::kFadeSeconds);
+    }
+
+    /// Moves on by a frame of @p seconds, and starts it the first time.
+    void Advance(double seconds)
+    {
+        if (!_started)
+        {
+            _started = true;
+            _movies->PlayOnceNext(_sprite.texture);
+        }
+        if (const std::optional<double> position = _movies->PositionIn(_sprite.texture, Clock::now()))
+        {
+            _position = *position;
+            return;
+        }
+        _waited += seconds;
+        if (_waited >= kLongestMovieWait)
+        {
+            _position = _seconds + SplashTimeline::kFadeSeconds;
         }
     }
 
-    [[nodiscard]] bool IsValid() const { return _card != nullptr; }
-    [[nodiscard]] bool IsDone() const { return Progress() >= kBloomEnd; }
-    [[nodiscard]] bool CoversWindow() const { return Progress() >= 1.0; }
-    /// Whether the game's window has long been showing what the launch window does.
-    [[nodiscard]] bool CoversLaunchWindow() const { return _shownFor >= kOverlapSeconds; }
-    [[nodiscard]] const Mondrian::DrawList &Petals() const { return _petals; }
-    [[nodiscard]] const Mondrian::DrawList &Lines() const { return _lines; }
-
-    void Advance(double seconds)
+    /// Adds it to @p list, which is finalized with it, over all of @p area.
+    void Draw(Mondrian::DrawList &list, Mondrian::Extent area)
     {
-        _shownFor += std::min(seconds, kLongestGrowStep);
-        const Window::WindowSize size = _window.GetFramebufferSize();
-        const Mondrian::Extent area{.width = static_cast<uint32_t>(std::max(size.Width, 1)),
-                                    .height = static_cast<uint32_t>(std::max(size.Height, 1))};
-        PlaceCard(area);
-        _petals.Clear();
-        DrawPetals(_petals, area, _colors, Progress());
-        _petals.Finalize();
-        _lines.Clear();
-        DrawPetalLines(_lines, area, _colors, Progress());
-        _lines.Finalize();
+        if (_started && !IsGone())
+        {
+            const float width = static_cast<float>(_sprite.width);
+            const float height = static_cast<float>(_sprite.height);
+            const float across = static_cast<float>(area.width);
+            const float down = static_cast<float>(area.height);
+            const float scale = std::max(across / width, down / height);
+            list.SetOpacity(Opacity());
+            list.Quad({.x = (across - width * scale) / 2.f,
+                       .y = (down - height * scale) / 2.f,
+                       .width = width * scale,
+                       .height = height * scale})
+                .Texture(_sprite.texture, {.x = 0.f, .y = 0.f, .width = 1.f, .height = 1.f});
+        }
+        list.Finalize();
+        _movies->NoteDrawn(list);
     }
 
 private:
+    Curtain(UiMovies &movies, const Movie::MovieFile &movie, const Mondrian::Sprite &sprite)
+        : _movies(&movies), _sprite(sprite), _seconds(movie.seconds),
+          _start(movie.format == Movie::MovieFormat::Mpeg ? CurtainStart::FadeIn : CurtainStart::AtOnce)
+    {
+    }
+
+    [[nodiscard]] float Opacity() const { return CurtainOpacity(_position, _seconds, _start); }
+
+    UiMovies *_movies;
+    Mondrian::Sprite _sprite;
+    double _seconds;
+    double _position = 0.0;
+    double _waited = 0.0; ///< For its first picture.
+    CurtainStart _start;
+    bool _started = false;
+};
+
+} // namespace
+
+/// The last launch screen in the game's window, where the launch window has it,
+/// and what comes to cover the window: a flower that opens behind it, or the
+/// game's own movie over it.
+class StartupScreens::Growth
+{
+public:
+    Growth(const SplashConfig &config, Mondrian::Ui &ui, UiMovies &movies, Window::WindowContext &window)
+        : _ui(ui), _window(window), _colors{.petal = config.background, .edge = config.growEdge},
+          _length(config.growSeconds)
+    {
+        if (!config.transition.View().empty())
+        {
+            _curtain = Curtain::Load(ui, movies, config.transition.View());
+        }
+        // The last that loads, as in the launch window, whose movie goes on here.
+        for (std::size_t i = config.launchScreens.size(); i > 0 && _card == nullptr; --i)
+        {
+            _card = LoadEntry(ui, _world, movies, config.launchScreens[i - 1], VideoSize::Own).screen;
+        }
+    }
+
+    [[nodiscard]] bool IsValid() const { return _card != nullptr && (_curtain || _length > 0.0); }
+    [[nodiscard]] bool IsDone() const { return _curtain ? _curtain->IsGone() : Progress() >= kBloomEnd; }
+    [[nodiscard]] bool CoversWindow() const { return _curtain ? _curtain->HasEnded() : Progress() >= 1.0; }
+    /// Whether the game's window has long been showing what the launch window does.
+    [[nodiscard]] bool CoversLaunchWindow() const { return _shownFor >= kOverlapSeconds; }
+    [[nodiscard]] const Mondrian::DrawList &BehindUi() const { return _behind; }
+    [[nodiscard]] const Mondrian::DrawList &OverUi() const { return _over; }
+
+    void Advance(double seconds)
+    {
+        const double step = std::min(seconds, kLongestGrowStep);
+        _shownFor += step;
+        const Window::WindowSize size = _window.GetFramebufferSize();
+        const Mondrian::Extent area{.width = static_cast<uint32_t>(std::max(size.Width, 1)),
+                                    .height = static_cast<uint32_t>(std::max(size.Height, 1))};
+        _behind.Clear();
+        _over.Clear();
+        if (_curtain)
+        {
+            DrawCurtain(area, step);
+            return;
+        }
+        PlaceCard(area, BloomCardScale(Progress()), BloomCardOpacity(Progress()));
+        DrawPetals(_behind, area, _colors, Progress());
+        _behind.Finalize();
+        DrawPetalLines(_over, area, _colors, Progress());
+        _over.Finalize();
+    }
+
+private:
+    void DrawCurtain(Mondrian::Extent area, double step)
+    {
+        if (CoversLaunchWindow())
+        {
+            _curtain->Advance(step);
+        }
+        PlaceCard(area, 1.f, _curtain->HidesAll() ? 0.f : 1.f);
+        if (_curtain->HasEnded())
+        {
+            // What it fades out over where there is no splash screen.
+            _behind
+                .Quad({.x = 0.f,
+                       .y = 0.f,
+                       .width = static_cast<float>(area.width),
+                       .height = static_cast<float>(area.height)})
+                .Fill(_colors.petal);
+        }
+        _behind.Finalize();
+        _curtain->Draw(_over, area);
+    }
+
     [[nodiscard]] double Progress() const
     {
         return std::clamp((_shownFor - kOverlapSeconds) / _length, 0.0, kBloomEnd);
@@ -599,14 +857,14 @@ private:
 
     /// In the middle, a UI pixel being one of the desktop's, as in the launch
     /// window, rather than the share of the window's height it is in the game.
-    void PlaceCard(Mondrian::Extent area)
+    void PlaceCard(Mondrian::Extent area, float scale, float opacity)
     {
         const float uiPixel = Mondrian::UiScale(area, _ui.GetUserScale(), _ui.GetScaleMatch());
         _card->SetAttach({Mondrian::Alignment::Center, Mondrian::Alignment::Center});
         _card->SetAnchor({.x = static_cast<float>(area.width) / 2.f, .y = static_cast<float>(area.height) / 2.f},
                          /*keepOnScreen=*/ false);
-        _card->SetScale(_window.ContentScale() / uiPixel * BloomCardScale(Progress()));
-        _card->SetOpacity(BloomCardOpacity(Progress()));
+        _card->SetScale(_window.ContentScale() / uiPixel * scale);
+        _card->SetOpacity(opacity);
         if (!_card->IsShown())
         {
             _card->Show();
@@ -617,8 +875,10 @@ private:
     Window::WindowContext &_window;
     NoWorld _world;
     std::unique_ptr<Mondrian::Screen> _card;
-    Mondrian::DrawList _petals;
-    Mondrian::DrawList _lines;
+    /// Empty when the flower grows.
+    std::optional<Curtain> _curtain;
+    Mondrian::DrawList _behind;
+    Mondrian::DrawList _over;
     BloomColors _colors;
     double _length;
     double _shownFor = 0.0;
@@ -626,14 +886,14 @@ private:
 
 // ---------------------------------------------------------------------------
 
-StartupScreens::StartupScreens(SplashConfig config, const std::string &title)
+StartupScreens::StartupScreens(SplashConfig config, const std::string &title, const Core::AssetProvider *content)
     : _config(std::move(config)), _log(std::make_shared<LastLogLine>())
 {
     _status.message = Core::InternedString{_config.messages.starting.View()};
     Core::GetLogger().AddSink(_log);
     if (!_config.launchScreens.empty())
     {
-        _launch = LaunchScreens::Open(_config.launchScreens, title, _status);
+        _launch = LaunchScreens::Open(_config.launchScreens, title, _status, content);
     }
 }
 
@@ -693,12 +953,26 @@ void StartupScreens::KeepAlive()
     }
 }
 
-void StartupScreens::UseGameWindow(Window::WindowContext &window, Mondrian::Ui &ui)
+void StartupScreens::UseSounds(Audio::SoundOutput *sounds)
+{
+    if (_launch != nullptr)
+    {
+        _launch->UseSounds(sounds);
+    }
+}
+
+void StartupScreens::UseGameWindow(Window::WindowContext &window, Mondrian::Ui &ui, UiMovies &movies)
 {
     _window = &window;
     _ui = &ui;
+    _movies = &movies;
     ui.RegisterSource(_status);
-    _screens = std::make_unique<GameScreens>(_config, ui, window);
+    _screens = std::make_unique<GameScreens>(_config, ui, movies, window);
+}
+
+bool StartupScreens::WantsToGrow() const
+{
+    return _launch != nullptr && (_config.growSeconds > 0.f || !_config.transition.View().empty());
 }
 
 void StartupScreens::GrowIntoWindow()
@@ -707,7 +981,7 @@ void StartupScreens::GrowIntoWindow()
     {
         return;
     }
-    _growth = std::make_unique<Growth>(_config, *_ui, *_window);
+    _growth = std::make_unique<Growth>(_config, *_ui, *_movies, *_window);
     if (!_growth->IsValid())
     {
         _growth.reset();
@@ -719,14 +993,14 @@ bool StartupScreens::CoversWindow() const
     return _growth->CoversWindow();
 }
 
-const Mondrian::DrawList &StartupScreens::Petals() const
+const Mondrian::DrawList &StartupScreens::BehindUi() const
 {
-    return _growth->Petals();
+    return _growth->BehindUi();
 }
 
-const Mondrian::DrawList &StartupScreens::PetalLines() const
+const Mondrian::DrawList &StartupScreens::OverUi() const
 {
-    return _growth->Lines();
+    return _growth->OverUi();
 }
 
 void StartupScreens::OpenWindow()
@@ -737,6 +1011,7 @@ void StartupScreens::OpenWindow()
         _screens->Open();
         return;
     }
+    _launch->HandMoviesTo(*_movies);
     _window->ShowBare();
 }
 

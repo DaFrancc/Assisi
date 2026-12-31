@@ -140,7 +140,8 @@ void GameApp::OnBeforePresentation()
     SplashConfig screens = SplashConfig::Load();
     if (screens.ShowsAnything())
     {
-        _startup = std::make_unique<StartupScreens>(std::move(screens), std::string{GetConfig().title.View()});
+        _startup =
+            std::make_unique<StartupScreens>(std::move(screens), std::string{GetConfig().title.View()}, GetContent());
     }
 }
 
@@ -160,9 +161,8 @@ std::optional<Application::OpeningPicture> GameApp::Opening() const
     {
         return std::nullopt;
     }
-    return OpeningPicture{.behindUi = &_startup->Petals(),
-                          .overUi = &_startup->PetalLines(),
-                          .seeThrough = !_startup->CoversWindow()};
+    return OpeningPicture{
+        .behindUi = &_startup->BehindUi(), .overUi = &_startup->OverUi(), .seeThrough = !_startup->CoversWindow()};
 }
 
 std::function<void()> GameApp::WhileStarting()
@@ -171,6 +171,7 @@ std::function<void()> GameApp::WhileStarting()
     {
         return {};
     }
+    _startup->UseSounds(GetMixer());
     _startup->SetStage(StartupStage::Graphics);
     return [this] { _startup->KeepAlive(); };
 }
@@ -282,7 +283,7 @@ bool GameApp::OpenLevel(const std::string &path)
         _world = _worlds.LoadLevel(path);
         return _world != nullptr;
     }
-    _startup->UseGameWindow(GetWindow(), *GetUi());
+    _startup->UseGameWindow(GetWindow(), *GetUi(), GetUiMovies());
     if (GetWindow().IsSeeThrough() && Render::RenderSystem::GetVulkanContext()->CanSeeThrough())
     {
         _startup->GrowIntoWindow();

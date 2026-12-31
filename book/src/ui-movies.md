@@ -11,6 +11,9 @@ file does, in the `texture` attribute:
 It starts from its beginning when it appears on screen, plays over and over,
 and stops when nothing on screen shows it.
 
+A movie can also be one of the [start-up screens](startup-screens.md#using-a-movie),
+which can play it just once.
+
 ## Which format to use
 
 | Format | Sound | See-through parts | Good for |

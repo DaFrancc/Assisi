@@ -52,4 +52,17 @@ float SplashTimeline::Opacity() const
     return static_cast<float>(std::clamp(fromAnEnd / fade, 0.0, 1.0));
 }
 
+float CurtainOpacity(double position, double seconds, CurtainStart start)
+{
+    // The least that is drawn, and too little to be seen.
+    constexpr double kBarely = 1.0 / 512.0;
+    const double left = seconds + SplashTimeline::kFadeSeconds - position;
+    if (left <= 0.0)
+    {
+        return 0.f;
+    }
+    const double fadedIn = start == CurtainStart::FadeIn ? position / SplashTimeline::kFadeSeconds : 1.0;
+    return static_cast<float>(std::clamp(std::min(fadedIn, left / SplashTimeline::kFadeSeconds), kBarely, 1.0));
+}
+
 } // namespace Assisi::App

@@ -260,7 +260,8 @@ protected:
     [[nodiscard]] virtual std::optional<OpeningPicture> Opening() const { return std::nullopt; }
 
     /// @brief What the main thread calls over and over while it waits for
-    /// pipelines to build, or empty to have it help build them.
+    /// pipelines to build, or empty to have it help build them. Asked when the
+    /// audio is already open.
     [[nodiscard]] virtual std::function<void()> WhileStarting() { return {}; }
 
     virtual void OnStart() = 0;
@@ -373,6 +374,10 @@ protected:
     /// @brief What sounds are started and stopped through, or null in a headless
     /// process, which has no audio. Bus volumes go through GetPlayerSettings.
     [[nodiscard]] Audio::SoundOutput *GetMixer() const { return _mixer.get(); }
+
+    /// @brief What assets are read through, or null when only the engine's own
+    /// readers are used. See LoadAssetsFrom.
+    [[nodiscard]] const Core::AssetProvider *GetContent() const { return _content; }
 
     /// @brief The movies the UI shows, none of them in a headless process.
     [[nodiscard]] UiMovies &GetUiMovies() { return _uiMovies; }

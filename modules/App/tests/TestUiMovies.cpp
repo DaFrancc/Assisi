@@ -7,6 +7,7 @@
 #include <Assisi/App/UiMovies.hpp>
 #include <Assisi/Audio/BusLayout.hpp>
 #include <Assisi/Movie/Movie.hpp>
+#include <Assisi/Movie/MovieReader.hpp>
 
 #include <doctest/doctest.h>
 
@@ -50,6 +51,21 @@ std::shared_ptr<const Movie::MovieFile> Fixture(std::string_view name)
     std::expected<Movie::MovieFile, Core::AssetError> movie = Movie::ReadMovie(std::as_bytes(std::span{chars}));
     REQUIRE(movie.has_value());
     return std::make_shared<const Movie::MovieFile>(std::move(*movie));
+}
+
+/// The last picture of the fixture @p name.
+std::vector<unsigned char> LastPicture(std::string_view name)
+{
+    const std::shared_ptr<const Movie::MovieFile> movie = Fixture(name);
+    const std::unique_ptr<Movie::MovieReader> reader = Movie::OpenMovie(*movie);
+    REQUIRE(reader != nullptr);
+    // Copied as it goes, since nothing is left to copy after the end.
+    Image::DecodedImage picture;
+    while (reader->Next())
+    {
+        reader->CopyTo(picture);
+    }
+    return picture.mips.front();
 }
 
 Mondrian::DrawList Drawing(Mondrian::TextureId texture)
@@ -285,4 +301,163 @@ TEST_CASE("UI movies: without a device a movie plays silently")
     }
     CHECK(shown.LastWidth() == kMovieWidth);
     CHECK(shown.sounds.claimed == 0);
+}
+
+TEST_CASE("UI movies: one that plays once holds its last picture, and starts over the time after")
+{
+    Shown shown{"silent.mpg"};
+    const std::chrono::duration<double> length{shown.movies.MovieIn(kMovie)->seconds};
+    const Clock::duration almost = std::chrono::duration_cast<Clock::duration>(length) - kPictureTime / 2;
+    const Clock::duration after = almost + kPictureTime;
+    const std::vector<unsigned char> last = LastPicture("silent.mpg");
+    const std::function<bool()> showsLast = [&shown, &last] { return shown.pictures.back().mips.front() == last; };
+
+    shown.movies.PlayOnceNext(kMovie);
+    const Clock::time_point start = Clock::now();
+    REQUIRE(shown.DrawUntil(kMovie, start, [&shown] { return shown.LastWidth() == kMovieWidth; }));
+    const std::vector<unsigned char> first = shown.pictures.back().mips.front();
+    REQUIRE(first != last);
+    REQUIRE(shown.DrawUntil(kMovie, start + almost, showsLast));
+    const std::size_t held = shown.pictures.size();
+    std::this_thread::sleep_for(50ms);
+    shown.Draw(kMovie, start + after);
+    shown.Draw(kMovie, start + 1h);
+    CHECK(shown.pictures.size() == held);
+
+    shown.Draw(kOther, start);
+    const Clock::time_point again = Clock::now();
+    REQUIRE(shown.DrawUntil(kMovie, again, [&shown] { return shown.LastWidth() == kMovieWidth; }));
+    REQUIRE(shown.DrawUntil(kMovie, again + almost, showsLast));
+    CHECK(shown.DrawUntil(kMovie, again + after,
+                          [&shown, &first] { return shown.pictures.back().mips.front() == first; }));
+}
+
+TEST_CASE("UI movies: the sound of one that plays once does not start over")
+{
+    Shown shown{"tone.mpg"};
+    shown.movies.PlayOnceNext(kMovie);
+    REQUIRE(shown.DrawUntil(kMovie, Clock::now(), [&shown] { return shown.sounds.played == 1; }));
+    CHECK_FALSE(shown.sounds.loops);
+}
+
+TEST_CASE("UI movies: when a device opens while a movie plays, the sound joins in where the picture is")
+{
+    for (const bool once : {false, true})
+    {
+        Shown shown{"tone.mpg"};
+        const double length = shown.movies.MovieIn(kMovie)->seconds;
+        if (once)
+        {
+            shown.movies.PlayOnceNext(kMovie);
+        }
+        const Clock::time_point start = Clock::now();
+        const Clock::time_point giveUp = start + kPatience;
+        while (shown.LastWidth() != kMovieWidth && Clock::now() < giveUp)
+        {
+            shown.movies.NoteDrawn(Drawing(kMovie));
+            shown.movies.Update(start, nullptr);
+            std::this_thread::sleep_for(1ms);
+        }
+        REQUIRE(shown.LastWidth() == kMovieWidth);
+        const std::chrono::milliseconds wait{static_cast<std::int64_t>(length * 500.0)};
+        shown.Draw(kMovie, start + wait);
+        CHECK(shown.sounds.played == 1);
+        CHECK(shown.sounds.start == doctest::Approx(length / 2.0).epsilon(0.01));
+    }
+}
+
+TEST_CASE("UI movies: a device that opens after a movie has played once plays none of its sound")
+{
+    Shown shown{"tone.mpg"};
+    const double length = shown.movies.MovieIn(kMovie)->seconds;
+    shown.movies.PlayOnceNext(kMovie);
+    const Clock::time_point start = Clock::now();
+    const Clock::time_point giveUp = start + kPatience;
+    while (shown.LastWidth() != kMovieWidth && Clock::now() < giveUp)
+    {
+        shown.movies.NoteDrawn(Drawing(kMovie));
+        shown.movies.Update(start, nullptr);
+        std::this_thread::sleep_for(1ms);
+    }
+    REQUIRE(shown.LastWidth() == kMovieWidth);
+    shown.Draw(kMovie, start + std::chrono::milliseconds{static_cast<std::int64_t>(length * 1000.0) + 100});
+    CHECK(shown.sounds.claimed == 0);
+}
+
+TEST_CASE("UI movies: another UI goes on with what one plays, with the same picture and the same sound")
+{
+    constexpr Mondrian::TextureId kThere{3};
+    Shown from{"tone.mpg"};
+    std::vector<Image::DecodedImage> pictures;
+    App::UiMovies to{[&pictures](Mondrian::TextureId, const Image::DecodedImage &picture)
+                     { pictures.push_back(picture); }};
+    to.Add(kThere, kMovieAsset, Fixture("tone.mpg"));
+
+    const Clock::time_point start = Clock::now();
+    REQUIRE(from.DrawUntil(kMovie, start, [&from] { return from.sounds.played == 1; }));
+    const std::vector<unsigned char> shown = from.pictures.back().mips.front();
+    to.TakeOver(from.movies);
+    CHECK(pictures.back().mips.front() == shown);
+    CHECK_FALSE(from.movies.PositionIn(kMovie, start + 1s).has_value());
+    CHECK(to.PositionIn(kThere, start + 1s) == doctest::Approx(1.0));
+
+    // The first has nothing left to stop, and the second starts no other sound.
+    from.Draw(kOther, start);
+    CHECK(from.sounds.stopped == 0);
+    const std::uint32_t held = from.sounds.held;
+    to.NoteDrawn(Drawing(kThere));
+    to.Update(start, &from.sounds);
+    CHECK(from.sounds.claimed == 1);
+    CHECK(from.sounds.held == held + 1);
+    to.Update(start, &from.sounds);
+    CHECK(from.sounds.stopped == 1);
+
+    // Drawn again, the first plays anew and has a sound of its own.
+    CHECK(from.DrawUntil(kMovie, start, [&from] { return from.sounds.played == 2; }));
+}
+
+TEST_CASE("UI movies: what the other UI does not have stays where it is")
+{
+    Shown from{"tone.mpg"};
+    App::UiMovies to{[](Mondrian::TextureId, const Image::DecodedImage &) {}};
+    const Clock::time_point start = Clock::now();
+    REQUIRE(from.DrawUntil(kMovie, start, [&from] { return from.sounds.played == 1; }));
+    to.TakeOver(from.movies);
+    CHECK(from.movies.PositionIn(kMovie, start).has_value());
+    from.Draw(kOther, start);
+    CHECK(from.sounds.stopped == 1);
+}
+
+TEST_CASE("UI movies: a UI whose movie was taken over goes on showing each new picture of it")
+{
+    constexpr Mondrian::TextureId kThere{3};
+    Shown from{"silent.mpg"};
+    std::vector<Image::DecodedImage> pictures;
+    App::UiMovies to{[&pictures](Mondrian::TextureId, const Image::DecodedImage &picture)
+                     { pictures.push_back(picture); }};
+    to.Add(kThere, kMovieAsset, Fixture("silent.mpg"));
+    const Clock::time_point start = Clock::now();
+    REQUIRE(from.DrawUntil(kMovie, start, [&from] { return from.LastWidth() == kMovieWidth; }));
+    to.TakeOver(from.movies);
+
+    const std::size_t before = pictures.size();
+    const Clock::time_point giveUp = Clock::now() + kPatience;
+    while (pictures.size() == before && Clock::now() < giveUp)
+    {
+        std::this_thread::sleep_for(1ms);
+        to.NoteDrawn(Drawing(kThere));
+        to.Update(start + kPictureTime + 1ms, nullptr);
+    }
+    REQUIRE(pictures.size() > before);
+    const std::size_t shown = from.pictures.size();
+    from.movies.Mirror(to);
+    CHECK(from.pictures.size() == shown + 1);
+    CHECK(from.pictures.back().mips.front() == pictures.back().mips.front());
+    CHECK(from.movies.ChangedIn(Drawing(kMovie)));
+
+    to.NoteDrawn(Drawing(kThere));
+    to.Update(start + kPictureTime + 1ms, nullptr);
+    from.movies.Mirror(to);
+    CHECK(from.pictures.size() == shown + 1);
+    CHECK_FALSE(from.movies.ChangedIn(Drawing(kMovie)));
 }

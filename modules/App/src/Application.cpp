@@ -184,10 +184,9 @@ bool Application::Initialize()
     if (!_headless)
     {
         OnBeforePresentation();
-        if (!InitializePresentation())
-        {
-            return false;
-        }
+        // Before the graphics, which can take many seconds, so that what a player
+        // sees meanwhile can be heard.
+        InitializeAudio();
     }
 
     // After the mixer exists, so the saved volumes reach it; a headless process
@@ -195,6 +194,11 @@ bool Application::Initialize()
     _playerSettings.emplace(_options, _mixer.get(), _audioContext ? &*_audioContext : nullptr,
                             _audioDevice ? &*_audioDevice : nullptr);
     _playerSettings->ApplyAudio();
+
+    if (!_headless && !InitializePresentation())
+    {
+        return false;
+    }
 
     _initialized = true;
     return true;
@@ -470,8 +474,6 @@ bool Application::InitializePresentation()
             vulkanContext->SetPassTimingEnabled(true);
         }
     }
-
-    InitializeAudio();
 
     _presentationInitialized = true;
     return true;
