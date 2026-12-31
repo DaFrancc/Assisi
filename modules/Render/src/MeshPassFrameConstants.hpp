@@ -65,11 +65,11 @@ struct MeshPassFrameConstants
     /// every cascade whose texels are small enough,
     /// y = the fraction of each cascade spent fading into the next,
     /// z = the penumbra cap over the filter's radius, which the shader divides
-    /// by a cascade's depth range to get the widest step that cascade may use,
+    /// by a cascade's width to get the widest step that cascade may use,
     /// w = the sun's penumbra per world unit of blocker distance over the same
     /// radius, which the shader multiplies by the distance it reads out of the
-    /// map to get the step the scene actually calls for. The cascade's depth
-    /// range cancels in that product, which is why no cascade term appears.
+    /// map to get the step the scene actually calls for. The cascade's size
+    /// cancels in that product, which is why no cascade term appears.
     glm::vec4 shadowParams;
     /// The sun's contact-hardening constants (see SunPcssConstants): x = its
     /// penumbra UV per unit of depth, y = the reach cap in UV, z = one texel of
@@ -88,8 +88,8 @@ struct MeshPassFrameConstants
     /// One record per cascade: x = the distance from the camera it ends at (what the
     /// shader selects on), y = its constant depth bias already in the [0, 1]
     /// depth the shader compares in, z = its normal offset in world units,
-    /// w = the world span of its depth range, which is also how wide its ortho
-    /// box is, and what the tap-step cap above is divided by to reach a step.
+    /// w = how wide its ortho box is, in world units, which is what the tap-step
+    /// cap above is divided by to reach a step.
     /// Both biases are scaled CPU-side by that cascade's texel size,
     /// which is why one setting holds across cascades whose texels differ by an
     /// order of magnitude (see CascadeDepthBiasNdc).

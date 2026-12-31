@@ -18,6 +18,10 @@
 
 layout(binding = 7) uniform texture2DArray uShadowCascades;
 
+// How much deeper a map is than it is wide. Must match
+// Render::kSunDepthPerWidth.
+const float kSunDepthPerWidth = 8.0;
+
 // Where @p worldPos lands in @p cascade's map: UV in xy, comparison depth in z.
 // The cascade projection is orthographic, so this is affine.
 vec3 ShadowCoord(uint cascade, vec3 worldPos)
@@ -41,8 +45,8 @@ vec3 ShadowCoordDelta(uint cascade, vec3 dWorld)
 vec2 CascadeReceiverSlope(uint cascade, vec3 N)
 {
     vec3 first = ReceiverTangent(N);
-    // A texel of depth is a texel of UV in an orthographic cascade.
-    return ReceiverPlaneSlope(ShadowCoordDelta(cascade, first), ShadowCoordDelta(cascade, cross(N, first)), 1.0);
+    return ReceiverPlaneSlope(ShadowCoordDelta(cascade, first), ShadowCoordDelta(cascade, cross(N, first)),
+                              1.0 / kSunDepthPerWidth);
 }
 
 // How lit a tap at @p tapUv is for @p receiver.

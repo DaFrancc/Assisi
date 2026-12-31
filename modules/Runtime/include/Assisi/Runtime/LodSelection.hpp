@@ -175,6 +175,18 @@ struct LodReport
                                              const Geometry::BoundingSphere &worldSphere, uint32_t level,
                                              const LodView &view, const LodSettings &settings);
 
+/// @brief A sun shadow view, as far as choosing a caster's level goes.
+struct ShadowLodView
+{
+    /// World units across. Zero draws every caster at the camera's level.
+    float extent = 0.f;
+    /// How far the camera may come while the view's casters stay in its map at
+    /// the level they are drawn at now. Zero for a view drawn every frame.
+    float cameraMoves = 0.f;
+    /// The nearest distance from the camera the map is read at.
+    float readFrom = 0.f;
+};
+
 /// @brief The level each entity drew at last, and the settings selection reads.
 ///
 /// The remembered level is what hysteresis needs and the only state selection
@@ -239,28 +251,29 @@ public:
     /// second opinion about it.
     [[nodiscard]] uint32_t Remembered(ECS::Entity entity) const;
 
-    /// @brief The width, in world units, of each shadow view the sun's gather
-    ///        classifies casters against this frame.
+    /// @brief Each shadow view the sun's gather classifies casters against this
+    ///        frame.
     ///
     /// Entry i is the view bit i of a caster's mask names, so this is set where
     /// those views' volumes are built and in the same order. Per frame rather
     /// than per call for the reason @ref BeginFrame is: the views are the
     /// frame's, and every caster is measured against the same ones.
-    void SetShadowViews(std::span<const float> extents) { _shadowViewExtents.assign(extents.begin(), extents.end()); }
-    [[nodiscard]] size_t ShadowViewCount() const { return _shadowViewExtents.size(); }
+    void SetShadowViews(std::span<const ShadowLodView> views) { _shadowViews.assign(views.begin(), views.end()); }
+    [[nodiscard]] size_t ShadowViewCount() const { return _shadowViews.size(); }
 
-    /// @brief Which shadow views draw @p entity one level coarser than
-    ///        @p drawnLevel, the level the camera draws it at; the rest draw at it.
+    /// @brief The level shadow view @p view, an entry of @ref SetShadowViews,
+    ///        draws @p entity at when the camera draws it at @p drawnLevel.
     ///
-    /// Bit i is entry i of @ref SetShadowViews. A view with no extent draws at
-    /// @p drawnLevel. One level is the most a view can differ by, so the mask is
-    /// the whole answer.
+    /// SelectShadowLodLevel from the finest level the camera will draw it at
+    /// while the map is kept, so a shadow is never left coarser than the mesh it
+    /// falls on by more than that allows.
     ///
     /// A pinned entity draws its pin in every view: the pin is looking at that
     /// level, and a shadow cast by another one would be part of the picture that
     /// is not.
-    [[nodiscard]] uint32_t CoarserShadowViews(ECS::Entity entity, std::span<const Geometry::LodRange> lods,
-                                              const Geometry::BoundingSphere &worldSphere, uint32_t drawnLevel) const;
+    [[nodiscard]] uint32_t ShadowLevel(ECS::Entity entity, std::span<const Geometry::LodRange> lods,
+                                       const Geometry::BoundingSphere &worldSphere, uint32_t drawnLevel,
+                                       size_t view) const;
 
     /// @brief Draw @p entity at @p level whatever it measures, or release the pin
     ///        with a negative @p level.
@@ -310,7 +323,7 @@ private:
 
     LodSettings _settings;
     LodView _view;
-    std::vector<float> _shadowViewExtents;
+    std::vector<ShadowLodView> _shadowViews;
     std::vector<Slot> _levels;
     bool _holdsDeadBand = true;
 

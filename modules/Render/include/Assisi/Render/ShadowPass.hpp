@@ -83,6 +83,8 @@ public:
     struct Stats
     {
         std::uint32_t cascades = 0;  ///< Cascades rendered (0 when inactive).
+        /// How many of those slid over and were drawn only where that uncovered them.
+        std::uint32_t cascadesScrolled = 0;
         /// Cascades that kept the depth they already held. On a still scene with
         /// a fixed sun this is every cascade and @ref cascades is zero, which is
         /// the reading the pay-for-what-you-place gate is taken from.
@@ -112,7 +114,8 @@ public:
     /// Each cascade is two slices. The still layer holds the still casters'
     /// depth and nothing else; the slice the shader reads is that depth with
     /// the moving casters drawn over it. A rebaked still layer is written whole
-    /// into the read slice; otherwise, where the movers last stood is written
+    /// into the read slice, except that one sliding over is copied there first,
+    /// finished there, and written back; otherwise, where the movers last stood is written
     /// back from the still layer before they are drawn where they stand now.
     ///
     /// @p casters must be sorted by ShadowGeometryKey — consecutive items with
@@ -179,8 +182,23 @@ public:
     /// @brief Write back from the still layer every tile of @p cascade's read
     /// slice a mover was last drawn into, and forget them.
     void RestoreMoverTiles(nvrhi::ICommandList *commandList, std::uint32_t cascade) const;
-    /// @brief Write @p cascade's still depth over @p region of its read slice.
-    void RestoreStillDepth(nvrhi::ICommandList *commandList, std::uint32_t cascade, const nvrhi::Rect &region) const;
+    /// @brief Which of a cascade's two slices a copy is into, from the other.
+    enum class CopyTo : std::uint8_t
+    {
+        Read,
+        Still,
+    };
+
+    /// @brief Write one of @p cascade's slices over @p region of the other,
+    /// taken from where @p scroll says.
+    void CopyDepth(nvrhi::ICommandList *commandList, CopyTo to, std::uint32_t cascade, const nvrhi::Rect &region,
+                   const ShadowScroll &scroll) const;
+    /// @brief Wait for everything drawn into @p depth before it is read.
+    static void BeginReading(nvrhi::ICommandList *commandList, nvrhi::ITexture *depth);
+    /// @brief Fill _scratchTargets with a view for each still layer @p plan
+    /// draws whole, cleared, and for each part one that slid over is missing;
+    /// and _stillCasters' masks with the views their maps became.
+    void AddStillTargets(nvrhi::ICommandList *commandList, const SunShadowCadencePlan &plan) const;
     /// @brief Note the tiles this frame's movers were drawn into, for each
     /// cascade @p movingRedraw names.
     void RecordMoverTiles(const CascadeFit &fit, std::span<const std::uint32_t> movingRedraw) const;
@@ -204,14 +222,15 @@ public:
     // which the read slices above are put back from. Empty while inactive.
     nvrhi::TextureHandle _stillTexture;
     std::vector<nvrhi::FramebufferHandle> _stillFramebuffers;
-    // What writes the still depth back into a read slice (RestoreStillDepth).
-    // A draw rather than a copy: a copy moves both arrays to transfer layouts,
-    // which on a GPU that compresses depth costs a pass over the whole array
-    // every frame anything moves.
+    // What writes one array's depth into the other (CopyDepth). A draw rather
+    // than a copy: a copy moves both arrays to transfer layouts, which on a GPU
+    // that compresses depth costs a pass over the whole array every frame
+    // anything moves.
     nvrhi::ShaderHandle _restoreVertexShader;
     nvrhi::ShaderHandle _restorePixelShader;
     nvrhi::BindingLayoutHandle _restoreLayout;
-    nvrhi::BindingSetHandle _restoreSet;
+    nvrhi::BindingSetHandle _restoreSet; // reads the still layers
+    nvrhi::BindingSetHandle _keepSet;    // reads the read slices
     nvrhi::GraphicsPipelineHandle _restorePipeline;
 
     SunShadowSettings _settings;

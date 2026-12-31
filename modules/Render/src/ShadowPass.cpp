@@ -7,6 +7,8 @@
 #include <Assisi/Render/ShaderModule.hpp>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 
 namespace Assisi::Render
 {
@@ -17,8 +19,11 @@ struct RestorePush
 {
     std::uint32_t cascade = 0;
     std::uint32_t padding0 = 0;
-    std::uint32_t padding1 = 0;
-    std::uint32_t padding2 = 0;
+    /// Where in the source a texel's depth is, from its own place.
+    glm::ivec2 texels{0};
+    /// What is taken off that depth.
+    float depth = 0.f;
+    std::array<std::uint32_t, 3> padding1{};
 };
 
 /// The restore draw's triangle, which covers whatever viewport it is given.
@@ -76,6 +81,7 @@ void ShadowPass::ReleaseTargets()
     _cascadeTexture = nullptr;
     _stillTexture = nullptr;
     _restoreSet = nullptr;
+    _keepSet = nullptr;
     _restorePipeline = nullptr;
     for (std::vector<std::uint8_t> &tiles : _moverTiles)
     {
@@ -202,11 +208,16 @@ bool ShadowPass::AllocateTargets(std::uint32_t layers)
         return false;
     }
 
-    nvrhi::BindingSetDesc restoreSet;
-    restoreSet.addItem(nvrhi::BindingSetItem::Texture_SRV(0, still));
-    restoreSet.addItem(nvrhi::BindingSetItem::PushConstants(0, sizeof(RestorePush)));
-    nvrhi::BindingSetHandle restoreBindings = _device->createBindingSet(restoreSet, _restoreLayout);
-    if (restoreBindings == nullptr)
+    const auto readingFrom = [this](nvrhi::ITexture *source)
+    {
+        nvrhi::BindingSetDesc set;
+        set.addItem(nvrhi::BindingSetItem::Texture_SRV(0, source));
+        set.addItem(nvrhi::BindingSetItem::PushConstants(0, sizeof(RestorePush)));
+        return _device->createBindingSet(set, _restoreLayout);
+    };
+    nvrhi::BindingSetHandle restoreBindings = readingFrom(still);
+    nvrhi::BindingSetHandle keepBindings = readingFrom(texture);
+    if (restoreBindings == nullptr || keepBindings == nullptr)
     {
         Core::Log::Error("ShadowPass: failed to create the still-depth restore binding set.");
         return false;
@@ -218,6 +229,7 @@ bool ShadowPass::AllocateTargets(std::uint32_t layers)
     _cascadeFramebuffers = std::move(cascadeFramebuffers);
     _stillFramebuffers = std::move(stillFramebuffers);
     _restoreSet = std::move(restoreBindings);
+    _keepSet = std::move(keepBindings);
     _builtLayers = layers;
     return true;
 }
@@ -271,19 +283,19 @@ bool ShadowPass::RebuildPipeline()
     return true;
 }
 
-void ShadowPass::RestoreStillDepth(nvrhi::ICommandList *commandList, std::uint32_t cascade,
-                                   const nvrhi::Rect &region) const
+void ShadowPass::CopyDepth(nvrhi::ICommandList *commandList, CopyTo to, std::uint32_t cascade,
+                           const nvrhi::Rect &region, const ShadowScroll &scroll) const
 {
     nvrhi::GraphicsState state;
     state.pipeline = _restorePipeline;
-    state.framebuffer = _cascadeFramebuffers[cascade];
-    state.bindings = {_restoreSet};
+    state.framebuffer = to == CopyTo::Read ? _cascadeFramebuffers[cascade] : _stillFramebuffers[cascade];
+    state.bindings = {to == CopyTo::Read ? _restoreSet : _keepSet};
     state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(region.minX),
                                                              static_cast<float>(region.maxX),
                                                              static_cast<float>(region.minY),
                                                              static_cast<float>(region.maxY), 0.f, 1.f));
     commandList->setGraphicsState(state);
-    const RestorePush push{.cascade = cascade};
+    const RestorePush push{.cascade = cascade, .texels = scroll.texels, .depth = scroll.depth};
     commandList->setPushConstants(&push, sizeof(push));
     nvrhi::DrawArguments triangle;
     triangle.vertexCount = kRestoreTriangleVertices;
@@ -411,21 +423,27 @@ ShadowPass::Stats ShadowPass::Render(nvrhi::ICommandList *commandList, const Sun
         }
     }
 
-    // The still layers: cleared because they are about to be redrawn, and only
-    // then — a layer this frame is keeping holds depth the fit still describes.
+    const std::int32_t side = static_cast<std::int32_t>(_builtResolution);
+    const nvrhi::Rect wholeMap(0, side, 0, side);
+    if (plan.scrolledMask != 0u)
+    {
+        ASSISI_PROFILE_GPU_SCOPE(commandList, "cascade-scroll");
+        BeginReading(commandList, _stillTexture);
+        for (std::uint32_t i = 0; i < redraw.size(); ++i)
+        {
+            if (plan.IsScrolled(redraw[i]))
+            {
+                CopyDepth(commandList, CopyTo::Read, redraw[i], wholeMap, plan.scrolls[i]);
+            }
+        }
+    }
+
+    // A map drawn whole is cleared and drawn in its still layer. One that slid
+    // over is finished where it was copied to, the slice the shader reads.
     ShadowDepthRenderer::Stats still;
     {
         ASSISI_PROFILE_GPU_SCOPE(commandList, "cascade-still");
-        _scratchTargets.clear();
-        for (const std::uint32_t cascade : redraw)
-        {
-            commandList->clearDepthStencilTexture(
-                _stillTexture, nvrhi::TextureSubresourceSet(0, 1, static_cast<nvrhi::ArraySlice>(cascade), 1), true,
-                1.0f, false, 0);
-            _scratchTargets.push_back(
-                ShadowDepthTarget{.view = CascadeShadowView(fit.cascades[cascade], cascade, _settings),
-                                  .framebuffer = _stillFramebuffers[cascade]});
-        }
+        AddStillTargets(commandList, plan);
         if (!_scratchTargets.empty())
         {
             still = _depthRenderer->Render(commandList, PipelineSet(), _scratchTargets, _stillCasters);
@@ -448,25 +466,32 @@ ShadowPass::Stats ShadowPass::Render(nvrhi::ICommandList *commandList, const Sun
         const ShadowDrawList &list = _depthRenderer->LastDrawList();
         for (std::uint32_t target = 0; target < _scratchTargets.size(); ++target)
         {
-            stats.cascadeCasters[_scratchTargets[target].view.arraySlice] = ShadowViewCasterCount(list, target);
+            stats.cascadeCasters[_scratchTargets[target].view.arraySlice] += ShadowViewCasterCount(list, target);
         }
     }
 
     // The slices the shader reads: the still depth, with the movers over it.
     {
         ASSISI_PROFILE_GPU_SCOPE(commandList, "cascade-restore");
-        const std::int32_t side = static_cast<std::int32_t>(_builtResolution);
-        // Stated outright rather than left to the binding set: nvrhi re-derives
-        // a set's barriers only when the bound sets change or something marks
-        // them dirty, and a depth clear does not. A restore whose set is
-        // already current would read the still layer with no barrier after
-        // the clear and still draw that just wrote it.
-        commandList->setTextureState(_stillTexture, nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
-        commandList->commitBarriers();
+        if (plan.scrolledMask != 0u)
+        {
+            BeginReading(commandList, _cascadeTexture);
+        }
         for (const std::uint32_t cascade : redraw)
         {
-            RestoreStillDepth(commandList, cascade, nvrhi::Rect(0, side, 0, side));
+            if (plan.IsScrolled(cascade))
+            {
+                CopyDepth(commandList, CopyTo::Still, cascade, wholeMap, ShadowScroll{});
+            }
             std::ranges::fill(_moverTiles[cascade], std::uint8_t{0});
+        }
+        BeginReading(commandList, _stillTexture);
+        for (const std::uint32_t cascade : redraw)
+        {
+            if (!plan.IsScrolled(cascade))
+            {
+                CopyDepth(commandList, CopyTo::Read, cascade, wholeMap, ShadowScroll{});
+            }
         }
         for (const std::uint32_t cascade : movingRedraw)
         {
@@ -496,6 +521,7 @@ ShadowPass::Stats ShadowPass::Render(nvrhi::ICommandList *commandList, const Sun
 
     _firstView = redraw.empty() ? moving.firstView : still.firstView;
     stats.cascades = static_cast<std::uint32_t>(redraw.size());
+    stats.cascadesScrolled = static_cast<std::uint32_t>(std::popcount(plan.scrolledMask));
     stats.cascadesKept = cascadeCount - std::min(cascadeCount, stats.cascades);
     stats.moverCascades = static_cast<std::uint32_t>(movingRedraw.size());
     stats.instances = still.instances + moving.instances;
@@ -504,6 +530,65 @@ ShadowPass::Stats ShadowPass::Render(nvrhi::ICommandList *commandList, const Sun
     stats.drawCalls = still.drawCalls + moving.drawCalls;
     stats.culled = still.culled + moving.culled;
     return stats;
+}
+
+void ShadowPass::BeginReading(nvrhi::ICommandList *commandList, nvrhi::ITexture *depth)
+{
+    // Stated outright rather than left to the binding set: nvrhi re-derives a
+    // set's barriers only when the bound sets change or something marks them
+    // dirty, and a depth clear does not. A copy whose set is already current
+    // would read the layer with no barrier after the clear and draw that just
+    // wrote it.
+    commandList->setTextureState(depth, nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
+    commandList->commitBarriers();
+}
+
+void ShadowPass::AddStillTargets(nvrhi::ICommandList *commandList, const SunShadowCadencePlan &plan) const
+{
+    // What a caster's depth may be off by when it is drawn: the slope bias at
+    // its most, and a step of the 16-bit format for the constant one.
+    constexpr float kConstantBias = 2.f / 65535.f;
+    const float depthMargin = SlopeBiasClampNdc(_settings) + kConstantBias;
+
+    _scratchTargets.clear();
+    std::array<std::uint32_t, kMaxSunShadowMaps> viewsOf{};
+    for (std::uint32_t i = 0; i < plan.redrawCount; ++i)
+    {
+        const std::uint32_t cascade = plan.redraw[i];
+        const std::uint32_t firstTarget = static_cast<std::uint32_t>(_scratchTargets.size());
+        ShadowDepthTarget target{.view = CascadeShadowView(plan.fit.cascades[cascade], cascade, _settings),
+                                 .framebuffer = _stillFramebuffers[cascade]};
+        if (plan.IsScrolled(cascade))
+        {
+            target.framebuffer = _cascadeFramebuffers[cascade];
+            const ShadowScrollParts uncovered = UncoveredBy(plan.scrolls[i], _builtResolution, depthMargin);
+            for (std::uint32_t part = 0; part < uncovered.count; ++part)
+            {
+                target.view.part = uncovered.parts[part];
+                _scratchTargets.push_back(target);
+            }
+        }
+        else
+        {
+            commandList->clearDepthStencilTexture(
+                _stillTexture, nvrhi::TextureSubresourceSet(0, 1, static_cast<nvrhi::ArraySlice>(cascade), 1), true,
+                1.0f, false, 0);
+            _scratchTargets.push_back(target);
+        }
+        const std::uint32_t endTarget = static_cast<std::uint32_t>(_scratchTargets.size());
+        viewsOf[i] = ShadowViewBits(endTarget) & ~ShadowViewBits(firstTarget);
+    }
+
+    // The gather named the map a caster falls in; it goes to all of its parts.
+    for (ShadowCaster &caster : _stillCasters)
+    {
+        std::uint32_t views = 0;
+        for (std::uint32_t maps = caster.viewMask; maps != 0u; maps &= maps - 1u)
+        {
+            views |= viewsOf[static_cast<std::uint32_t>(std::countr_zero(maps))];
+        }
+        caster.viewMask = views;
+    }
 }
 
 void ShadowPass::RestoreMoverTiles(nvrhi::ICommandList *commandList, std::uint32_t cascade) const
@@ -536,9 +621,10 @@ void ShadowPass::RestoreMoverTiles(nvrhi::ICommandList *commandList, std::uint32
             const std::uint32_t y = row * kMoverTileTexels;
             const std::uint32_t right = std::min(column * kMoverTileTexels, _builtResolution);
             const std::uint32_t bottom = std::min(y + kMoverTileTexels, _builtResolution);
-            RestoreStillDepth(commandList, cascade,
-                              nvrhi::Rect(static_cast<std::int32_t>(x), static_cast<std::int32_t>(right),
-                                          static_cast<std::int32_t>(y), static_cast<std::int32_t>(bottom)));
+            CopyDepth(commandList, CopyTo::Read, cascade,
+                      nvrhi::Rect(static_cast<std::int32_t>(x), static_cast<std::int32_t>(right),
+                                  static_cast<std::int32_t>(y), static_cast<std::int32_t>(bottom)),
+                      ShadowScroll{});
         }
     }
 }

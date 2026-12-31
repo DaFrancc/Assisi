@@ -60,6 +60,7 @@ struct View
     uint namedLevel;
     uint castersOnly;
     uint _pad0;
+    vec4 kept; // how a copy's level is measured for a map that is kept: x = metres nearer than it is, y = but no nearer
 };
 
 struct Run
@@ -235,7 +236,8 @@ void main()
         return;
 
     vec4  eye = views[viewIndex].eye;
-    float size = eye.w > 0.0 ? views[viewIndex].lod.x * lodScreenSize(center, radius, eye.xyz, eye.w) : 1.0;
+    float distance = max(length(center - eye.xyz) - views[viewIndex].kept.x, views[viewIndex].kept.y);
+    float size = eye.w > 0.0 ? views[viewIndex].lod.x * lodSizeAt(distance, radius, eye.w) : 1.0;
     uint  level = selectLevel(kind, radius, size);
     float share;
     uint  next = fadingTo(kind, level, size, share);

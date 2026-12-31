@@ -295,7 +295,7 @@ TEST_CASE("Each cascade's matrix covers everything it is read for")
     }
 }
 
-TEST_CASE("A cascade's depth range is its own slice, whatever the scene holds")
+TEST_CASE("A cascade's depth range follows its own width, whatever the scene holds")
 {
     // Every bias the shader applies is quoted against this range, and a 16-bit
     // map's quantisation step is this range over 65536 — so a range stretched to
@@ -308,13 +308,19 @@ TEST_CASE("A cascade's depth range is its own slice, whatever the scene holds")
 
     const CascadeFit fit = FitCascades(params);
     REQUIRE(fit.count == 1);
-    CHECK(fit.cascades[0].depthRange == doctest::Approx(2.f * fit.cascades[0].extent));
+    CHECK(fit.cascades[0].depthRange == doctest::Approx(2.f * fit.cascades[0].extent * kSunDepthPerWidth));
+
+    // All it has beyond a cube lies toward the sun, where casters stand: the
+    // far side is as close to the centre as the edges are.
+    const glm::vec3 downstream =
+        fit.cascades[0].center + glm::normalize(params.lightDirection) * fit.cascades[0].extent;
+    CHECK(ToClip(fit.cascades[0], downstream).z == doctest::Approx(1.f));
 
     // A caster far upstream projects in front of the near plane, which is what
     // the vertex stage clamps. What matters here is that its existence has not
     // widened the range.
     const glm::vec3 lightDirection = glm::normalize(params.lightDirection);
-    const glm::vec3 upstream = fit.cascades[0].center - lightDirection * (fit.cascades[0].radius + 30.f);
+    const glm::vec3 upstream = fit.cascades[0].center - lightDirection * (fit.cascades[0].depthRange + 30.f);
     CHECK(ToClip(fit.cascades[0], upstream).z < 0.f);
 }
 
@@ -329,7 +335,7 @@ TEST_CASE("Every cascade keeps a range proportional to the world it covers")
 
     for (std::uint32_t i = 0; i < fit.count; ++i)
     {
-        CHECK(fit.cascades[i].depthRange == doctest::Approx(2.f * fit.cascades[i].extent));
+        CHECK(fit.cascades[i].depthRange == doctest::Approx(2.f * fit.cascades[i].extent * kSunDepthPerWidth));
     }
     CHECK(fit.cascades[0].depthRange < fit.cascades[fit.count - 1].depthRange);
 }
@@ -594,7 +600,8 @@ TEST_CASE("The caster's clamp is the same depth in every cascade")
     for (std::uint32_t i = 0; i < fit.count; ++i)
     {
         const float texelDepthNdc = fit.cascades[i].worldUnitsPerTexel / fit.cascades[i].depthRange;
-        CHECK(texelDepthNdc == doctest::Approx(1.f / static_cast<float>(params.settings.resolution)));
+        CHECK(texelDepthNdc * kSunDepthPerWidth ==
+              doctest::Approx(1.f / static_cast<float>(params.settings.resolution)));
         // So the clamp's worth in world units tracks the cascade it lands in,
         // without the pipeline ever being told which cascade that is.
         CHECK(clamp * fit.cascades[i].depthRange ==
@@ -734,8 +741,8 @@ TEST_CASE("The sun's contact-hardening constants are quoted in the map's own tex
         settings.resolution = resolution;
         const SunPcssConstants constants = SunPcssFrameConstants(settings);
         CHECK(constants.maxReachUv * static_cast<float>(resolution) == doctest::Approx(kPcssMaxReachTexels));
-        CHECK(constants.texelDepth * static_cast<float>(resolution) == doctest::Approx(1.f));
-        CHECK(constants.penumbraUvPerDepth == doctest::Approx(kSunPenumbraPerWorldUnit));
+        CHECK(constants.texelDepth * kSunDepthPerWidth * static_cast<float>(resolution) == doctest::Approx(1.f));
+        CHECK(constants.penumbraUvPerDepth == doctest::Approx(kSunPenumbraPerWorldUnit * kSunDepthPerWidth));
     }
 }
 

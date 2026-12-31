@@ -376,7 +376,8 @@ void main()
         ShadowProbe probe = ProbeCascade(sunMap, ShadowSurfaceToward(Ng, receiver, sunL, dot(Ng, sunL)));
 
         const float kFullScaleMetres = 0.25;
-        float margin = (probe.stored - probe.reference) * uFrame.shadowCascade[sunMap].w;
+        float depthRange = uFrame.shadowCascade[sunMap].w * kSunDepthPerWidth;
+        float margin = (probe.stored - probe.reference) * depthRange;
         float scaled = clamp(abs(margin) / kFullScaleMetres, 0.0, 1.0);
 
         color = probe.outside ? vec3(0.0, 0.0, 1.0)

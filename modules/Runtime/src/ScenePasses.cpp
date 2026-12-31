@@ -475,11 +475,11 @@ bool SunShadowPass::Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVe
         // After the fit, because the gather classifies against it. One volume
         // per view being drawn, in the order they are drawn: the still layers
         // being rebaked, then the slices movers are drawn over. The bit a caster
-        // earns is the view it draws into, and the widths go to the selector in
-        // the same order, because a caster's level in a view is measured against
-        // that view's texels.
+        // earns is the view it draws into, and the selector is told of the views
+        // in the same order, because a caster's level in a view is measured
+        // against that view's texels.
         std::array<Geometry::BoundingSphere, Render::kMaxSunShadowViews> viewVolumes{};
-        std::array<float, Render::kMaxSunShadowViews> viewExtents{};
+        std::array<ShadowLodView, Render::kMaxSunShadowViews> lodViews{};
         std::uint32_t views = 0;
         for (const std::span<const std::uint32_t> cascades : {redraw, movingRedraw})
         {
@@ -487,12 +487,16 @@ bool SunShadowPass::Record(Recorder &rec, const SceneFrame &frame, Reads<PosedVe
             {
                 const Render::ShadowCascade &cascade = fit.cascades[index];
                 viewVolumes[views] = Render::CascadeVolumeBounds(cascade);
-                viewExtents[views] = cascade.worldUnitsPerTexel * static_cast<float>(shadowPass.Settings().resolution);
+                const float extent = cascade.worldUnitsPerTexel * static_cast<float>(shadowPass.Settings().resolution);
+                // A still caster stays until the camera is a map's width away.
+                lodViews[views] = ShadowLodView{.extent = extent,
+                                                .cameraMoves = views < redraw.size() ? extent : 0.f,
+                                                .readFrom = cascade.splitNearView};
                 ++views;
             }
         }
         LodSelector &lodSelector = out.Get<LodSelector>();
-        lodSelector.SetShadowViews(std::span<const float>(viewExtents.data(), views));
+        lodSelector.SetShadowViews(std::span<const ShadowLodView>(lodViews.data(), views));
         casters.SetFrame(ShadowGatherFrame{.origin = frame.shadowOrigin, .camera = sampledFrom});
         casters.SetViews(std::span<const Geometry::BoundingSphere>(viewVolumes.data(), views),
                          static_cast<std::uint32_t>(redraw.size()), sun.direction);

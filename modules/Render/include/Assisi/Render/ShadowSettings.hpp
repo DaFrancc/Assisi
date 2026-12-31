@@ -286,14 +286,10 @@ inline constexpr float kMaxCascadeDriftTexels = 4.0f;
 /// depth this frame wants, so the gather, the cull, the instance build and the
 /// upload are all skipped for it.
 ///
-/// The saving is CPU rather than GPU. Drawing a cascade costs about 0.09 ms;
-/// walking every Transform + MeshRenderer in the scene to decide what goes into
-/// it costs more, and that is the half a kept cascade does not pay.
-///
-/// **Not scrolled or paged.** A cascade is kept whole or drawn whole. There is
-/// no page table, no toroidal addressing and no partial-region bookkeeping —
-/// that is the virtual-shadow-map form, and it is not what this is. What keeps
-/// a frame's cost down is drawing the ones that can wait in turns.
+/// A cascade the camera has walked out of keeps what it still covers, slid over,
+/// and draws only what that uncovers (see ScrollCascade). One with a wrong
+/// shadow in it is drawn whole. What keeps a frame's cost down beyond that is
+/// drawing the ones that can wait in turns.
 struct SunShadowCadenceSettings
 {
     /// Whether cascades are kept at all. Off is per-frame re-rendering exactly:

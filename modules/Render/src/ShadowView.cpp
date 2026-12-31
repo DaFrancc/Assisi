@@ -146,6 +146,39 @@ nvrhi::Viewport ShadowViewViewport(const ShadowView &view)
                            1.f);
 }
 
+nvrhi::ViewportState ShadowViewViewportState(const ShadowView &view)
+{
+    const ShadowViewRect &drawn = view.part.rect.width > 0u ? view.part.rect : view.rect;
+    nvrhi::ViewportState state;
+    state.addViewport(ShadowViewViewport(view));
+    state.addScissorRect(nvrhi::Rect(static_cast<int>(drawn.x), static_cast<int>(drawn.x + drawn.width),
+                                     static_cast<int>(drawn.y), static_cast<int>(drawn.y + drawn.height)));
+    return state;
+}
+
+Frustum ShadowViewCullFrustum(const ShadowView &view)
+{
+    const ShadowViewPart &part = view.part;
+    glm::mat4 toPart(1.f);
+    if (part.rect.width > 0u)
+    {
+        // The part's middle and size as shares of the view's rectangle, then as
+        // clip space has them, where the first row is y = +1.
+        const glm::vec2 size(static_cast<float>(view.rect.width), static_cast<float>(view.rect.height));
+        const glm::vec2 corner(static_cast<float>(part.rect.x - view.rect.x),
+                               static_cast<float>(part.rect.y - view.rect.y));
+        const glm::vec2 share =
+            glm::vec2(static_cast<float>(part.rect.width), static_cast<float>(part.rect.height)) / size;
+        const glm::vec2 middle = (corner / size + share * 0.5f) * glm::vec2(2.f, -2.f) + glm::vec2(-1.f, 1.f);
+        toPart = glm::scale(glm::mat4(1.f), glm::vec3(1.f / share, 1.f)) *
+                 glm::translate(glm::mat4(1.f), glm::vec3(-middle, 0.f));
+    }
+    toPart = glm::scale(glm::mat4(1.f), glm::vec3(1.f, 1.f, 1.f / (part.to - part.from))) *
+             glm::translate(glm::mat4(1.f), glm::vec3(0.f, 0.f, -part.from)) * toPart;
+    const Frustum frustum = Frustum::FromViewProjection(toPart * view.viewProjection);
+    return view.orthographic && part.from <= 0.f ? frustum.WithoutNearPlane() : frustum;
+}
+
 glm::vec2 ReceiverPlaneSlope(const ShadowView &view, const glm::vec3 &position, const glm::vec3 &normal,
                              float depthPerUv)
 {
@@ -255,6 +288,7 @@ ShadowView CascadeShadowView(const ShadowCascade &cascade, std::uint32_t slice, 
     view.depthBias = CascadeDepthBiasNdc(cascade, safe);
     view.normalOffset = CascadeNormalOffsetWorld(cascade, safe);
     view.filterTapStepUv = FilterTapStepUv(safe);
+    view.readFrom = cascade.splitNearView;
     // A cascade owns its whole slice, so there is nothing next to it to read
     // into and the clamp is the whole target.
     view.clampUv = glm::vec4(0.f, 0.f, 1.f, 1.f);

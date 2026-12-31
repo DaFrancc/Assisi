@@ -37,7 +37,7 @@ layout(binding = 256) uniform FrameConstants
     // cascades a surface may be outside of, a bit each.
     uvec4 sunMaps;
     // Per map: x = distance from the camera it ends at, y = depth bias, z = normal
-    // offset in world units, w = depth range in world units.
+    // offset in world units, w = the map's width in world units.
     vec4  shadowCascade[10];
     mat4  shadowViewProjection[10];
     // The level's fog; view.x is zero without one.

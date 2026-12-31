@@ -173,8 +173,9 @@ The processor takes less than 0.1 milliseconds for any of them. With the same
   than standing in a small clearing.
 - **A tree behind a hill is still drawn.** Only trees outside the view are left
   out.
-- **Shadows are redrawn as the camera moves.** The sun's shadows are kept from
-  frame to frame until the camera has moved far enough. The frame that redraws
-  them costs more: running through the thickest woods, up to 2.5 milliseconds
-  more. In these shadows a model with masked leaves is drawn one detail level
-  simpler than on screen, which is hard to see and nearly halves that.
+- **Shadows are added to as the camera moves.** The sun's shadows are kept from
+  frame to frame until the camera has moved far enough, and then only the edge it
+  is moving toward is drawn. That frame costs more: running through the thickest
+  woods, up to 0.6 milliseconds more. In these shadows a model with masked leaves
+  is drawn one detail level simpler than on screen, which is hard to see and
+  saves nearly half.

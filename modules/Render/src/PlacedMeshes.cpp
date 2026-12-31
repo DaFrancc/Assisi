@@ -78,6 +78,12 @@ float ScreenSize(float radius, float distance, float tanHalfFovY)
     return distance <= radius ? 1.f : std::min(radius / (distance * tanHalfFovY), 1.f);
 }
 
+/// How far off a copy @p distance from the eye is taken to be for its level.
+float MeasuredDistance(const PlacedView &view, float distance)
+{
+    return std::max(distance - view.cameraMoves, view.readFrom);
+}
+
 /// The levels placed_cull.comp could pick in @p view for copies @p held of
 /// @p kind, whose own levels are @p levels, standing in @p box.
 ReachableRanges ReachableLevels(const PlacedView &view, const GpuPlacedKind &kind,
@@ -95,8 +101,9 @@ ReachableRanges ReachableLevels(const PlacedView &view, const GpuPlacedKind &kin
     ReachableRanges ranges;
     if (view.tanHalfFovY > 0.f)
     {
-        const float nearest = glm::distance(view.eye, glm::clamp(view.eye, box.min, box.max));
-        const float farthest = glm::length(glm::max(glm::abs(box.min - view.eye), glm::abs(box.max - view.eye)));
+        const float nearest = MeasuredDistance(view, glm::distance(view.eye, glm::clamp(view.eye, box.min, box.max)));
+        const float farthest =
+            MeasuredDistance(view, glm::length(glm::max(glm::abs(box.min - view.eye), glm::abs(box.max - view.eye))));
         const float largest = view.lodBias * ScreenSize(held.largest, nearest, view.tanHalfFovY) * kSizeMargin;
         // A copy near a change is drawn as what it would be a little smaller, too.
         float smallest = view.lodBias * ScreenSize(held.smallest, farthest, view.tanHalfFovY) /
@@ -130,7 +137,8 @@ GpuPlacedView PackView(const PlacedView &view, uint32_t firstCommand)
                          .lod = glm::vec4(view.lodBias, view.shadowExtent, view.impostorsUnder, view.fadeStretch),
                          .firstCommand = firstCommand,
                          .namedLevel = view.namedLevel,
-                         .castersOnly = view.castersOnly ? 1u : 0u};
+                         .castersOnly = view.castersOnly ? 1u : 0u,
+                         .kept = glm::vec4(view.cameraMoves, view.readFrom, 0.f, 0.f)};
 }
 
 /// Adds the runs of @p square, whose corner is at @p corner from the view.

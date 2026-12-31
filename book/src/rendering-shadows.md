@@ -65,18 +65,23 @@ where the coarser shadows are too small on screen to notice.
   moving object doesn't make the whole cascade redraw.
 - **Turning the camera costs nothing.** The cascades already hold what is behind
   the player.
-- **Walking redraws one cascade a frame at most.** Each covers a little more than
-  it needs, so it lasts for some distance, and is redrawn shortly before the
-  camera would leave it. When several are due at once, as after a teleport, they
-  take turns, and the next larger cascade fills in for one that is waiting. For a
-  few frames shadows near the camera can then be blurrier.
+- **Walking draws only the new edge.** Each cascade covers a little more than it
+  needs, so it lasts for some distance. When the camera is about to leave it, the
+  engine slides the old picture over and draws only the strip that is new. This
+  costs a quarter to a half of drawing the whole cascade.
+- **At most one cascade a frame is drawn because the camera moved.** When several
+  are due at once, as after a teleport, they take turns, and the next larger
+  cascade fills in for one that is waiting. For a few frames shadows near the
+  camera can then be blurrier.
 
 Some changes can't wait, because a shadow would be missing or in the wrong place:
 a mesh that starts or stops moving, a placed model that is hidden, or a clock set
 to another time. Every cascade the change touches is redrawn in that frame.
 
 The cost of the sun's shadow is roughly the number of cascades redrawn, times
-the shadow-casting meshes in each.
+the shadow-casting meshes in each. A sun that moves all the time, as in a fast
+day and night cycle, costs the most, because each cascade it touches is redrawn
+whole.
 
 ### Zooming in
 

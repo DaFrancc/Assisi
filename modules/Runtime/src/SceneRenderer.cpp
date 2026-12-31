@@ -569,6 +569,10 @@ void SceneRenderer::CountFrame() const
     // whole claim in two numbers — and a capture where `cascades` never settles
     // is a cadence invalidating something that did not change.
     ASSISI_PROFILE_COUNTER("shadows/cascades-kept", static_cast<double>(sun.stats.cascadesKept));
+    // Those the camera only walked out of, which cost their uncovered edge. A
+    // walk where this stays below `cascades` is drawing maps whole for some
+    // other reason.
+    ASSISI_PROFILE_COUNTER("shadows/cascades-scrolled", static_cast<double>(sun.stats.cascadesScrolled));
     // Cascades a caster's motion dirtied, as against ones the camera or the sun
     // moved out from under. Those are different problems with different answers.
     ASSISI_PROFILE_COUNTER("shadows/cascades-by-motion", static_cast<double>(sun.cadence.Stats().dirtiedByMotion));
@@ -582,7 +586,7 @@ void SceneRenderer::CountFrame() const
     // cast can reach the shadow distance. Walking content out past it moves this
     // and leaves every other shadow counter where it was.
     ASSISI_PROFILE_COUNTER("shadows/gather-culled", static_cast<double>(sun.casters.Result().culledEntities));
-    // Caster-cascade pairs drawn a level coarser than on screen: where shadow
+    // Caster-cascade pairs drawn coarser than on screen: where shadow
     // LOD saves vertices. Zero with it off, and in a scene with no LOD chains.
     ASSISI_PROFILE_COUNTER("shadows/lod-coarser", static_cast<double>(sun.casters.Result().coarserViews));
 

@@ -224,9 +224,8 @@ struct Stretch
 ShadowCascade FitMap(const LightBasis &light, const Geometry::BoundingSphere &sphere, float padding,
                      const Stretch &stretch, std::uint32_t resolution)
 {
-    // The box is the padded sphere, the same size along the light as across
-    // it, so the depth range equals the box's width — the identity the
-    // shader's contact-hardening scale rests on.
+    // The box is the padded sphere, and past it toward the sun as far as
+    // kSunDepthPerWidth takes it.
     const float extent = sphere.radius * (1.f + padding);
 
     // The box is 2 * extent across and `resolution` texels wide, so this is
@@ -234,22 +233,20 @@ ShadowCascade FitMap(const LightBasis &light, const Geometry::BoundingSphere &sp
     const float worldUnitsPerTexel = 2.f * extent / static_cast<float>(resolution);
     const glm::vec3 center = SnapToTexelGrid(sphere.center, light.rotation, worldUnitsPerTexel);
 
-    // The box's own extent along the light, and nothing more. A caster
-    // upstream of the near plane still reaches the map: the depth pass clamps
-    // it onto the plane rather than letting it clip, which costs it
-    // an ordering it does not need — nothing upstream of the near plane is a
-    // receiver in this view.
+    // A caster upstream of the near plane still reaches the map: the depth
+    // pass clamps it onto the plane rather than letting it clip, which costs
+    // it an ordering it does not need — nothing upstream of the near plane is
+    // a receiver in this view.
     //
-    // The range stays the box's because every depth-unit bias is quoted
-    // against it. Stretching it to reach the furthest caster in the scene
-    // makes the range the scene's extent for every map, which a float
-    // map absorbs and a 16-bit one does not: the quantisation step grows
-    // with it until it passes the constant bias meant to cover it.
-    const float depthRange = 2.f * extent;
+    // A fixed number of widths rather than as far as the furthest caster in
+    // the scene. Every depth-unit bias is quoted against the range, and one as
+    // deep as the scene is more than a 16-bit map can divide finely enough: the
+    // quantisation step passes the constant bias meant to cover it.
+    const float depthRange = 2.f * extent * kSunDepthPerWidth;
 
     // The eye moves only along the light, so its light-space XY still match
     // the snapped centre's and the texel lattice survives the pull-back.
-    const glm::vec3 eye = center - light.direction * extent;
+    const glm::vec3 eye = center - light.direction * (depthRange - extent);
     const glm::mat4 lightView = light.rotation * glm::translate(glm::mat4(1.f), -eye);
     const glm::mat4 lightProjection = glm::ortho(-extent, extent, -extent, extent, 0.f, depthRange);
 
@@ -413,7 +410,7 @@ float SlopeBiasClampNdc(const SunShadowSettings &settings)
     // and does not shrink when the texels do.
     constexpr float kSlopeBiasClampTexels = 2.f;
     const std::uint32_t resolution = std::max(Sanitized(settings).resolution, 1u);
-    return kSlopeBiasClampTexels / static_cast<float>(resolution);
+    return kSlopeBiasClampTexels / (static_cast<float>(resolution) * kSunDepthPerWidth);
 }
 
 float FilterRadiusTaps(ShadowFilter filter)
@@ -497,12 +494,10 @@ float PcssPenumbraUv(float penumbraUvPerDepth, float gapDepth, float maxReachUv)
 
 SunPcssConstants SunPcssFrameConstants(const SunShadowSettings &settings)
 {
-    // A texel of the map is 1 / resolution of UV, and — because a cascade's
-    // depth range is its box width — the same 1 / resolution of depth.
     const float texelUv = ShadowTexelSizeUv(settings);
-    return SunPcssConstants{.penumbraUvPerDepth = kSunPenumbraPerWorldUnit,
+    return SunPcssConstants{.penumbraUvPerDepth = kSunPenumbraPerWorldUnit * kSunDepthPerWidth,
                             .maxReachUv = kPcssMaxReachTexels * texelUv,
-                            .texelDepth = texelUv};
+                            .texelDepth = texelUv / kSunDepthPerWidth};
 }
 
 float CascadePcssTapStepUv(const ShadowCascade &cascade, const SunShadowSettings &settings, float blockerDistance)
@@ -514,7 +509,7 @@ float CascadePcssTapStepUv(const ShadowCascade &cascade, const SunShadowSettings
     const SunPcssConstants constants = SunPcssFrameConstants(Sanitized(settings));
     const float reachUv =
         PcssPenumbraUv(constants.penumbraUvPerDepth, blockerDistance / cascade.depthRange, constants.maxReachUv);
-    const float worldCapUv = kMaxPenumbraWorld / (kVogelFilterRadiusTaps * cascade.depthRange);
+    const float worldCapUv = kMaxPenumbraWorld / (kVogelFilterRadiusTaps * 2.f * cascade.extent);
     return std::min(reachUv / kVogelFilterRadiusTaps, worldCapUv);
 }
 

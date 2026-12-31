@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <optional>
 
 namespace Assisi::Render
 {
@@ -92,16 +93,15 @@ SunShadowCadence::Fitness SunShadowCadence::Judge(const Slice &slice, const Shad
     const float allowance = driftTexels * slice.cascade.worldUnitsPerTexel;
 
     // The sun's rotation times the lever arm is how far a shadow edge moves: an
-    // occluder at the far end of the cascade's depth range swings by the angle
-    // times that range.
+    // occluder a map's width away from what it shades swings by the angle times
+    // that width.
     //
     // It trips every cascade at once, and that is arithmetic rather than an
-    // oversight. A cascade's depth range is twice its extent and its texel is
-    // twice its extent over the resolution, so the ratio between them is the
-    // resolution in every cascade alike — the same identity that lets one bias
-    // setting hold across all of them. Only where the camera is separates the
-    // cascades' cadences.
-    const float drift = Math::AngleBetween(slice.lightDirection, lightDirection) * slice.cascade.depthRange;
+    // oversight. A cascade's texel is its width over the resolution, so the
+    // ratio between the two is the resolution in every cascade alike. Only
+    // where the camera is separates the cascades' cadences.
+    const float width = 2.f * slice.cascade.extent;
+    const float drift = Math::AngleBetween(slice.lightDirection, lightDirection) * width;
     if (drift > allowance * kMostDriftOverTolerance)
     {
         return Fitness::Useless;
@@ -112,7 +112,11 @@ SunShadowCadence::Fitness SunShadowCadence::Judge(const Slice &slice, const Shad
     // candidate's own snapped centre does not matter: the kept map is sampled
     // through its own matrix, on its own texel lattice.
     const bool coarse = zoomMap && slice.cascade.extent > candidate.extent * kTooCoarse;
-    if (drift > allowance || coarse || !Contains(slice.cascade, candidate.center, candidate.radius))
+    if (drift > allowance)
+    {
+        return Fitness::Turned;
+    }
+    if (coarse || !Contains(slice.cascade, candidate.center, candidate.radius))
     {
         return Fitness::Late;
     }
@@ -127,6 +131,7 @@ SunShadowCadence::Queue SunShadowCadence::Sort(const SunShadowCadenceFrame &fram
     if (!frame.settings.enabled)
     {
         queue.now = ShadowViewBits(candidate.count);
+        queue.whole = queue.now;
         return queue;
     }
     const std::uint32_t cascades = candidate.CascadeCount();
@@ -138,6 +143,11 @@ SunShadowCadence::Queue SunShadowCadence::Sort(const SunShadowCadenceFrame &fram
         case Fitness::Useless:
             // The cascades under a zoom map shadow all it would.
             (zoomMap ? queue.late : queue.now) |= Bit(i);
+            queue.whole |= Bit(i);
+            break;
+        case Fitness::Turned:
+            queue.whole |= Bit(i);
+            (i + 1u == cascades ? queue.now : queue.late) |= Bit(i);
             break;
         case Fitness::Late:
             // The farthest cascade is what stands in for every other, so a
@@ -173,12 +183,14 @@ void SunShadowCadence::Invalidate(std::span<const ShadowMover> changed, const Ca
     {
         for (std::uint32_t i = 0; i < candidate.count; ++i)
         {
-            if (!_slices[i].valid || (queue.now & Bit(i)) != 0u ||
+            if (!_slices[i].valid || (queue.now & queue.whole & Bit(i)) != 0u ||
                 !CasterReachesShadowedVolume(mover.worldSphere, volumes[i], _slices[i].lightDirection))
             {
                 continue;
             }
             ++_stats.dirtiedByMotion;
+            // What is wrong is inside the map, where sliding it over keeps it.
+            queue.whole |= Bit(i);
             if (i < candidate.CascadeCount())
             {
                 queue.now |= Bit(i);
@@ -286,10 +298,24 @@ void SunShadowCadence::Plan(const SunShadowCadenceFrame &frame, const CascadeFit
     {
         if ((drawn & Bit(i)) != 0u)
         {
-            _slices[i] = Slice{.cascade = candidate.cascades[i],
-                               .lightDirection = lightDirection,
-                               .drawFrame = frame.frameIndex,
-                               .valid = true};
+            const std::optional<ScrolledCascade> scrolled =
+                (queue.whole & Bit(i)) != 0u ? std::nullopt : ScrollCascade(_slices[i].cascade, candidate.cascades[i]);
+            if (scrolled)
+            {
+                // The light stays the one the map was first drawn under, which
+                // is what its drift is measured from.
+                _slices[i].cascade = scrolled->cascade;
+                out.scrolls[out.redrawCount] = scrolled->scroll;
+                out.scrolledMask |= Bit(i);
+                ++_stats.scrolled;
+            }
+            else
+            {
+                _slices[i].cascade = candidate.cascades[i];
+                _slices[i].lightDirection = lightDirection;
+                _slices[i].valid = true;
+            }
+            _slices[i].drawFrame = frame.frameIndex;
             // The sampled slice is copied whole from the new still depth, which
             // carries no movers until they are drawn over it again.
             _movingSignature[i] = 0;

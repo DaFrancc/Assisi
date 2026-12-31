@@ -248,25 +248,7 @@ void BuildShadowDrawList(std::span<const ShadowDepthTarget> targets, std::span<c
 
         out.viewCommandStart.push_back(static_cast<std::uint32_t>(out.commands.size()));
 
-        // An orthographic view is open at the near end. A caster between the
-        // light and this slice is upstream of the slice's near plane and still
-        // shadows every surface in it; the cascade pipeline's depth clamp
-        // flattens such a caster onto that plane, and rejecting it here
-        // would undo that before the rasterizer ever saw it. The symptom is a
-        // shadow that vanishes as the camera approaches, because the nearest
-        // cascade's slice — and with it its near plane — closes in around the
-        // viewer until the caster overhead falls outside.
-        //
-        // A perspective view keeps its near plane, and must. Its four side
-        // planes extended form a double cone, so dropping the near plane admits
-        // the mirrored half *behind* the light — geometry that reaches the
-        // rasterizer with a negative w and has no business in this map. There is
-        // nothing to pancake there either: a local light's near plane is a
-        // hundredth of its reach, and what little sits inside that is closer to
-        // the bulb than anything it lights.
-        const Frustum bounded = Frustum::FromViewProjection(target.view.viewProjection);
-        const Frustum frustum = target.view.orthographic ? bounded.WithoutNearPlane() : bounded;
-
+        const Frustum frustum = ShadowViewCullFrustum(target.view);
         for (std::uint32_t index = 0; index < kMeshPipelineCount; ++index)
         {
             out.viewPipelineStart.push_back(static_cast<std::uint32_t>(out.commands.size()));
@@ -583,7 +565,7 @@ nvrhi::GraphicsState ShadowDepthRenderer::StateFor(const ShadowDepthTarget &targ
     {
         state.addBindingSet(_bindlessTable);
     }
-    state.viewport.addViewportAndScissorRect(ShadowViewViewport(target.view));
+    state.viewport = ShadowViewViewportState(target.view);
     return state;
 }
 

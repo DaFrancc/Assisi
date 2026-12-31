@@ -25,15 +25,16 @@ namespace
 constexpr std::uint32_t kResolution = 2048;
 
 /// One cascade of @p radius centred at @p center, as the real fit builds it for
-/// a sun straight down: a box padded by @p padding of the radius on every side, as deep
-/// as it is wide, and a texel of that box divided by the map's width.
+/// a sun straight down: a box padded by @p padding of the radius on every side, deeper
+/// than it is wide toward the sun, and a texel of that box divided by the map's width.
 ShadowCascade CascadeOf(float radius, const glm::vec3 &center, float splitNear, float splitFar,
                         float padding = kCascadePadding)
 {
     const float extent = radius * (1.f + padding);
-    const glm::vec3 eye = center + glm::vec3(0.f, extent, 0.f);
+    const float depthRange = 2.f * extent * kSunDepthPerWidth;
+    const glm::vec3 eye = center + glm::vec3(0.f, depthRange - extent, 0.f);
     const glm::mat4 view = glm::lookAt(eye, center, glm::vec3(0.f, 0.f, 1.f));
-    const glm::mat4 projection = glm::ortho(-extent, extent, -extent, extent, 0.f, 2.f * extent);
+    const glm::mat4 projection = glm::ortho(-extent, extent, -extent, extent, 0.f, depthRange);
     return ShadowCascade{.viewProjection = projection * view,
                          .center = center,
                          .radius = radius,
@@ -41,7 +42,7 @@ ShadowCascade CascadeOf(float radius, const glm::vec3 &center, float splitNear, 
                          .splitNearView = splitNear,
                          .splitFarView = splitFar,
                          .worldUnitsPerTexel = 2.f * extent / static_cast<float>(kResolution),
-                         .depthRange = 2.f * extent};
+                         .depthRange = depthRange};
 }
 
 /// A fit of @p count cascades, each twice the radius of the one before it and
@@ -199,11 +200,103 @@ TEST_CASE("SunShadowCadence: a slice that leaves its map along the light redraws
     cadence.Plan(FrameAt(1), drawn, plan);
 
     // Straight down the light, which leaves the box's depth range rather than
-    // its footprint: a map that no longer spans the slice's depth would clip
-    // casters above it.
+    // its footprint: a map that no longer spans the slice's depth would miss
+    // what stands below it.
     const float margin = drawn.cascades[0].radius * kCascadePadding;
-    cadence.Plan(FrameAt(2), FitOf(1, glm::vec3(0.f, margin * 1.5f, 0.f)), plan);
+    cadence.Plan(FrameAt(2), FitOf(1, glm::vec3(0.f, margin * -1.5f, 0.f)), plan);
+    REQUIRE(plan.redrawCount == 1);
+    REQUIRE(plan.IsScrolled(0));
+    CHECK(plan.scrolls[0].texels == glm::ivec2(0));
+    CHECK(plan.scrolls[0].depth > 0.f);
+}
+
+TEST_CASE("SunShadowCadence: a map the camera walked out of slides over")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    const CascadeFit drawn = FitOf(3);
+    cadence.Plan(FrameAt(1), drawn, plan);
+    CHECK(plan.scrolledMask == 0u); // nothing to slide yet
+
+    const float margin = drawn.cascades[0].radius * kCascadePadding;
+    const CascadeFit moved = FitOf(3, glm::vec3(margin * 1.5f, 0.f, 0.f));
+    cadence.Plan(FrameAt(2), moved, plan);
+    REQUIRE(plan.redrawCount == 1);
+    CHECK(plan.redraw[0] == 0);
+    CHECK(plan.scrolledMask == 0x1u);
+    CHECK(cadence.Stats().scrolled == 1);
+    CHECK(plan.scrolls[0].texels != glm::ivec2(0));
+    CHECK(plan.fit.partialMask == 0u);
+    CHECK(plan.ageFrames[0] == 0);
+    // Where the camera is, to within the texel it has to land on.
+    CHECK(glm::distance(plan.fit.cascades[0].center, moved.cascades[0].center) < drawn.cascades[0].worldUnitsPerTexel);
+
+    // Off to somewhere the map holds nothing of.
+    cadence.Plan(FrameAt(3), FitOf(3, glm::vec3(100.f, 0.f, 0.f)), plan);
+    REQUIRE(plan.redrawCount == 1);
+    CHECK(plan.redraw[0] == 2);
+    CHECK(plan.scrolledMask == 0u);
+}
+
+TEST_CASE("SunShadowCadence: a map with something wrong in it is drawn whole, not slid over")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    const CascadeFit drawn = FitOf(1);
+    const float margin = drawn.cascades[0].radius * kCascadePadding;
+    const CascadeFit moved = FitOf(1, glm::vec3(margin * 1.5f, 0.f, 0.f));
+
+    SUBCASE("a caster joined or left it")
+    {
+        cadence.Plan(FrameAt(1), drawn, plan);
+        const std::vector<ShadowMover> changed{CasterAt(1, glm::vec3(0.f))};
+        SunShadowCadenceFrame frame = ChangedAt(2, changed);
+        cadence.Plan(frame, moved, plan);
+        CHECK(cadence.Stats().dirtiedByMotion == 1);
+    }
+    SUBCASE("the sun has turned further than an edge may drift")
+    {
+        cadence.Plan(FrameAt(1), drawn, plan);
+        const float texelAngle = 1.f / static_cast<float>(kResolution);
+        cadence.Plan(FrameAt(2, {}, SunTiltedBy(2.f * texelAngle)), moved, plan);
+    }
+    SUBCASE("it covers other distances now")
+    {
+        cadence.Plan(FrameAt(1), drawn, plan);
+        CascadeFit other = moved;
+        other.cascades[0].splitFarView += 1.f;
+        cadence.Plan(FrameAt(2), other, plan);
+    }
+    SUBCASE("keeping is switched off")
+    {
+        cadence.Plan(FrameAt(1), drawn, plan);
+        SunShadowCadenceFrame frame = FrameAt(2);
+        frame.settings.enabled = false;
+        cadence.Plan(frame, moved, plan);
+    }
     CHECK(plan.redrawCount == 1);
+    CHECK(plan.scrolledMask == 0u);
+    CHECK(plan.fit.cascades[0].center == moved.cascades[0].center);
+}
+
+TEST_CASE("SunShadowCadence: sliding a map over does not restart the sun's drift")
+{
+    SunShadowCadence cadence;
+    SunShadowCadencePlan plan;
+    const CascadeFit drawn = FitOf(1);
+    cadence.Plan(FrameAt(1), drawn, plan);
+
+    // Half of what is allowed, and the camera leaves the map.
+    const float allowed = SunShadowCadenceSettings{}.driftTexels / static_cast<float>(kResolution);
+    const float margin = drawn.cascades[0].radius * kCascadePadding;
+    const CascadeFit moved = FitOf(1, glm::vec3(margin * 1.5f, 0.f, 0.f));
+    cadence.Plan(FrameAt(2, {}, SunTiltedBy(allowed * 0.6f)), moved, plan);
+    REQUIRE(plan.scrolledMask == 0x1u);
+
+    // As much again. What was kept from the first frame is out by all of it.
+    cadence.Plan(FrameAt(3, {}, SunTiltedBy(allowed * 1.2f)), moved, plan);
+    CHECK(plan.redrawCount == 1);
+    CHECK(plan.scrolledMask == 0u);
 }
 
 TEST_CASE("SunShadowCadence: the sun's rotation trips every cascade at once")
