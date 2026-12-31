@@ -601,6 +601,34 @@ FetchContent_MakeAvailable(glfw3)
 # forgot is invisible until you build on such a machine.
 target_compile_definitions(glfw INTERFACE GLFW_INCLUDE_NONE)
 
+# glfw-desktop-title-bars.patch: on Wayland, GLFW leaves title bars to libdecor
+# wherever that is installed. The one in Steam's container draws a plain bar of
+# its own for a window that hid its title bar and shows it again, even where the
+# desktop draws title bars, as KDE does. The patch has GLFW ask such a desktop
+# directly. One that draws none, such as GNOME, still gets libdecor's.
+#
+# Applied as the fastgltf patch below is, and for the same reason.
+find_package(Git REQUIRED)
+set(_glfw_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/glfw-desktop-title-bars.patch")
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${_glfw_patch}"
+    WORKING_DIRECTORY "${glfw3_SOURCE_DIR}"
+    RESULT_VARIABLE _glfw_patched
+    OUTPUT_QUIET ERROR_QUIET
+)
+if (NOT _glfw_patched EQUAL 0)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" apply "${_glfw_patch}"
+        WORKING_DIRECTORY "${glfw3_SOURCE_DIR}"
+        RESULT_VARIABLE _glfw_patch_rc
+    )
+    if (NOT _glfw_patch_rc EQUAL 0)
+        message(FATAL_ERROR "Could not apply ${_glfw_patch} to ${glfw3_SOURCE_DIR}. "
+                            "Refresh the patch against the pinned glfw tag.")
+    endif()
+    message(STATUS "glfw: applied glfw-desktop-title-bars.patch")
+endif()
+
 # --- GLM (header-only)
 set(GLM_BUILD_TESTS   OFF CACHE BOOL "" FORCE)
 set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
