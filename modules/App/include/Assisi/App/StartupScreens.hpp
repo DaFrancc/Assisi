@@ -5,15 +5,25 @@
 /// @brief What a player sees from starting a game until its level is up: the
 /// launch screens, the splash screens and the loading screen, in that order.
 ///
-/// Every one is a Mondrian screen, a picture being a screen made of it. The
-/// launch screens are drawn by a UI of their own in a window of their own,
-/// since they are up before the game has either.
+/// Every one is a Mondrian screen, a picture or a movie being a screen made of
+/// it. The launch screens are drawn by a UI of their own in a window of their
+/// own, since they are up before the game has either.
 
 #include <Assisi/App/SplashConfig.hpp>
 
 #include <cstdint>
 #include <memory>
 #include <string>
+
+namespace Assisi::Audio
+{
+class SoundOutput;
+} // namespace Assisi::Audio
+
+namespace Assisi::Core
+{
+class AssetProvider;
+} // namespace Assisi::Core
 
 namespace Assisi::Mondrian
 {
@@ -28,6 +38,8 @@ class WindowContext;
 
 namespace Assisi::App
 {
+
+class UiMovies;
 
 /// @brief The steps of starting that a start-up screen can name.
 enum class StartupStage : std::uint8_t
@@ -53,8 +65,9 @@ class StartupScreens
 public:
     /// @brief Opens the launch window for @p config, called @p title, when it
     /// lists a launch screen and this machine can show one. Needs the content
-    /// to be readable and nothing else.
-    StartupScreens(SplashConfig config, const std::string &title);
+    /// to be readable and nothing else. @p content is what movies are loaded
+    /// through; without it a screen made of one is passed over.
+    StartupScreens(SplashConfig config, const std::string &title, const Core::AssetProvider *content);
     ~StartupScreens();
 
     StartupScreens(const StartupScreens &) = delete;
@@ -69,25 +82,30 @@ public:
     /// in it. To be called often while the game's frames are not running yet.
     void KeepAlive();
 
+    /// @brief Has the movies of the launch screens heard on @p sounds, joining in
+    /// where the picture is. Null is silence.
+    void UseSounds(Audio::SoundOutput *sounds);
+
     /// @brief Loads the screens shown in the game's own window, @p window, which
-    /// must not have been shown yet, and in its UI. Both must outlive this.
-    void UseGameWindow(Window::WindowContext &window, Mondrian::Ui &ui);
+    /// must not have been shown yet, and in its UI, whose movies are @p movies.
+    /// All must outlive this.
+    void UseGameWindow(Window::WindowContext &window, Mondrian::Ui &ui, UiMovies &movies);
 
     /// @brief Whether the last launch screen should grow into the game's window,
     /// if the desktop can show through that.
-    [[nodiscard]] bool WantsToGrow() const { return _launch != nullptr && _config.growSeconds > 0.f; }
+    [[nodiscard]] bool WantsToGrow() const;
 
     /// @brief Has it grow, when WantsToGrow. Once, after UseGameWindow.
     void GrowIntoWindow();
 
-    /// @brief Whether it is growing, or its lines are still fading. The rest is
-    /// to be asked only while it is.
+    /// @brief Whether it is growing, or what covered the window is still fading.
+    /// The rest is to be asked only while it is.
     [[nodiscard]] bool IsGrowing() const { return _growth != nullptr; }
     /// @brief Whether it covers the window, so the desktop no longer shows.
     [[nodiscard]] bool CoversWindow() const;
     /// @brief What is behind the UI, and what is over it.
-    [[nodiscard]] const Mondrian::DrawList &Petals() const;
-    [[nodiscard]] const Mondrian::DrawList &PetalLines() const;
+    [[nodiscard]] const Mondrian::DrawList &BehindUi() const;
+    [[nodiscard]] const Mondrian::DrawList &OverUi() const;
 
     /// @brief Moves on by a frame of @p seconds, @p levelReady saying whether
     /// the level can be drawn whole. To be called once a frame, before it is
@@ -126,6 +144,7 @@ private:
     /// The game's, from UseGameWindow on.
     Window::WindowContext *_window = nullptr;
     Mondrian::Ui *_ui = nullptr;
+    UiMovies *_movies = nullptr;
     /// Whether EnterLevel has been answered.
     bool _entered = false;
 };

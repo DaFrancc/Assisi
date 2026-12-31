@@ -77,6 +77,35 @@ TEST_CASE("SplashConfig: the screens are listed in the order they are written")
     CHECK(config.ShowsAnything());
 }
 
+TEST_CASE("SplashConfig: a movie can loop, and one can be the transition")
+{
+    const SplashRoot root(R"({
+        "version": 1, "type": "SplashConfig",
+        "launchScreens": [ { "file": "splash/a.webp", "loop": true }, { "file": "splash/b.amov" } ],
+        "transition": "splash/open.webp"
+    })");
+    const SplashConfig config = SplashConfig::Load();
+    REQUIRE(config.launchScreens.size() == 2);
+    CHECK(config.launchScreens[0].loop);
+    CHECK_FALSE(config.launchScreens[1].loop);
+    CHECK(config.transition.View() == "splash/open.webp");
+    CHECK(SplashConfig{}.transition.View().empty());
+}
+
+TEST_CASE("SplashConfig: a screen with no time lasts as long as its movie, or as a still one does")
+{
+    App::SplashEntry entry;
+    CHECK(App::SecondsShown(entry, 7.5) == doctest::Approx(7.5));
+    CHECK(App::SecondsShown(entry, 0.0) == doctest::Approx(App::kStillSeconds));
+
+    entry.seconds = 3.f;
+    CHECK(App::SecondsShown(entry, 7.5) == doctest::Approx(3.0));
+    CHECK(App::SecondsShown(entry, 0.0) == doctest::Approx(3.0));
+
+    entry.seconds = 0.f;
+    CHECK(App::SecondsShown(entry, 7.5) == 0.0);
+}
+
 TEST_CASE("SplashConfig: a game without the file, or with one that is broken, shows nothing")
 {
     {

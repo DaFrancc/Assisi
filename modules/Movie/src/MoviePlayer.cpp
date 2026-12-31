@@ -26,8 +26,8 @@ constexpr std::size_t kMostPassedOver = 4;
 
 } // namespace
 
-MoviePlayer::MoviePlayer(std::shared_ptr<const MovieFile> movie, MovieSound sound)
-    : _movie(std::move(movie)), _wantsSound(sound), _thread([this] { Decode(); })
+MoviePlayer::MoviePlayer(std::shared_ptr<const MovieFile> movie, MovieSound sound, MovieEnd end)
+    : _movie(std::move(movie)), _end(end), _wantsSound(sound), _thread([this] { Decode(); })
 {
 }
 
@@ -141,9 +141,10 @@ void MoviePlayer::Decode()
         std::optional<double> at = reader->Next();
         if (!at)
         {
-            // Nothing follows a single picture, so it stays up. And a movie
-            // that starts over to no picture at all would do so for ever.
-            if (!foundAny || _movie->seconds <= 0.0)
+            // Nothing follows a single picture or a movie that is held, so what
+            // is up stays. And a movie that starts over to no picture at all
+            // would do so for ever.
+            if (!foundAny || _movie->seconds <= 0.0 || _end == MovieEnd::Hold)
             {
                 return;
             }

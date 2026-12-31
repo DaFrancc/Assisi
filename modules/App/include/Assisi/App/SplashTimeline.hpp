@@ -5,6 +5,7 @@
 /// @brief Which of a list of screens is up, and how far it has faded in or out.
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace Assisi::App
@@ -42,5 +43,19 @@ private:
     std::size_t _current = 0;
     double _shownFor = 0.0;
 };
+
+/// @brief How a movie that plays between two windows blends into each.
+enum class CurtainStart : std::uint8_t
+{
+    AtOnce, ///< A movie that is see-through itself where it has nothing to show.
+    FadeIn,
+    Count_
+};
+
+/// @brief How much shows of a movie that plays once over everything, at
+/// @p position of its @p seconds, both in seconds: after its end the last picture
+/// fades out over SplashTimeline::kFadeSeconds. Only then is it zero, since what
+/// is not drawn does not play.
+[[nodiscard]] float CurtainOpacity(double position, double seconds, CurtainStart start);
 
 } // namespace Assisi::App

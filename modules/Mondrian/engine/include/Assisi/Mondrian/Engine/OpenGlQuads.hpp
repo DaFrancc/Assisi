@@ -50,6 +50,10 @@ public:
     /// returns its id. White, logged, when it cannot be uploaded.
     [[nodiscard]] TextureId AddTexture(const Image::DecodedImage &image);
 
+    /// @brief Puts @p image in @p texture, which AddTexture gave out, in place of
+    /// what it held, whatever size that was.
+    void SetTexture(TextureId texture, const Image::DecodedImage &image);
+
     /// @brief Makes the whole window see-through.
     void Clear() const;
 
@@ -61,6 +65,8 @@ public:
 private:
     struct Functions;
 
+    /// Uploads @p image to OpenGL's texture @p name. False, logged, when it cannot.
+    [[nodiscard]] bool Upload(uint32_t name, const Image::DecodedImage &image) const;
     [[nodiscard]] uint32_t Compile(uint32_t stage, const char *source) const;
     [[nodiscard]] bool Link(uint32_t vertexShader, uint32_t fragmentShader);
 

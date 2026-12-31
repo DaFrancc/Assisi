@@ -9,6 +9,15 @@
 namespace Assisi::App
 {
 
+double SecondsShown(const SplashEntry &entry, double movieSeconds)
+{
+    if (entry.seconds >= 0.f)
+    {
+        return entry.seconds;
+    }
+    return movieSeconds > 0.0 ? movieSeconds : kStillSeconds;
+}
+
 SplashConfig SplashConfig::Load()
 {
     SplashConfig config;

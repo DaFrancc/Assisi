@@ -24,13 +24,25 @@ inline constexpr std::string_view kSplashConfigPath = "config/splash.json";
 ASTRUCT()
 struct SplashEntry
 {
-    /// A picture, or a `.amdn` screen for anything more.
+    /// A picture, a movie, or a `.amdn` screen for anything more.
     AFIELD() Assisi::Core::AssetPath file;
 
     /// How long it is shown, in seconds: at least, for the last one, which
-    /// stays until what comes after it is ready.
-    AFIELD() float seconds = 2.f;
+    /// stays until what comes after it is ready. Less than zero is as long as a
+    /// movie lasts, and kStillSeconds for anything else.
+    AFIELD() float seconds = -1.f;
+
+    /// Whether a movie starts over when it ends before its time is up. One that
+    /// does not holds its last picture.
+    AFIELD() bool loop = false;
 };
+
+/// @brief How long a screen that says nothing of it is shown, if it is no movie.
+inline constexpr double kStillSeconds = 2.0;
+
+/// @brief How long @p entry is shown when its movie lasts @p movieSeconds, which
+/// is zero for a file that is no movie.
+[[nodiscard]] double SecondsShown(const SplashEntry &entry, double movieSeconds);
 
 /// @brief What StartupStatus::message says at each step of starting.
 ASTRUCT()
@@ -63,6 +75,11 @@ struct SplashConfig
     /// which then opens maximized. Zero opens the window at its own size with
     /// nothing in between, as a desktop that cannot blend windows always does.
     AFIELD() float growSeconds = 1.8f;
+
+    /// The movie that plays once over the last launch screen, covering the display,
+    /// and opens the game's window when it ends. Empty has petals grow instead,
+    /// for `growSeconds`, which says nothing of how long a movie takes.
+    AFIELD() Assisi::Core::AssetPath transition;
 
     /// The colour of the petals' edges as it grows. The petals are `background`.
     AFIELD() Assisi::Math::Color4<Assisi::Math::ColorSpace::Srgb> growEdge { 0.83f, 0.69f, 0.42f, 1.f };

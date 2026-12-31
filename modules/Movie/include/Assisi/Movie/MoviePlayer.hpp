@@ -2,8 +2,8 @@
 #pragma once
 
 /// @file MoviePlayer.hpp
-/// @brief Plays a movie over and over: the picture that is due now, decoded
-///        ahead of time on a thread of its own.
+/// @brief Plays a movie, once or over and over: the picture that is due now,
+///        decoded ahead of time on a thread of its own.
 
 #include <Assisi/Audio/Clip.hpp>
 #include <Assisi/Image/Image.hpp>
@@ -30,6 +30,14 @@ enum class MovieSound : std::uint8_t
     Count_
 };
 
+/// @brief What a player does when the movie ends.
+enum class MovieEnd : std::uint8_t
+{
+    StartOver,
+    Hold, ///< The last picture stays up.
+    Count_
+};
+
 /// @brief One playing of a movie, from when it is made until it is destroyed.
 ///
 /// It has a thread rather than using the job system because a movie has to keep
@@ -40,7 +48,7 @@ class MoviePlayer
   public:
     using Clock = std::chrono::steady_clock;
 
-    MoviePlayer(std::shared_ptr<const MovieFile> movie, MovieSound sound);
+    MoviePlayer(std::shared_ptr<const MovieFile> movie, MovieSound sound, MovieEnd end = MovieEnd::StartOver);
     /// @brief Waits for the picture being decoded to be finished.
     ~MoviePlayer();
 
@@ -60,11 +68,14 @@ class MoviePlayer
     [[nodiscard]] const Image::DecodedImage *Picture() const { return _current ? &*_current : nullptr; }
 
     /// @brief How long the movie has played at @p now, in seconds since its first
-    /// picture was up, every time through counted. Empty before that picture.
+    /// picture was up, every time through counted, and the time since its end for
+    /// one that is held. Empty before that picture.
     [[nodiscard]] std::optional<double> PositionAt(Clock::time_point now) const;
 
-    /// @brief The movie's sound, to be played over and over from when the first
-    /// picture is up; null before that, and for a movie without any.
+    [[nodiscard]] MovieEnd End() const { return _end; }
+
+    /// @brief The movie's sound, to be played as the pictures are from when the
+    /// first is up; null before that, and for a movie without any.
     [[nodiscard]] std::shared_ptr<const Audio::PcmClip> Sound() const;
 
   private:
@@ -84,6 +95,7 @@ class MoviePlayer
     [[nodiscard]] bool IsLate(double at);
 
     std::shared_ptr<const MovieFile> _movie;
+    MovieEnd _end;
 
     /// The calling thread's own.
     std::optional<Image::DecodedImage> _current;

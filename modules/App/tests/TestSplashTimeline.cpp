@@ -3,6 +3,8 @@
 
 #include <Assisi/App/SplashTimeline.hpp>
 
+using Assisi::App::CurtainOpacity;
+using Assisi::App::CurtainStart;
 using Assisi::App::SplashTimeline;
 
 namespace
@@ -102,4 +104,26 @@ TEST_CASE("SplashTimeline: a screen too short for both fades still shows whole i
     CHECK(timeline.Opacity() == doctest::Approx(0.5));
     timeline.Advance(0.05);
     CHECK(timeline.Opacity() == doctest::Approx(1.0));
+}
+
+TEST_CASE("Curtain: a see-through movie shows at once and fades out after its end")
+{
+    constexpr double kLength = 2.0;
+    const CurtainStart start = CurtainStart::AtOnce;
+    CHECK(CurtainOpacity(0.0, kLength, start) == 1.f);
+    CHECK(CurtainOpacity(kLength, kLength, start) == doctest::Approx(1.0));
+    CHECK(CurtainOpacity(kLength + kFade / 2.0, kLength, start) == doctest::Approx(0.5));
+    CHECK(CurtainOpacity(kLength + kFade, kLength, start) == 0.f);
+    CHECK(CurtainOpacity(kLength + 10.0, kLength, start) == 0.f);
+}
+
+TEST_CASE("Curtain: a video fades in from the start, and is drawn from the start so that it plays")
+{
+    constexpr double kLength = 2.0;
+    const CurtainStart start = CurtainStart::FadeIn;
+    CHECK(CurtainOpacity(0.0, kLength, start) > 0.f);
+    CHECK(CurtainOpacity(0.0, kLength, start) < 0.01f);
+    CHECK(CurtainOpacity(kFade / 2.0, kLength, start) == doctest::Approx(0.5));
+    CHECK(CurtainOpacity(kFade, kLength, start) == doctest::Approx(1.0));
+    CHECK(CurtainOpacity(kLength + kFade / 2.0, kLength, start) == doctest::Approx(0.5));
 }
