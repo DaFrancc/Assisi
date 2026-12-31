@@ -1,4 +1,6 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
+#include "WindowFrame.hpp"
+
 #include <GLFW/glfw3.h>
 
 #include <Assisi/Core/Logger.hpp>
@@ -56,6 +58,7 @@ WindowContext::WindowContext(const WindowConfiguration &configuration) : _glfwLi
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_DECORATED, configuration.Undecorated ? GLFW_FALSE : GLFW_TRUE);
     glfwWindowHint(GLFW_VISIBLE, configuration.Hidden ? GLFW_FALSE : GLFW_TRUE);
+    glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, configuration.SeeThrough ? GLFW_TRUE : GLFW_FALSE);
 
     _nativeWindowHandle =
         glfwCreateWindow(configuration.Width, configuration.Height, configuration.Title, nullptr, nullptr);
@@ -80,6 +83,44 @@ void WindowContext::Show()
     }
     glfwShowWindow(_nativeWindowHandle);
     _shown = true;
+}
+
+void WindowContext::ShowBare()
+{
+    if (_nativeWindowHandle == nullptr || _shown)
+    {
+        return;
+    }
+    glfwSetWindowAttrib(_nativeWindowHandle, GLFW_DECORATED, GLFW_FALSE);
+    glfwMaximizeWindow(_nativeWindowHandle);
+    glfwShowWindow(_nativeWindowHandle);
+    RemoveFrame(_nativeWindowHandle);
+    _shown = true;
+}
+
+void WindowContext::GiveFrame()
+{
+    if (_nativeWindowHandle != nullptr)
+    {
+        glfwSetWindowAttrib(_nativeWindowHandle, GLFW_DECORATED, GLFW_TRUE);
+    }
+}
+
+bool WindowContext::IsSeeThrough() const
+{
+    return _nativeWindowHandle != nullptr &&
+           glfwGetWindowAttrib(_nativeWindowHandle, GLFW_TRANSPARENT_FRAMEBUFFER) != GLFW_FALSE;
+}
+
+float WindowContext::ContentScale() const
+{
+    float scale = 1.f;
+    if (_nativeWindowHandle != nullptr)
+    {
+        float scaleDown = 1.f;
+        glfwGetWindowContentScale(_nativeWindowHandle, &scale, &scaleDown);
+    }
+    return scale;
 }
 
 void WindowContext::InstallCallbacks()

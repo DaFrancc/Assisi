@@ -366,6 +366,7 @@ bool Application::InitializePresentation()
     // nobody ran.
     winCfg.Undecorated = _perfCapture != nullptr || (_captureWidth > 0 && _captureHeight > 0);
     winCfg.Hidden = OpensWindowHidden();
+    winCfg.SeeThrough = OpensSeeThrough();
 
     _window = std::make_unique<Window::WindowContext>(winCfg);
     if (!_window->IsValid())
@@ -1284,6 +1285,9 @@ void Application::RenderFrame()
 
     ASSISI_PROFILE_SCOPE("render");
 
+    const std::optional<OpeningPicture> opening = Opening();
+    vulkanContext->SetSeeThrough(opening && opening->seeThrough);
+
     std::optional<Render::RenderFrame> frame;
     {
         ASSISI_PROFILE_SCOPE("begin-frame");
@@ -1292,6 +1296,17 @@ void Application::RenderFrame()
     if (!frame.has_value())
     {
         return; // minimized, or swapchain is stale and about to be resized
+    }
+    if (opening)
+    {
+        frame->commandList->clearTextureFloat(frame->colorTexture, nvrhi::AllSubresources,
+                                              nvrhi::Color(0.f, 0.f, 0.f, 0.f));
+        _uiPass.BeginFrame();
+        _uiPass.Draw(frame->commandList, frame->framebuffer, *opening->behindUi);
+        _uiPass.Draw(frame->commandList, frame->framebuffer, _ui->GetDrawList());
+        _uiPass.Draw(frame->commandList, frame->framebuffer, *opening->overUi);
+        vulkanContext->EndFrame();
+        return;
     }
 
     // Each image the passes name, at the surface this frame's route puts it on.

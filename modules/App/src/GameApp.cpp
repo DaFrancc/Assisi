@@ -149,6 +149,22 @@ bool GameApp::OpensWindowHidden() const
     return _startup != nullptr && _startup->HasLaunchWindow();
 }
 
+bool GameApp::OpensSeeThrough() const
+{
+    return OpensWindowHidden() && _startup->WantsToGrow();
+}
+
+std::optional<Application::OpeningPicture> GameApp::Opening() const
+{
+    if (_startup == nullptr || !_startup->IsGrowing())
+    {
+        return std::nullopt;
+    }
+    return OpeningPicture{.behindUi = &_startup->Petals(),
+                          .overUi = &_startup->PetalLines(),
+                          .seeThrough = !_startup->CoversWindow()};
+}
+
 std::function<void()> GameApp::WhileStarting()
 {
     if (!OpensWindowHidden())
@@ -267,6 +283,10 @@ bool GameApp::OpenLevel(const std::string &path)
         return _world != nullptr;
     }
     _startup->UseGameWindow(GetWindow(), *GetUi());
+    if (GetWindow().IsSeeThrough() && Render::RenderSystem::GetVulkanContext()->CanSeeThrough())
+    {
+        _startup->GrowIntoWindow();
+    }
     _startup->SetStage(StartupStage::Level);
     return _worlds.BeginLoadLevel(path) != nullptr;
 }

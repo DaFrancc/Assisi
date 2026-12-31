@@ -1,6 +1,7 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
 #include <Assisi/App/StartupScreens.hpp>
 
+#include <Assisi/App/LaunchBloom.hpp>
 #include <Assisi/App/SplashTimeline.hpp>
 #include <Assisi/Core/ConfigReader.hpp>
 #include <Assisi/Core/EventCatalog.hpp>
@@ -10,7 +11,9 @@
 #include <Assisi/Core/Reflect/StructRegistry.hpp>
 #include <Assisi/Mondrian/Engine/OpenGlQuads.hpp>
 #include <Assisi/Mondrian/Engine/UiImages.hpp>
+#include <Assisi/Mondrian/DrawList.hpp>
 #include <Assisi/Mondrian/FontReader.hpp>
+#include <Assisi/Mondrian/Layout.hpp>
 #include <Assisi/Mondrian/Input.hpp>
 #include <Assisi/Mondrian/Screen.hpp>
 #include <Assisi/Mondrian/ScreenLoader.hpp>
@@ -60,6 +63,14 @@ constexpr double kRedrawSeconds = 0.1;
 
 /// What ends the level that a line of the log starts with.
 constexpr std::string_view kLevelEnd = "] ";
+
+/// How long the launch window stays under the game's window, which shows the
+/// same: a desktop fades a new window in, and nothing may show between the two.
+constexpr double kOverlapSeconds = 0.25;
+
+/// The most one frame moves the growth on, so that a slow one, which loading a
+/// level makes, holds it up rather than skipping some of it.
+constexpr double kLongestGrowStep = 1.0 / 30.0;
 
 /// All of an axis, in hundredths of the window.
 constexpr float kWholeWindow = 100.f;
@@ -148,6 +159,13 @@ bool IsScreenFile(std::string_view file)
     return file.ends_with(kScreenExtension);
 }
 
+/// The screen @p entry names, or null, logged.
+std::unique_ptr<Mondrian::Screen> LoadEntry(Mondrian::Ui &ui, NoWorld &world, const SplashEntry &entry)
+{
+    const std::string_view file = entry.file.View();
+    return IsScreenFile(file) ? LoadScreenFile(ui, world, file) : MakePictureScreen(ui, world, file);
+}
+
 /// A list of screens and when each is up. An entry that does not load is left
 /// out of both.
 struct Sequence
@@ -162,9 +180,7 @@ Sequence LoadSequence(Mondrian::Ui &ui, NoWorld &world, const std::vector<Splash
     std::vector<double> seconds;
     for (const SplashEntry &entry : entries)
     {
-        const std::string_view file = entry.file.View();
-        std::unique_ptr<Mondrian::Screen> screen =
-            IsScreenFile(file) ? LoadScreenFile(ui, world, file) : MakePictureScreen(ui, world, file);
+        std::unique_ptr<Mondrian::Screen> screen = LoadEntry(ui, world, entry);
         if (screen != nullptr)
         {
             sequence.screens.push_back(std::move(screen));
@@ -277,7 +293,7 @@ public:
             ShowCurrent();
         }
         const Window::WindowSize size = _window.FramebufferSize();
-        const bool resized = size.Width != _drawnSize.Width || size.Height != _drawnSize.Height;
+        const bool resized = size != _drawnSize;
         if (_stale || resized || std::chrono::duration<double>(now - _lastDraw).count() >= kRedrawSeconds)
         {
             Draw();
@@ -371,11 +387,15 @@ private:
         const Mondrian::LayoutNode *const root = screen.GetLayout().Get(screen.Root());
         _width  = root == nullptr ? 1 : std::max(static_cast<int32_t>(std::ceil(root->rect.width)), 1);
         _height = root == nullptr ? 1 : std::max(static_cast<int32_t>(std::ceil(root->rect.height)), 1);
+        screen.SetAttach({Mondrian::Alignment::Center, Mondrian::Alignment::Center});
         _window.ShowAt(_width, _height);
-        // The first picture after a change of size can still have the old one,
-        // which the desktop would stretch, so it is one with nothing in it.
-        _quads.Clear();
-        _window.Swap();
+        if (_window.FramebufferSize() != _drawnSize)
+        {
+            // The first picture after a change of size can still have the old
+            // one, which the desktop would stretch, so nothing is in it.
+            _quads.Clear();
+            _window.Swap();
+        }
         Draw();
     }
 
@@ -400,7 +420,12 @@ private:
         }
         const Mondrian::Extent area{.width = static_cast<uint32_t>(_drawnSize.Width),
                                     .height = static_cast<uint32_t>(_drawnSize.Height)};
-        LayOut(area, static_cast<float>(area.width) / static_cast<float>(_width));
+        const float width = static_cast<float>(area.width);
+        const float height = static_cast<float>(area.height);
+        _sequence.screens[_shown]->SetAnchor({.x = width / 2.f, .y = height / 2.f}, /*keepOnScreen=*/ false);
+        // Smaller only where all of the window is too small for it.
+        LayOut(area, std::min({_window.ContentScale(), width / static_cast<float>(_width),
+                               height / static_cast<float>(_height)}));
         _quads.Draw(_ui.GetDrawList(), area);
         _window.Swap();
     }
@@ -444,10 +469,6 @@ public:
         Mondrian::Style style;
         style.background = config.background;
         _backdrop.Tree().SetStyle(_backdrop.Root(), style);
-        if (!IsEmpty())
-        {
-            _backdrop.Show();
-        }
         // The window keeps what it calls for good, so it is given something
         // that may outlive this.
         window.OnKey([pressed = _pressed](const Window::KeyEvent &event)
@@ -458,6 +479,16 @@ public:
 
     /// Whether there is nothing to show in the game's window but the game.
     [[nodiscard]] bool IsEmpty() const { return _sequence.screens.empty() && _loading == nullptr; }
+
+    /// Puts the background up. What was pressed before that skips nothing.
+    void Open()
+    {
+        *_pressed = false;
+        if (!IsEmpty())
+        {
+            _backdrop.Show();
+        }
+    }
 
     /// Moves on by @p seconds. True while something here should stay up.
     [[nodiscard]] bool Update(double seconds, bool levelReady)
@@ -518,6 +549,82 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// From one to the other
+// ---------------------------------------------------------------------------
+
+/// The last launch screen in the game's window, where the launch window has it,
+/// and the flower that opens behind it until it covers the window.
+class StartupScreens::Growth
+{
+public:
+    Growth(const SplashConfig &config, Mondrian::Ui &ui, Window::WindowContext &window)
+        : _ui(ui), _window(window), _colors{.petal = config.background, .edge = config.growEdge},
+          _length(config.growSeconds)
+    {
+        // The last that loads, as in the launch window.
+        for (std::size_t i = config.launchScreens.size(); i > 0 && _card == nullptr; --i)
+        {
+            _card = LoadEntry(ui, _world, config.launchScreens[i - 1]);
+        }
+    }
+
+    [[nodiscard]] bool IsValid() const { return _card != nullptr; }
+    [[nodiscard]] bool IsDone() const { return Progress() >= kBloomEnd; }
+    [[nodiscard]] bool CoversWindow() const { return Progress() >= 1.0; }
+    /// Whether the game's window has long been showing what the launch window does.
+    [[nodiscard]] bool CoversLaunchWindow() const { return _shownFor >= kOverlapSeconds; }
+    [[nodiscard]] const Mondrian::DrawList &Petals() const { return _petals; }
+    [[nodiscard]] const Mondrian::DrawList &Lines() const { return _lines; }
+
+    void Advance(double seconds)
+    {
+        _shownFor += std::min(seconds, kLongestGrowStep);
+        const Window::WindowSize size = _window.GetFramebufferSize();
+        const Mondrian::Extent area{.width = static_cast<uint32_t>(std::max(size.Width, 1)),
+                                    .height = static_cast<uint32_t>(std::max(size.Height, 1))};
+        PlaceCard(area);
+        _petals.Clear();
+        DrawPetals(_petals, area, _colors, Progress());
+        _petals.Finalize();
+        _lines.Clear();
+        DrawPetalLines(_lines, area, _colors, Progress());
+        _lines.Finalize();
+    }
+
+private:
+    [[nodiscard]] double Progress() const
+    {
+        return std::clamp((_shownFor - kOverlapSeconds) / _length, 0.0, kBloomEnd);
+    }
+
+    /// In the middle, a UI pixel being one of the desktop's, as in the launch
+    /// window, rather than the share of the window's height it is in the game.
+    void PlaceCard(Mondrian::Extent area)
+    {
+        const float uiPixel = Mondrian::UiScale(area, _ui.GetUserScale(), _ui.GetScaleMatch());
+        _card->SetAttach({Mondrian::Alignment::Center, Mondrian::Alignment::Center});
+        _card->SetAnchor({.x = static_cast<float>(area.width) / 2.f, .y = static_cast<float>(area.height) / 2.f},
+                         /*keepOnScreen=*/ false);
+        _card->SetScale(_window.ContentScale() / uiPixel * BloomCardScale(Progress()));
+        _card->SetOpacity(BloomCardOpacity(Progress()));
+        if (!_card->IsShown())
+        {
+            _card->Show();
+        }
+    }
+
+    Mondrian::Ui &_ui;
+    Window::WindowContext &_window;
+    NoWorld _world;
+    std::unique_ptr<Mondrian::Screen> _card;
+    Mondrian::DrawList _petals;
+    Mondrian::DrawList _lines;
+    BloomColors _colors;
+    double _length;
+    double _shownFor = 0.0;
+};
+
+// ---------------------------------------------------------------------------
 
 StartupScreens::StartupScreens(SplashConfig config, const std::string &title)
     : _config(std::move(config)), _log(std::make_shared<LastLogLine>())
@@ -534,6 +641,7 @@ StartupScreens::~StartupScreens()
 {
     _log->Stop();
     // The screens read the source, so they go before it does.
+    _growth.reset();
     _screens.reset();
     if (_ui != nullptr)
     {
@@ -593,6 +701,67 @@ void StartupScreens::UseGameWindow(Window::WindowContext &window, Mondrian::Ui &
     _screens = std::make_unique<GameScreens>(_config, ui, window);
 }
 
+void StartupScreens::GrowIntoWindow()
+{
+    if (!WantsToGrow())
+    {
+        return;
+    }
+    _growth = std::make_unique<Growth>(_config, *_ui, *_window);
+    if (!_growth->IsValid())
+    {
+        _growth.reset();
+    }
+}
+
+bool StartupScreens::CoversWindow() const
+{
+    return _growth->CoversWindow();
+}
+
+const Mondrian::DrawList &StartupScreens::Petals() const
+{
+    return _growth->Petals();
+}
+
+const Mondrian::DrawList &StartupScreens::PetalLines() const
+{
+    return _growth->Lines();
+}
+
+void StartupScreens::OpenWindow()
+{
+    if (_growth == nullptr)
+    {
+        _window->Show();
+        _screens->Open();
+        return;
+    }
+    _window->ShowBare();
+}
+
+void StartupScreens::Grow(double seconds)
+{
+    if (_growth->IsDone())
+    {
+        _growth.reset();
+        return;
+    }
+    const bool covered = _growth->CoversWindow();
+    _growth->Advance(seconds);
+    if (_growth->CoversLaunchWindow())
+    {
+        _launch.reset();
+    }
+    if (!covered && _growth->CoversWindow())
+    {
+        // The title bar takes some of the window's height, so it comes before
+        // the splash screen, which would move.
+        _window->GiveFrame();
+        _screens->Open();
+    }
+}
+
 bool StartupScreens::WindowIsDue(bool levelReady) const
 {
     if (_launch == nullptr)
@@ -615,17 +784,25 @@ StartupStep StartupScreens::Update(double seconds, bool levelReady)
         {
             return StartupStep::Wait;
         }
-        _window->Show();
+        OpenWindow();
         // The first frame in it starts the first splash screen, whatever time
         // the launch screens took.
         seconds = 0.0;
     }
-    else
+    else if (_growth == nullptr)
     {
         // The game's window has drawn a frame, so nothing is uncovered.
         _launch.reset();
     }
-    if (_screens->Update(seconds, levelReady))
+    if (_growth != nullptr)
+    {
+        Grow(seconds);
+    }
+    if (_growth != nullptr && !_growth->CoversWindow())
+    {
+        return StartupStep::Wait;
+    }
+    if (_screens->Update(seconds, levelReady) || _growth != nullptr)
     {
         return StartupStep::Wait;
     }

@@ -1,4 +1,6 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
+#include "WindowFrame.hpp"
+
 #include <GLFW/glfw3.h>
 
 #include <Assisi/Core/Logger.hpp>
@@ -15,20 +17,16 @@ namespace
 /// needs a window to exist, and one of no size cannot.
 constexpr int32_t kUnplacedSize = 16;
 
-/// The longest a desktop is waited for to say the frame is gone. One that has
-/// nothing to say about it costs the start this much.
-constexpr double kFrameAnswerSeconds = 0.05;
-
-/// Takes the frame off @p window, which is on screen. A Wayland desktop that
-/// draws frames itself gives one to every window it is first shown, whatever the
-/// window was made with, and drops it only when asked after that. GLFW asks only
-/// on a change, so it is told of one.
-void RemoveFrame(GLFWwindow *window)
+/// Has @p window cover the screen, but for the desktop's panels, and leaves the
+/// mouse to whatever is behind it.
+void CoverScreen(GLFWwindow *window)
 {
-    glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_TRUE);
-    glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_FALSE);
-    // Answered before anything is drawn, or the first picture has the frame.
-    glfwWaitEventsTimeout(kFrameAnswerSeconds);
+    // One that may not change size is not maximized either.
+    glfwSetWindowAttrib(window, GLFW_RESIZABLE, GLFW_TRUE);
+    glfwMaximizeWindow(window);
+    glfwShowWindow(window);
+    RemoveFrame(window);
+    glfwSetWindowAttrib(window, GLFW_MOUSE_PASSTHROUGH, GLFW_TRUE);
 }
 
 /// Puts @p window in the middle of the primary display, clear of its panels.
@@ -95,18 +93,23 @@ void LaunchWindow::ShowAt(int32_t width, int32_t height)
     {
         return;
     }
+    const bool scalesItself = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
+    // One the desktop does not show through would black out the screen.
+    if (scalesItself && glfwGetWindowAttrib(_window, GLFW_TRANSPARENT_FRAMEBUFFER) != GLFW_FALSE)
+    {
+        if (glfwGetWindowAttrib(_window, GLFW_VISIBLE) == GLFW_FALSE)
+        {
+            CoverScreen(_window);
+        }
+        return;
+    }
+
     // Hidden first when it is already up: a desktop that places windows itself
     // does it only as one appears, so a change of size would leave it off centre.
     glfwHideWindow(_window);
 
     // Wayland takes a size before scaling and scales it itself.
-    const bool scalesItself = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
-    float scale = 1.f;
-    if (!scalesItself)
-    {
-        float scaleDown = 1.f;
-        glfwGetWindowContentScale(_window, &scale, &scaleDown);
-    }
+    const float scale = scalesItself ? 1.f : ContentScale();
     const int32_t scaledWidth  = static_cast<int32_t>(std::lround(static_cast<float>(width) * scale));
     const int32_t scaledHeight = static_cast<int32_t>(std::lround(static_cast<float>(height) * scale));
     glfwSetWindowSize(_window, scaledWidth, scaledHeight);
@@ -129,6 +132,17 @@ WindowSize LaunchWindow::FramebufferSize() const
         glfwGetFramebufferSize(_window, &size.Width, &size.Height);
     }
     return size;
+}
+
+float LaunchWindow::ContentScale() const
+{
+    float scale = 1.f;
+    if (_window != nullptr)
+    {
+        float scaleDown = 1.f;
+        glfwGetWindowContentScale(_window, &scale, &scaleDown);
+    }
+    return scale;
 }
 
 void LaunchWindow::Swap() const

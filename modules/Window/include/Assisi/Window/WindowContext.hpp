@@ -35,6 +35,8 @@ struct WindowSize
 {
     int32_t Width = 0;  ///< Pixel width.
     int32_t Height = 0; ///< Pixel height.
+
+    bool operator==(const WindowSize &) const = default;
 };
 
 /// @brief Parameters passed to the WindowContext constructor.
@@ -59,6 +61,10 @@ struct WindowConfiguration
     /// For a window with nothing to draw yet. Nothing may be presented to it
     /// before it is shown: Wayland closes the connection of a program that does.
     bool Hidden = false;
+
+    /// @brief Create so that the desktop can show through what is drawn in it,
+    /// for ShowBare(). Not every desktop can: see IsSeeThrough().
+    bool SeeThrough = false;
 };
 
 /// @brief RAII owner of a GLFW window and the single source of truth for its
@@ -121,6 +127,19 @@ class WindowContext
     /// @brief Puts a window created Hidden on screen. Does nothing to one that
     /// already is.
     void Show();
+
+    /// @brief Puts a window created Hidden on screen maximized and without a
+    /// title bar, which GiveFrame() adds. A desktop that places windows itself
+    /// puts one only where this says when it is maximized.
+    void ShowBare();
+    void GiveFrame();
+
+    /// @brief Whether the desktop shows through where the window's picture lets
+    /// it. Never for a window created without asking for it.
+    [[nodiscard]] bool IsSeeThrough() const;
+
+    /// @brief How many pixels of the display one of an unscaled desktop is.
+    [[nodiscard]] float ContentScale() const;
 
     /// @brief Whether the window is on screen, or behind others or minimized,
     /// rather than created Hidden and not shown yet.

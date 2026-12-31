@@ -935,7 +935,8 @@ bool VulkanContext::CreateSwapchainResources(uint32_t width, uint32_t height)
     }
     createInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     createInfo.preTransform = capabilities.currentTransform;
-    createInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    createInfo.compositeAlpha =
+        _seeThrough ? VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     createInfo.presentMode = ChoosePresentMode();
     createInfo.clipped = VK_TRUE;
     createInfo.oldSwapchain = oldSwapchain;
@@ -1128,6 +1129,25 @@ void VulkanContext::SetVSync(bool enabled)
     {
         Core::Log::Warn("VulkanContext: this display cannot present without vsync, so vsync stays on.");
     }
+}
+
+bool VulkanContext::CanSeeThrough() const
+{
+    VkSurfaceCapabilitiesKHR capabilities{};
+    return VKD.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(_physicalDevice, _surface, &capabilities) == VK_SUCCESS &&
+           (capabilities.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) != 0;
+}
+
+void VulkanContext::SetSeeThrough(bool seeThrough)
+{
+    if (_seeThrough == seeThrough || _device == VK_NULL_HANDLE || (seeThrough && !CanSeeThrough()))
+    {
+        return;
+    }
+    _seeThrough = seeThrough;
+    VKD.vkDeviceWaitIdle(_device);
+    // Benign on failure, as in SetVSync.
+    (void)CreateSwapchainResources(_swapchainExtent.width, _swapchainExtent.height);
 }
 
 std::optional<RenderFrame> VulkanContext::BeginFrame()

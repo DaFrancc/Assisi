@@ -59,6 +59,14 @@ struct SplashConfig
     /// What a splash screen is drawn over.
     AFIELD() Assisi::Math::Color4<Assisi::Math::ColorSpace::Srgb> background { 0.f, 0.f, 0.f, 1.f };
 
+    /// How long the last launch screen takes to grow into the game's window,
+    /// which then opens maximized. Zero opens the window at its own size with
+    /// nothing in between, as a desktop that cannot blend windows always does.
+    AFIELD() float growSeconds = 1.8f;
+
+    /// The colour of the petals' edges as it grows. The petals are `background`.
+    AFIELD() Assisi::Math::Color4<Assisi::Math::ColorSpace::Srgb> growEdge { 0.83f, 0.69f, 0.42f, 1.f };
+
     /// The `.amdn` screen shown when the splash screens are over and the level is
     /// not loaded yet. Empty goes straight to the level.
     AFIELD() Assisi::Core::AssetPath loadingScreen;

@@ -9,6 +9,8 @@
   ],
   "loadingScreen": "",
   "background": [0.078, 0.086, 0.11, 1.0],
+  "growSeconds": 1.8,
+  "growEdge": [0.83, 0.69, 0.42, 1.0],
   "messages": {
     "starting": "Starting",
     "graphics": "Preparing graphics",
