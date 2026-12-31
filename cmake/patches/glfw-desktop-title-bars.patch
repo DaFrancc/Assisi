@@ -1,0 +1,13 @@
+diff --git a/src/wl_init.c b/src/wl_init.c
+--- a/src/wl_init.c
++++ b/src/wl_init.c
+@@ -837,7 +837,8 @@ int _glfwInitWayland(void)
+     // Sync so we got all initial output events
+     wl_display_roundtrip(_glfw.wl.display);
+
+-    if (_glfw.wl.libdecor.handle)
++    // A desktop that draws title bars itself is asked to directly.
++    if (_glfw.wl.libdecor.handle && !_glfw.wl.decorationManager)
+     {
+         _glfw.wl.libdecor.context = libdecor_new(_glfw.wl.display, &libdecorInterface);
+         if (_glfw.wl.libdecor.context)
