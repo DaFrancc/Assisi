@@ -54,7 +54,7 @@ bool MoviePlayer::Update(Clock::time_point now)
             }
             _startedAt = now;
         }
-        _position = std::chrono::duration<double>(now - *_startedAt).count();
+        _position = *PositionAt(now);
         while (!_ahead.empty() && _ahead.front().at <= _position)
         {
             if (_current)
@@ -71,6 +71,15 @@ bool MoviePlayer::Update(Clock::time_point now)
         _changed.notify_one();
     }
     return isNew;
+}
+
+std::optional<double> MoviePlayer::PositionAt(Clock::time_point now) const
+{
+    if (!_startedAt)
+    {
+        return std::nullopt;
+    }
+    return std::chrono::duration<double>(now - *_startedAt).count();
 }
 
 std::shared_ptr<const Audio::PcmClip> MoviePlayer::Sound() const
@@ -111,9 +120,11 @@ void MoviePlayer::Decode()
     if (_wantsSound == MovieSound::Play)
     {
         // Before the first picture, since the two start together.
-        std::shared_ptr<const Audio::PcmClip> sound = DecodeSound(*_movie);
-        const std::lock_guard<std::mutex> lock(_mutex);
-        _sound = std::move(sound);
+        if (std::optional<Audio::PcmClip> sound = DecodeSound(*_movie))
+        {
+            const std::lock_guard<std::mutex> lock(_mutex);
+            _sound = std::make_shared<const Audio::PcmClip>(std::move(*sound));
+        }
     }
     const std::unique_ptr<MovieReader> reader = OpenMovie(*_movie);
     if (reader == nullptr)

@@ -4,7 +4,8 @@
 /// @brief What an emitter does with requests when it is full, how it pauses and
 /// stops, what playing a world's sounds does with events, a paused world, a
 /// destroyed emitter and the default emitter, where an emitter in the world is
-/// heard from, and how a simulated one's sounds get to the listener.
+/// heard from, how a simulated one's sounds get to the listener, and how one
+/// whose clip is a movie keeps to its picture.
 ///
 /// The mixer is a recording stand-in, so each test reads what the emitter asked
 /// of it rather than listening for it, but for the one that renders the move of
@@ -14,6 +15,7 @@
 #include <Assisi/App/SimulatedSounds.hpp>
 #include <Assisi/App/SoundShadows.hpp>
 #include <Assisi/App/SystemRegistry.hpp>
+#include <Assisi/App/UiMovies.hpp>
 #include <Assisi/App/World.hpp>
 #include <Assisi/App/WorldFrame.hpp>
 #include <Assisi/Audio/BusLayout.hpp>
@@ -30,6 +32,8 @@
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/ECS/Transform.hpp>
 #include <Assisi/Math/GLM.hpp>
+#include <Assisi/Movie/Movie.hpp>
+#include <Assisi/Movie/MovieReader.hpp>
 #include <Assisi/Physics/PhysicsComponents.hpp>
 #include <Assisi/Runtime/AudioEmitter.hpp>
 #include <Assisi/Runtime/AudioListener.hpp>
@@ -40,6 +44,7 @@
 #include "LogCapture.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -50,9 +55,12 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using namespace Assisi;
@@ -100,6 +108,8 @@ class RecordingOutput final : public Audio::SoundOutput
     void SetVolume(Audio::SoundHandle sound, float volume) override { volumes[sound.index] = volume; }
     void SetLooping(Audio::SoundHandle sound, bool looping) override { loops[sound.index] = looping; }
 
+    void SetStart(Audio::SoundHandle sound, double seconds) override { starts[sound.index] = seconds; }
+
     void SetPlacement(Audio::SoundHandle sound, const std::optional<Audio::SoundPlacement> &placement) override
     {
         placements[sound.index] = placement;
@@ -128,6 +138,7 @@ class RecordingOutput final : public Audio::SoundOutput
     std::set<std::uint32_t> finished;
     std::unordered_map<std::uint32_t, float> volumes;
     std::unordered_map<std::uint32_t, bool> loops;
+    std::unordered_map<std::uint32_t, double> starts;
     std::unordered_map<std::uint32_t, std::optional<Audio::SoundPlacement>> placements;
     /// Each sound's placement as it began to play.
     std::unordered_map<std::uint32_t, std::optional<Audio::SoundPlacement>> startedAt;
@@ -1477,4 +1488,226 @@ TEST_CASE("A silent simulated emitter casts nothing, and one that is no longer S
     stage.RunTenths(1);
     CHECK_FALSE(stage.world.scene.Has<App::SoundShadow>(stage.horn));
     CHECK(stage.PlacementOf(stage.horn)->gain == doctest::Approx(App::DistanceGain(stage.Horn(), 30.f)));
+}
+
+namespace
+{
+
+using MovieClock = Movie::MoviePlayer::Clock;
+
+constexpr Mondrian::TextureId kScreen{7};
+
+/// How long the decoding thread is given before a test fails. Far more than it
+/// takes, for a machine running every other test at once.
+constexpr std::chrono::seconds kPatience{20};
+
+/// How far into a movie a sound may start from where it should (s): these tests
+/// read the real clock, on a machine running every other test at once.
+constexpr double kStartTolerance = 1.0;
+
+/// How long ago the movie's first picture was up. Far longer than a test takes.
+constexpr std::chrono::seconds kShownFor{100};
+
+/// A simulated stage with a movie, whose sound is loaded, and the entity at the
+/// horn's place has it for its clip.
+struct MovieStage : SimulatedStage
+{
+    explicit MovieStage(double metres = 1.0) : SimulatedStage(metres)
+    {
+        std::ifstream file(std::filesystem::path{ASSISI_MOVIE_FIXTURE_DIR} / "tone.mpg", std::ios::binary);
+        const std::vector<char> chars{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+        std::expected<Movie::MovieFile, Core::AssetError> read = Movie::ReadMovie(std::as_bytes(std::span{chars}));
+        REQUIRE(read.has_value());
+        store.Provide<Audio::PcmClip>(film, std::make_shared<const Audio::PcmClip>(Movie::DecodeSound(*read).value()));
+        movies.Add(kScreen, film, std::make_shared<const Movie::MovieFile>(std::move(*read)));
+        Horn().clip = film;
+        Horn().space = Runtime::EmitterSpace::InWorld;
+    }
+
+    /// One frame of the whole application: the world's sounds, then the UI's movies.
+    void Frame(float dt = 0.f)
+    {
+        output.held.clear();
+        App::SystemContext ctx = Context(world);
+        ctx.dt = dt;
+        ctx.movies = &movies;
+        App::PlayWorldSounds(ctx);
+        world.events.Flush();
+        if (shown)
+        {
+            Mondrian::DrawList list;
+            list.Quad(Mondrian::Rect{.x = 0.f, .y = 0.f, .width = 1.f, .height = 1.f})
+                .Texture(kScreen, Mondrian::Rect{.x = 0.f, .y = 0.f, .width = 1.f, .height = 1.f});
+            list.Finalize();
+            movies.NoteDrawn(list);
+        }
+        movies.Update(startedAt, &output);
+    }
+
+    /// Shows the movie on a screen, as if its first picture had been up for kShownFor.
+    void Show()
+    {
+        shown = true;
+        startedAt = MovieClock::now() - kShownFor;
+        const MovieClock::time_point giveUp = MovieClock::now() + kPatience;
+        while (!movies.PositionOf(film, startedAt) && MovieClock::now() < giveUp)
+        {
+            Frame();
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        REQUIRE(movies.PositionOf(film, startedAt).has_value());
+    }
+
+    /// The one sound @p emitter plays, started where the picture is.
+    std::uint32_t InTime(const AudioEmitter &emitter)
+    {
+        REQUIRE(emitter.playing.size() == 1);
+        const std::uint32_t sound = emitter.playing.front().index;
+        CHECK(std::abs(output.starts.at(sound) - static_cast<double>(kShownFor.count())) < kStartTolerance);
+        CHECK(output.loops.at(sound));
+        return sound;
+    }
+
+    const Core::AssetId film = Core::DerivedAssetId("ui/film.mpg");
+    App::UiMovies movies{[](Mondrian::TextureId, const Image::DecodedImage &) {}};
+    MovieClock::time_point startedAt;
+    bool shown = false;
+};
+
+} // namespace
+
+TEST_CASE("An emitter whose clip is a movie plays it from where the picture is, for as long as a screen shows it")
+{
+    MovieStage stage;
+    stage.Frame();
+    CHECK(stage.output.played.empty());
+
+    stage.Show();
+    stage.Frame();
+    const std::uint32_t sound = stage.InTime(stage.Horn());
+    CHECK(stage.PlacementOf(stage.horn)->position.x == doctest::Approx(1.f));
+    // Nothing on the Music bus, which would be a second sound.
+    stage.Frame();
+    CHECK(stage.output.played == std::vector<std::uint32_t>{sound});
+
+    stage.shown = false;
+    stage.Frame();
+    stage.Frame();
+    CHECK(stage.output.stopped == std::vector<std::uint32_t>{sound});
+    CHECK_FALSE(App::IsPlaying(stage.Horn()));
+}
+
+TEST_CASE("Two emitters play one movie, and one that comes late starts where the picture is")
+{
+    MovieStage stage;
+    stage.Show();
+    stage.Frame();
+    const ECS::Entity late = stage.Emitter();
+    stage.world.scene.GetMut<AudioEmitter>(late)->clip = stage.film;
+    stage.Frame();
+    CHECK(stage.InTime(stage.Horn()) != stage.InTime(*stage.world.scene.Get<AudioEmitter>(late)));
+}
+
+TEST_CASE("A movie's sound goes to the music bus when its last emitter does, and leaves it for a new one")
+{
+    MovieStage stage;
+    stage.Show();
+    stage.Frame();
+    stage.Horn().clip = {};
+    stage.Frame();
+    CHECK_FALSE(App::IsPlaying(stage.Horn()));
+    CHECK(stage.output.played.size() == 2);
+
+    stage.Horn().clip = stage.film;
+    stage.Frame();
+    CHECK(stage.output.stopped.size() == 2);
+    (void)stage.InTime(stage.Horn());
+}
+
+TEST_CASE("An emitter playing a movie answers its events, and starts again where the picture is")
+{
+    MovieStage stage;
+    stage.Show();
+    stage.Frame();
+    const std::uint32_t first = stage.InTime(stage.Horn());
+
+    stage.Stop();
+    stage.Frame();
+    stage.Frame();
+    CHECK_FALSE(App::IsPlaying(stage.Horn()));
+    // Stopped for good, and not handed to the Music bus.
+    CHECK(stage.output.played.size() == 1);
+    stage.world.events.Push(App::PauseEmitter{.target = stage.horn});
+    stage.Frame();
+    stage.world.events.Push(App::ResumeEmitter{.target = stage.horn});
+    stage.Frame();
+    CHECK_FALSE(App::IsPlaying(stage.Horn()));
+
+    stage.Play();
+    stage.Frame();
+    const std::uint32_t second = stage.InTime(stage.Horn());
+    CHECK(second != first);
+
+    stage.world.events.Push(App::PauseEmitter{.target = stage.horn});
+    stage.Frame();
+    CHECK(stage.output.paused.contains(second));
+    stage.world.events.Push(App::ResumeEmitter{.target = stage.horn});
+    stage.Frame();
+    const std::uint32_t third = stage.InTime(stage.Horn());
+    CHECK(third != second);
+    CHECK_FALSE(stage.output.paused.contains(third));
+
+    // One that is not paused is not started again.
+    stage.world.events.Push(App::ResumeEmitter{.target = stage.horn});
+    stage.Frame();
+    CHECK(stage.InTime(stage.Horn()) == third);
+}
+
+TEST_CASE("A movie no screen shows plays on an emitter as any clip does, and restarts with the picture")
+{
+    MovieStage stage;
+    stage.Play();
+    stage.Frame();
+    REQUIRE(stage.Horn().playing.size() == 1);
+    const std::uint32_t alone = stage.Horn().playing.front().index;
+    CHECK(stage.output.starts.at(alone) == 0.0);
+    CHECK_FALSE(stage.output.loops.at(alone));
+
+    stage.Show();
+    stage.Frame();
+    CHECK(stage.InTime(stage.Horn()) != alone);
+    CHECK(stage.output.stopped == std::vector<std::uint32_t>{alone});
+}
+
+TEST_CASE("A movie whose sound loads after its picture is up is joined then, even by an emitter that queues nothing")
+{
+    MovieStage stage;
+    const std::shared_ptr<const Audio::PcmClip> sound = stage.store.Resolve<Audio::PcmClip>(stage.film);
+    stage.store.Forget(stage.film);
+    stage.Horn().maxQueuedRequests = 0;
+    stage.Show();
+    stage.Frame();
+    CHECK(stage.output.played.empty());
+
+    stage.store.Provide<Audio::PcmClip>(stage.film, sound);
+    stage.Frame();
+    (void)stage.InTime(stage.Horn());
+}
+
+TEST_CASE("A simulated emitter's movie is as far behind its picture as its sound takes to arrive")
+{
+    // Three seconds away.
+    MovieStage stage{3.0 * static_cast<double>(Audio::kSpeedOfSound)};
+    stage.Horn().space = Runtime::EmitterSpace::Simulated;
+    stage.Show();
+    for (std::int32_t i = 0; i < 29; ++i)
+    {
+        stage.Frame(kTenth);
+    }
+    CHECK(stage.output.played.empty());
+    stage.Frame(kTenth);
+    stage.Frame(kTenth);
+    REQUIRE(stage.Horn().playing.size() == 1);
+    const double start = stage.output.starts.at(stage.Horn().playing.front().index);
+    CHECK(std::abs(start - static_cast<double>(kShownFor.count() - 3)) < kStartTolerance);
 }

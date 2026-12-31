@@ -93,6 +93,7 @@ class Mixer final : public AudioRenderer, public SoundOutput
     void Play(SoundHandle sound) override;
     void SetVolume(SoundHandle sound, float volume) override;
     void SetLooping(SoundHandle sound, bool looping) override;
+    void SetStart(SoundHandle sound, double seconds) override;
 
     /// @brief Shares @p sound between the speakers of the layout last rendered by
     ///        the direction it lies in: in stereo by how far to the side it is, in

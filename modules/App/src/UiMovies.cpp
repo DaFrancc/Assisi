@@ -29,10 +29,11 @@ Image::DecodedImage Nothing()
 
 } // namespace
 
-void UiMovies::Add(Mondrian::TextureId texture, std::shared_ptr<const Movie::MovieFile> movie)
+void UiMovies::Add(Mondrian::TextureId texture, Core::AssetId id, std::shared_ptr<const Movie::MovieFile> movie)
 {
     Entry &entry = _entries.emplace_back();
     entry.movie = std::move(movie);
+    entry.id = id;
     entry.texture = texture;
     _setPicture(texture, Nothing());
 }
@@ -59,6 +60,30 @@ void UiMovies::NoteDrawn(const Mondrian::DrawList &drawList)
     }
 }
 
+void UiMovies::NoteEmitter(Core::AssetId id, std::shared_ptr<const Audio::PcmClip> sound)
+{
+    const std::vector<Entry>::iterator found = std::ranges::find(_entries, id, &Entry::id);
+    if (found == _entries.end())
+    {
+        return;
+    }
+    found->state = found->state.With(State::OnEmitter);
+    if (found->player != nullptr && found->clip == nullptr)
+    {
+        found->clip = std::move(sound);
+    }
+}
+
+std::optional<double> UiMovies::PositionOf(Core::AssetId id, Movie::MoviePlayer::Clock::time_point now) const
+{
+    const std::vector<Entry>::const_iterator found = std::ranges::find(_entries, id, &Entry::id);
+    if (found == _entries.end() || found->player == nullptr)
+    {
+        return std::nullopt;
+    }
+    return found->player->PositionAt(now);
+}
+
 bool UiMovies::ChangedIn(const Mondrian::DrawList &drawList) const
 {
     if (_entries.empty())
@@ -78,7 +103,8 @@ void UiMovies::Update(Movie::MoviePlayer::Clock::time_point now, Audio::SoundOut
     for (Entry &entry : _entries)
     {
         const bool drawn = entry.state.Has(State::Drawn);
-        entry.state = entry.state.Without(State::Drawn).Without(State::Changed);
+        const bool onEmitter = entry.state.Has(State::OnEmitter);
+        entry.state = entry.state.Without(State::Drawn).Without(State::Changed).Without(State::OnEmitter);
         if (!drawn)
         {
             Stop(entry, sounds);
@@ -87,29 +113,36 @@ void UiMovies::Update(Movie::MoviePlayer::Clock::time_point now, Audio::SoundOut
         if (entry.player == nullptr)
         {
             entry.player = std::make_unique<Movie::MoviePlayer>(
-                entry.movie, sounds != nullptr ? Movie::MovieSound::Play : Movie::MovieSound::Leave);
+                entry.movie, sounds != nullptr && !onEmitter ? Movie::MovieSound::Play : Movie::MovieSound::Leave);
         }
         if (entry.player->Update(now))
         {
             _setPicture(entry.texture, *entry.player->Picture());
             entry.state = entry.state.With(State::Changed);
         }
-        if (sounds != nullptr)
+        if (onEmitter)
         {
-            KeepSoundPlaying(entry, *sounds);
+            StopSound(entry, sounds);
+        }
+        else if (const std::optional<double> position = entry.player->PositionAt(now); position && sounds != nullptr)
+        {
+            KeepSoundPlaying(entry, *position, *sounds);
         }
     }
 }
 
-void UiMovies::KeepSoundPlaying(Entry &entry, Audio::SoundOutput &sounds)
+void UiMovies::KeepSoundPlaying(Entry &entry, double position, Audio::SoundOutput &sounds)
 {
     if (entry.sound)
     {
         sounds.Hold(*entry.sound);
         return;
     }
-    std::shared_ptr<const Audio::PcmClip> clip = entry.player->Sound();
-    if (clip == nullptr || entry.state.Has(State::SoundAsked))
+    if (entry.clip == nullptr)
+    {
+        entry.clip = entry.player->Sound();
+    }
+    if (entry.clip == nullptr || entry.state.Has(State::SoundAsked))
     {
         return;
     }
@@ -117,15 +150,26 @@ void UiMovies::KeepSoundPlaying(Entry &entry, Audio::SoundOutput &sounds)
     // frame.
     entry.state = entry.state.With(State::SoundAsked);
     const std::expected<Audio::SoundHandle, Audio::AudioError> sound =
-        sounds.Claim(std::move(clip), Audio::ToBusId(Audio::DefaultBus::Music));
+        sounds.Claim(entry.clip, Audio::ToBusId(Audio::DefaultBus::Music));
     if (!sound)
     {
         Core::Log::Warn("UI: a movie plays without its sound ({}).", Audio::ToString(sound.error()));
         return;
     }
     sounds.SetLooping(*sound, true);
+    sounds.SetStart(*sound, position);
     sounds.Play(*sound);
     entry.sound = *sound;
+}
+
+void UiMovies::StopSound(Entry &entry, Audio::SoundOutput *sounds)
+{
+    if (entry.sound && sounds != nullptr)
+    {
+        sounds->Stop(*entry.sound);
+    }
+    entry.sound.reset();
+    entry.state = entry.state.Without(State::SoundAsked);
 }
 
 void UiMovies::Stop(Entry &entry, Audio::SoundOutput *sounds)
@@ -134,12 +178,8 @@ void UiMovies::Stop(Entry &entry, Audio::SoundOutput *sounds)
     {
         return;
     }
-    if (entry.sound && sounds != nullptr)
-    {
-        sounds->Stop(*entry.sound);
-    }
-    entry.sound.reset();
-    entry.state = entry.state.Without(State::SoundAsked);
+    StopSound(entry, sounds);
+    entry.clip.reset();
     entry.player.reset();
     _setPicture(entry.texture, Nothing());
 }

@@ -118,9 +118,17 @@ struct AudioEmitter
 
     AFIELD() Assisi::Core::AssetId clip;
 
+    /// The movie whose picture its sounds keep to: its clip, while a screen shows
+    /// that. Nil the rest of the time.
+    Assisi::Core::AssetId movie;
+
     /// The bus the emitter plays on, by name: "SFX", "Music", "UI", or one the
     /// game declares.
     AFIELD() Assisi::Core::InternedString bus { "SFX" };
+
+    /// How far into its clip a sound it starts this frame begins (s): where the
+    /// picture is for one that keeps to a movie, and 0 for any other.
+    double startAt = 0.0;
 
     /// Where its sounds are heard from this frame. Empty when they are played as
     /// they are.

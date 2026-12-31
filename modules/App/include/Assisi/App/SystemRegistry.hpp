@@ -84,6 +84,7 @@ namespace Assisi::App
 
 class Network;
 class PlayerSettings;
+class UiMovies;
 
 struct World;
 class WorldManager;
@@ -160,6 +161,10 @@ struct SystemContext
     /// they are the player's, and set through `settings`. Null in headless
     /// hosts, which have no audio, for the same reason `ui` is.
     Audio::SoundOutput *mixer = nullptr;
+
+    /// The movies on screen, which emitters keep to. Null in the one-shot phases
+    /// and in hosts that run systems without an application (tests).
+    UiMovies *movies = nullptr;
 
     /// The player's options, and applying and saving them. Null in hosts that
     /// run systems without an application (tests).

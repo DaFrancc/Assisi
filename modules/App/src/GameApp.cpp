@@ -618,6 +618,7 @@ SystemContext GameApp::WorldContext(World &world, float dt, std::uint64_t simTic
             .worldManager = &_worlds,
             .ui = GetUi(),
             .mixer = GetMixer(),
+            .movies = &GetUiMovies(),
             .settings = GetPlayerSettings(),
             .assets = &GetAssets(),
             .steam = &GetSteam(),

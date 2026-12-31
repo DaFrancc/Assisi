@@ -195,6 +195,13 @@ The sandbox's `UseMonitor` system, in `apps/game/src/Monitor.cpp`, is a
 complete example. It uses whichever screen surface the camera is looking at
 within 3 metres. For that, the monitor needs a [collider](physics.md).
 
+### Sound from a surface
+
+A [video](ui-movies.md) on a surface is heard at the same loudness everywhere
+until you give its sound to an emitter. Put an `AudioEmitter` on the monitor's
+entity, with the video as its `clip` and `InWorld` as its `space`. See [Sound
+from a place in the world](ui-movies.md#sound-from-a-place-in-the-world).
+
 ### What it costs
 
 A screen on a surface is drawn again only when it changes: when something it

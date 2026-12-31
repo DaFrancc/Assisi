@@ -128,12 +128,12 @@ TEST_CASE("Video: its sound is exactly as long as its pictures")
 {
     const Movie::MovieFile silent = Read("silent.mpg");
     CHECK_FALSE(silent.hasSound);
-    CHECK(Movie::DecodeSound(silent) == nullptr);
+    CHECK_FALSE(Movie::DecodeSound(silent).has_value());
 
     const Movie::MovieFile movie = Read("tone.mpg");
     REQUIRE(movie.hasSound);
-    const std::shared_ptr<const Audio::PcmClip> sound = Movie::DecodeSound(movie);
-    REQUIRE(sound != nullptr);
+    const std::optional<Audio::PcmClip> sound = Movie::DecodeSound(movie);
+    REQUIRE(sound.has_value());
     CHECK(sound->Frames() == static_cast<std::size_t>(kVideoSeconds * Audio::kSampleRate));
     // A sine of an eighth of full loudness, which is what the encoder was given.
     CHECK(Loudest(sound->samples) == doctest::Approx(0.125).epsilon(0.1));

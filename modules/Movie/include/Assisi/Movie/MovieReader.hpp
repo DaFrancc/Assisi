@@ -38,8 +38,8 @@ class MovieReader
 [[nodiscard]] std::unique_ptr<MovieReader> OpenMovie(const MovieFile &movie);
 
 /// @brief All of @p movie's sound, silent where it has none and exactly as long
-/// as its pictures, so the two stay together when both start over. Null for a
+/// as its pictures, so the two stay together when both start over. Empty for a
 /// movie without sound.
-[[nodiscard]] std::shared_ptr<const Audio::PcmClip> DecodeSound(const MovieFile &movie);
+[[nodiscard]] std::optional<Audio::PcmClip> DecodeSound(const MovieFile &movie);
 
 } // namespace Assisi::Movie

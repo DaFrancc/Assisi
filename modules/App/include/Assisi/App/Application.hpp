@@ -374,6 +374,9 @@ protected:
     /// process, which has no audio. Bus volumes go through GetPlayerSettings.
     [[nodiscard]] Audio::SoundOutput *GetMixer() const { return _mixer.get(); }
 
+    /// @brief The movies the UI shows, none of them in a headless process.
+    [[nodiscard]] UiMovies &GetUiMovies() { return _uiMovies; }
+
     /// @brief Steam, or its stand-in that answers it is unavailable. Never null.
     [[nodiscard]] Steam::Services &GetSteam() { return *_steam; }
 

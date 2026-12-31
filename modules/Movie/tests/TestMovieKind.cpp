@@ -2,19 +2,23 @@
 
 /// @file TestMovieKind.cpp
 /// @brief Movies are an asset kind: new files are given it, the cook refuses one
-/// that would not play and ships the rest as authored, and one loads by id.
+/// that would not play and ships the rest as authored, one loads by id, and the
+/// asset store loads one as its sound.
 
 #include "MovieTesting.hpp"
 
+#include <Assisi/Audio/Clip.hpp>
 #include <Assisi/Core/AssetKind.hpp>
 #include <Assisi/Core/AssetProvider.hpp>
 #include <Assisi/Movie/Movie.hpp>
+#include <Assisi/Movie/MovieReader.hpp>
 
 #include <doctest/doctest.h>
 
 #include <expected>
 #include <memory>
 #include <string_view>
+#include <typeindex>
 #include <vector>
 
 using namespace Assisi;
@@ -75,6 +79,20 @@ TEST_CASE("The movie cook step ships a movie as authored and refuses one that wo
         step->cook(ReadFixture("mpeg2.mpg"), Core::NoCookContext());
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error() == Core::AssetErrorCode::UnsupportedEncoding);
+}
+
+TEST_CASE("The movie kind loads a movie as its sound, and refuses one that has none")
+{
+    const Core::AssetKind *kind = Core::AssetKindRegistry::Instance().Find(Movie::kMovieKind);
+    REQUIRE(kind != nullptr);
+    REQUIRE(kind->valueType == std::type_index(typeid(Audio::PcmClip)));
+    const std::vector<std::byte> tone = ReadFixture("tone.mpg");
+    const std::expected<std::shared_ptr<void>, Core::AssetError> sound = kind->load(tone);
+    REQUIRE(sound.has_value());
+    const std::expected<Movie::MovieFile, Core::AssetError> movie = Movie::ReadMovie(tone);
+    CHECK(std::static_pointer_cast<const Audio::PcmClip>(*sound)->samples == Movie::DecodeSound(*movie)->samples);
+
+    CHECK(kind->load(ReadFixture("silent.mpg")).error() == Core::AssetErrorCode::WrongType);
 }
 
 TEST_CASE("A cooked movie loads by id, and an asset of another kind does not")

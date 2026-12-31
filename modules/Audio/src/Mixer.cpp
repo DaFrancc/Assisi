@@ -706,6 +706,23 @@ void Mixer::SetLooping(SoundHandle sound, bool looping)
     }
 }
 
+void Mixer::SetStart(SoundHandle sound, double seconds)
+{
+    if (!_impl->IsLive(sound))
+    {
+        return;
+    }
+    SoundNode &node = _impl->sounds[sound.index];
+    if (node.attached || node.frames == 0 || seconds <= 0.0)
+    {
+        return;
+    }
+    node.cursor = static_cast<std::uint64_t>(seconds * static_cast<double>(kSampleRate)) % node.frames;
+    // Only the level it is at now: its target stays what Pause and Resume make it.
+    node.presence.level = kAbsent;
+    node.presence.goal = kAbsent;
+}
+
 void Mixer::SetPlacement(SoundHandle sound, const std::optional<SoundPlacement> &placement)
 {
     if (!_impl->IsLive(sound))

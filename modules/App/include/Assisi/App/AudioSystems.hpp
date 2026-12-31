@@ -78,6 +78,10 @@ struct ResumeEmitter
 /// would reach the listener (SimulatedSounds.hpp), and its sounds are muffled by
 /// what is in between (SoundShadows.hpp).
 ///
+/// An emitter whose clip is a movie is asked to play when a screen starts to show
+/// that movie, and to stop when none does any more. Whatever it starts in between
+/// starts where the picture is, and starts over when the picture does.
+///
 /// Asks for every emitter's clip each frame, so a clip is loading from the
 /// moment its emitter is placed. A request that arrives before the clip has
 /// loaded waits as a queued one does. Does nothing in a host with no audio.
@@ -123,8 +127,10 @@ void RequestPlay(Runtime::AudioEmitter &emitter, std::shared_ptr<const Audio::Pc
 /// @brief Answer one StopEmitter.
 void StopAll(Runtime::AudioEmitter &emitter, Audio::SoundOutput &output);
 
-/// @brief Bring every playing sound in line with the emitter's pause flags.
-void ApplyPause(const Runtime::AudioEmitter &emitter, Audio::SoundOutput &output);
+/// @brief Bring every playing sound in line with the emitter's pause flags. One
+///        that keeps to a movie is replaced rather than resumed, at the next
+///        AdvanceEmitter, since the picture went on without it.
+void ApplyPause(Runtime::AudioEmitter &emitter, Audio::SoundOutput &output);
 
 /// @brief Once a frame: forget finished sounds, hold the rest and set their
 ///        volume and placement, and start queued requests while there is room.

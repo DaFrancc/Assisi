@@ -1668,7 +1668,7 @@ std::optional<Mondrian::Sprite> Application::LoadUiMovie(Core::AssetId id, std::
     const Mondrian::TextureId texture = _uiPass.RegisterTexture(_uiPlaceholderTexture.NativeTexture());
     const Mondrian::Sprite sprite = Mondrian::WholeTexture(texture, (*movie)->width, (*movie)->height);
     _uiMovieTextures.push_back(UiMovieTexture{.texture = {}, .movie = id, .sprite = sprite});
-    _uiMovies.Add(texture, std::move(*movie));
+    _uiMovies.Add(texture, id, std::move(*movie));
     return sprite;
 }
 

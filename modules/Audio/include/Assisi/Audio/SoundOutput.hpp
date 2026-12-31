@@ -88,6 +88,11 @@ class SoundOutput
     /// @brief Whether @p sound starts again from the beginning when it reaches the end.
     virtual void SetLooping(SoundHandle sound, bool looping) = 0;
 
+    /// @brief Start @p sound @p seconds into its clip rather than at its beginning,
+    ///        faded in as a resumed one is. Past the clip's end it wraps round, and
+    ///        zero or less is the beginning. Only before Play.
+    virtual void SetStart(SoundHandle sound, double seconds) = 0;
+
     /// @brief Hear @p sound from @p placement, or exactly as its clip is written
     ///        when there is none, as at first. Taken at once before Play, ramped after.
     virtual void SetPlacement(SoundHandle sound, const std::optional<SoundPlacement> &placement) = 0;

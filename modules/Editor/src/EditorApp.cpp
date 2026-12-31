@@ -1589,6 +1589,7 @@ Assisi::App::SystemContext EditorApp::WorldContext(Assisi::App::World &world, fl
             .worldManager = &_worlds,
             .ui = GetUi(),
             .mixer = GetMixer(),
+            .movies = &GetUiMovies(),
             .settings = GetPlayerSettings(),
             .assets = &GetAssets(),
             .steam = &GetSteam()};
