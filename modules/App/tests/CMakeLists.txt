@@ -54,6 +54,7 @@ add_executable(Assisi-App-Tests
   TestStepWorld.cpp
   TestSystemRegistry.cpp
   TestUiInputBridge.cpp
+  TestUiMovies.cpp
   TestUndeclaredSystems.cpp
   TestWorld.cpp
   TestWorldContacts.cpp
@@ -92,6 +93,8 @@ target_compile_definitions(Assisi-App-Tests PRIVATE
   # A real sound for the emitter tests, read from the Audio tests' fixtures
   # rather than kept as a second copy.
   ASSISI_AUDIO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../Audio/tests/fixtures"
+  # The same for a movie with sound and one without.
+  ASSISI_MOVIE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../Movie/tests/fixtures"
 )
 # The generated header this includes is ordered by Assisi::App, which the
 # generator target is attached to — stating it again here would be a forward

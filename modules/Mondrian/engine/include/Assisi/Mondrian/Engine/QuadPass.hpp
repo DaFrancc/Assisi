@@ -47,6 +47,11 @@ public:
     /// draws too dark.
     [[nodiscard]] TextureId RegisterTexture(nvrhi::ITexture *texture);
 
+    /// @brief Draws @p texture from now on wherever @p id is drawn, letting go of
+    /// what it was. For a picture that changes size; one that does not is written
+    /// into the texture it has.
+    void ReplaceTexture(TextureId id, nvrhi::ITexture *texture);
+
     /// @brief Records @p drawList into @p framebuffer. A no-op before a
     /// successful Initialize and for an empty list.
     ///
@@ -74,6 +79,8 @@ private:
     };
 
     [[nodiscard]] bool BuildLayouts();
+    /// What draws with @p texture; null when it cannot be made.
+    [[nodiscard]] nvrhi::BindingSetHandle MakeTextureSet(nvrhi::ITexture *texture) const;
     /// The pipeline for @p framebufferInfo's format, built the first time it is
     /// asked for; null, logged, when it cannot be built.
     [[nodiscard]] nvrhi::IGraphicsPipeline *PipelineFor(const nvrhi::FramebufferInfo &framebufferInfo);

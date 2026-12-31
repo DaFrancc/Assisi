@@ -40,6 +40,7 @@ target_sources(Assisi-App
     "include/Assisi/App/SystemCatalog.hpp"
     "include/Assisi/App/SystemRegistry.hpp"
     "include/Assisi/App/UiInputBridge.hpp"
+    "include/Assisi/App/UiMovies.hpp"
     "include/Assisi/App/World.hpp"
     "include/Assisi/App/WorldFrame.hpp"
     "include/Assisi/App/WorldWidgets.hpp"
@@ -85,6 +86,7 @@ target_sources(Assisi-App
     "src/SystemCatalog.cpp"
     "src/SystemRegistry.cpp"
     "src/UiInputBridge.cpp"
+    "src/UiMovies.cpp"
     "src/World.cpp"
     "src/WorldFrame.cpp"
     "src/WorldWidgets.cpp"
@@ -105,6 +107,8 @@ target_link_libraries(Assisi-App
     Assisi::Core
     # Every windowed game has a mixer: Application owns it.
     Assisi::Audio
+    # Application plays the movies its UI shows.
+    Assisi::Movie
     # Every app owns a Steam client, the stand-in when it does not use Steam.
     Assisi::Steam
     Assisi::Window

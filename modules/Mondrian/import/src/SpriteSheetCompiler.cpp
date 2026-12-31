@@ -10,6 +10,7 @@
 #include <Assisi/Core/BitStream.hpp>
 #include <Assisi/Core/Reflect/BinaryCodec.hpp>
 #include <Assisi/Image/Decode.hpp>
+#include <Assisi/Movie/Movie.hpp>
 
 #include <array>
 #include <cstdint>
@@ -300,6 +301,21 @@ std::expected<Extent, std::string> ImageSize(std::string_view bytes)
         return std::unexpected(std::string{"is not an image this build reads."});
     }
     return Extent{.width = extent->width, .height = extent->height};
+}
+
+std::expected<Extent, std::string> PictureSize(std::string_view bytes)
+{
+    if (std::expected<Extent, std::string> image = ImageSize(bytes))
+    {
+        return image;
+    }
+    const std::expected<Movie::MovieFile, Core::AssetError> movie =
+        Movie::ReadMovie(std::as_bytes(std::span{bytes.data(), bytes.size()}));
+    if (!movie)
+    {
+        return std::unexpected(std::string{"is not an image or a movie this build reads."});
+    }
+    return Extent{.width = movie->width, .height = movie->height};
 }
 
 } // namespace Assisi::Mondrian::Import

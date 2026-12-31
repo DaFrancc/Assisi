@@ -59,6 +59,9 @@ class CookingProvider final : public AssetProvider
 
     [[nodiscard]] std::expected<AssetId, AssetError> Resolve(std::string_view vpath) const override;
 
+    /// @brief The kind @p id's sidecar gives it, whether or not it cooks here.
+    [[nodiscard]] std::optional<AssetKindId> KindOf(AssetId id) const override;
+
   private:
     struct WatchedFile
     {

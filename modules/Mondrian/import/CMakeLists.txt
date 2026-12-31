@@ -79,6 +79,8 @@ target_link_libraries(Assisi-MondrianImport
     # ImageImport: a sheet's texture size, read from the image's header, to
     # check each sprite lies inside it.
     Assisi::ImageImport
+    # Movie: whether a screen's texture is a movie, when it is no image.
+    Assisi::Movie
 )
 
 add_library(Assisi::MondrianImport ALIAS Assisi-MondrianImport)

@@ -11,6 +11,7 @@
 #include <Assisi/App/PerfCapture.hpp>
 #include <Assisi/App/PlayerSettings.hpp>
 #include <Assisi/App/UiInputBridge.hpp>
+#include <Assisi/App/UiMovies.hpp>
 #include <Assisi/Audio/AudioContext.hpp>
 #include <Assisi/Audio/AudioDevice.hpp>
 #include <Assisi/Audio/Mixer.hpp>
@@ -226,7 +227,11 @@ protected:
     /// @brief Load assets of every registered kind through @p provider from now
     ///        on: the package in a game, a Core::CookingProvider over the source
     ///        files in the editor. @p provider must outlive the app.
-    void LoadAssetsFrom(const Core::AssetProvider &provider) { _assets.Initialize(_jobs, provider); }
+    void LoadAssetsFrom(const Core::AssetProvider &provider)
+    {
+        _content = &provider;
+        _assets.Initialize(_jobs, provider);
+    }
 
     /// @brief Called with the content and the configs readable, and before the
     /// window and the graphics device, which take the longest to make. Never
@@ -591,6 +596,18 @@ private:
     /// failed and there is no size.
     [[nodiscard]] std::optional<Mondrian::Sprite> KeepUiTexture(Render::Texture texture,
                                                                 std::optional<Mondrian::Extent> size);
+    /// Whether @p id is an asset of the movie kind.
+    [[nodiscard]] bool IsMovie(Core::AssetId id) const;
+    /// Registers a texture for the movie @p id names and has it play there
+    /// whenever it is drawn; nullopt, logged calling it @p name, when it cannot.
+    /// One loaded before gives the texture it has, so that a movie shown by its
+    /// path here and by its id there plays, and is heard, once.
+    [[nodiscard]] std::optional<Mondrian::Sprite> LoadUiMovie(Core::AssetId id, std::string_view name);
+    /// Puts @p picture in the movie texture registered as @p texture.
+    void SetUiMoviePicture(Mondrian::TextureId texture, const Image::DecodedImage &picture);
+    /// Moves on every movie the UI shows. Straight after each sync, which is
+    /// what says which those are.
+    void UpdateUiMovies();
     /// Makes the texture a UI target of @p size draws into, and lends it a slot
     /// a material reads; nullopt, logged, when it cannot.
     [[nodiscard]] std::optional<Mondrian::TargetTexture> MakeUiSurface(Mondrian::TargetId target,
@@ -663,6 +680,20 @@ private:
     /// the app goes: the pass draws from them by the ids it gave them.
     std::vector<Render::Texture> _uiTextures;
 
+    /// A movie's texture and what the UI draws it by.
+    struct UiMovieTexture
+    {
+        Render::Texture texture;
+        Core::AssetId movie;
+        Mondrian::Sprite sprite;
+    };
+    std::vector<UiMovieTexture> _uiMovieTextures;
+    /// What the movies' pictures are written with, kept so that its memory is
+    /// used again from frame to frame. Null until a movie is first loaded.
+    nvrhi::CommandListHandle _uiMovieUploads;
+    UiMovies _uiMovies{[this](Mondrian::TextureId texture, const Image::DecodedImage &picture)
+                       { SetUiMoviePicture(texture, picture); }};
+
     /// A UI target's picture: what it draws into and the slot it is read from.
     struct UiSurface
     {
@@ -733,6 +764,8 @@ private:
     /// Assets of every kind a module registered. Declared after the job system,
     /// so it is destroyed first.
     Core::AssetStore _assets;
+    /// What LoadAssetsFrom was given; null until then.
+    const Core::AssetProvider *_content = nullptr;
 
     Render::PostProcess _postProcess;
     /// The frame's passes, built with the renderer: a headless process has none.

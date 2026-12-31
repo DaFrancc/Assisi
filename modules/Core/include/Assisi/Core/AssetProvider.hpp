@@ -16,10 +16,12 @@
 
 #include <cstddef>
 #include <expected>
+#include <optional>
 #include <string_view>
 #include <vector>
 
 #include <Assisi/Core/AssetId.hpp>
+#include <Assisi/Core/CookedBlob.hpp>
 #include <Assisi/Core/Errors.hpp>
 
 namespace Assisi::Core
@@ -50,6 +52,12 @@ class AssetProvider
     /// For callers that address an asset by path — a config file, a shader, a
     /// level named in a config. UnknownAssetId when this provider has no such path.
     [[nodiscard]] virtual std::expected<AssetId, AssetError> Resolve(std::string_view vpath) const = 0;
+
+    /// @brief The kind of the asset with this id, told without reading it.
+    ///
+    /// For a caller that takes assets of several kinds, each read its own way.
+    /// Nothing when this provider has no such asset, or does not know.
+    [[nodiscard]] virtual std::optional<AssetKindId> KindOf(AssetId /*id*/) const { return std::nullopt; }
 };
 
 } // namespace Assisi::Core

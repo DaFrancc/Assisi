@@ -38,9 +38,9 @@ constexpr std::string_view kSheet = R"amsp(<sheet texture="ui/checker.png">
   <sprite name="sides" rect="48 0 16 16" borders="1 2 3 4" />
 </sheet>)amsp";
 
-std::string ImageBytes()
+std::string FileBytes(const char *path)
 {
-    std::ifstream file{ASSISI_TEST_IMAGE_PATH, std::ios::binary};
+    std::ifstream file{path, std::ios::binary};
     REQUIRE(file.good());
     return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 }
@@ -48,7 +48,7 @@ std::string ImageBytes()
 /// The image, under the path a sheet names it by.
 Files WithImage()
 {
-    return Files{{std::string{kImagePath}, ImageBytes()}};
+    return Files{{std::string{kImagePath}, FileBytes(ASSISI_TEST_IMAGE_PATH)}};
 }
 
 SpriteSheetDocument Sheet(std::string_view text)
@@ -199,6 +199,17 @@ TEST_CASE("Images: an image names a sprite a listed sheet has, or an image file,
 
     const ScreenDocument byPath = Compiled(ImageScreen(R"(texture="ui/checker.png")"), {}, FramesRules());
     CHECK(NodeNamed(byPath, "picture").texture.View() == kImagePath);
+}
+
+TEST_CASE("Images: an image can be a movie, and a file that is neither fails the compile")
+{
+    ScreenRules rules;
+    rules.read =
+        Serving({{"ui/clouds.mpg", FileBytes(ASSISI_TEST_MOVIE_PATH)}, {"ui/words.mpg", "not a movie at all"}});
+    const ScreenDocument screen = Compiled(ImageScreen(R"(texture="ui/clouds.mpg")"), {}, rules);
+    CHECK(NodeNamed(screen, "picture").texture.View() == "ui/clouds.mpg");
+    CHECK(Refused(ImageScreen(R"(texture="ui/words.mpg")"), {}, rules).message.find("is not an image or a movie") !=
+          std::string::npos);
 }
 
 TEST_CASE("Images: a sprite no listed sheet has, or an image that is not there, fails the compile")
