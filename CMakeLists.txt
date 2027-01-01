@@ -1364,14 +1364,14 @@ set(ABSL_PROPAGATE_CXX_STD ON  CACHE BOOL "" FORCE)
 set(ABSL_BUILD_TESTING     OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(protobuf
     GIT_REPOSITORY https://github.com/protocolbuffers/protobuf.git
-    GIT_TAG        v35.1
+    GIT_TAG        v37.1
     GIT_SHALLOW    TRUE
     SYSTEM
     OVERRIDE_FIND_PACKAGE
 )
 FetchContent_MakeAvailable(protobuf)
 
-# protobuf v35 deprecates its own FieldOptions::weak() and ParseInfoTree
+# protobuf deprecates its own FieldOptions::weak() and ParseInfoTree
 # accessors and then keeps calling them from ~30 places in its own sources,
 # so building it emits ~30 -Wdeprecated-declarations. SYSTEM only demotes
 # diagnostics attributed to protobuf's *headers* when we include them; these
