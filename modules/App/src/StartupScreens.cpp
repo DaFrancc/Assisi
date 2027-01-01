@@ -8,6 +8,7 @@
 #include <Assisi/Core/ConfigReader.hpp>
 #include <Assisi/Core/EventCatalog.hpp>
 #include <Assisi/Core/EventQueue.hpp>
+#include <Assisi/Core/EventScope.hpp>
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/Core/Reflect/StructMeta.hpp>
 #include <Assisi/Core/Reflect/StructRegistry.hpp>
@@ -564,7 +565,7 @@ private:
     Mondrian::Font _font;
     Mondrian::StringTables _strings;
     Mondrian::Themes _themes;
-    Core::EventQueue _universalEvents;
+    Core::EventQueue _universalEvents{Core::EventScope::Universal};
     NoWorld _world;
     Mondrian::Ui _ui{_universalEvents};
     UiMovies _movies{[this](Mondrian::TextureId texture, const Image::DecodedImage &picture)
