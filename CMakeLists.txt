@@ -1054,7 +1054,7 @@ set(PCRE2_BUILD_TESTS     OFF CACHE BOOL "" FORCE)
 set(PCRE2_STATIC_PIC      ON  CACHE BOOL "" FORCE)
 FetchContent_Declare(pcre2
     GIT_REPOSITORY https://github.com/PCRE2Project/pcre2.git
-    GIT_TAG        pcre2-10.48
+    GIT_TAG        pcre2-10.50
     GIT_SHALLOW    TRUE
     SYSTEM
 )
