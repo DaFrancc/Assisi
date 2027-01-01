@@ -148,7 +148,8 @@ Things to know about the maps:
   black, the emissive map is skipped, and with `OcclusionStrength` at `0`, the
   occlusion map is.
 - **Textures are PNG or JPEG files.** The cook compresses them and makes their
-  smaller versions for distance, called **mipmaps**, for you.
+  smaller versions for distance, called **mipmaps**, for you. Shrinking them is
+  done by [stb_image_resize](https://github.com/nothings/stb_image_resize).
 
 ## Masked materials
 

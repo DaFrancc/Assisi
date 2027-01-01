@@ -101,6 +101,41 @@ TEST_CASE("GIF: a picture that asks for it is taken away to show what was there 
     CHECK(PixelAt(pictures[3], 0, 0) == kRed);
 }
 
+TEST_CASE("GIF: one with no see-through colour still leaves what it does not cover see-through")
+{
+    GifPicture first = Quarter(GifColor::Green, GifDisposal::Clear);
+    first.hasSeeThrough = false;
+    GifPicture second = Quarter(GifColor::Red, GifDisposal::Keep);
+    second.hasSeeThrough = false;
+    second.x = kHalf;
+    const std::vector<Image::DecodedImage> pictures = AllPictures(Read({first, second}));
+    REQUIRE(pictures.size() == 2);
+    CHECK(PixelAt(pictures[0], 0, 0) == kGreen);
+    CHECK(PixelAt(pictures[0], 3, 3)[3] == 0);
+    CHECK(PixelAt(pictures[1], 0, 0)[3] == 0);
+    CHECK(PixelAt(pictures[1], 2, 0) == kRed);
+}
+
+TEST_CASE("GIF: a picture is put back to what was left once the one before it was cleared")
+{
+    const std::vector<Image::DecodedImage> pictures =
+        AllPictures(Read({Whole(GifColor::Red, GifDisposal::Clear), Quarter(GifColor::Green, GifDisposal::PutBack),
+                          Quarter(GifColor::SeeThrough, GifDisposal::Keep)}));
+    REQUIRE(pictures.size() == 3);
+    CHECK(PixelAt(pictures[1], 0, 0) == kGreen);
+    CHECK(PixelAt(pictures[1], 3, 3)[3] == 0);
+    CHECK(PixelAt(pictures[2], 0, 0)[3] == 0);
+}
+
+TEST_CASE("GIF: a first picture that asks to be put back leaves nothing")
+{
+    const std::vector<Image::DecodedImage> pictures = AllPictures(
+        Read({Whole(GifColor::Red, GifDisposal::PutBack), Quarter(GifColor::SeeThrough, GifDisposal::Keep)}));
+    REQUIRE(pictures.size() == 2);
+    CHECK(PixelAt(pictures[0], 3, 3) == kRed);
+    CHECK(PixelAt(pictures[1], 3, 3)[3] == 0);
+}
+
 TEST_CASE("GIF: started over, it gives the same pictures at the same times")
 {
     const Movie::MovieFile movie =

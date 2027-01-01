@@ -34,11 +34,6 @@ using Described = std::expected<MovieFile, Core::AssetError>;
 /// @p movie's sound from its first sample to its last, whenever that starts.
 [[nodiscard]] Audio::PcmClip DecodeMpegSound(const MovieFile &movie);
 
-/// Where a GIF names the colour behind its pictures. ReadMovie sets it to none:
-/// stb fills what the first picture leaves uncovered with it, where every
-/// browser leaves that see-through.
-inline constexpr std::size_t kGifBackgroundAt = 11;
-
 /// How long a GIF or WebP picture given @p written is shown. One of next to no
 /// time is shown for a tenth of a second, as every browser does, because files
 /// made for browsers rely on it.

@@ -1,9 +1,7 @@
 /* Copyright (c) 2025 Francisco Vivas Puerto (aka "DaFrancc"). */
 
 /* Provide the stb_dxt function bodies in exactly this translation unit. It
-   carries BC1, BC3, BC4 and BC5; bc7enc below carries the one it does not.
-   stb_dxt.h calls memcpy without including a header that declares it. */
-#include <cstring>
+   carries BC1, BC3, BC4 and BC5; bc7enc below carries the one it does not. */
 #define STB_DXT_IMPLEMENTATION
 #include <stb_dxt.h>
 
@@ -18,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <mutex>
 #include <vector>
 

@@ -89,6 +89,8 @@ struct GifPicture
     std::uint8_t height = 0;
     /// In hundredths of a second.
     std::uint8_t delay = 0;
+    /// Whether SeeThrough is see-through in this picture, or a colour like the rest.
+    bool hasSeeThrough = true;
 };
 
 /// @brief Packs codes of three bits, the lowest first, as GIF does.
@@ -127,14 +129,16 @@ class GifCodes
 /// @brief A GIF of @p width by @p height pixels that shows @p pictures.
 inline std::vector<std::byte> BuildGif(std::uint8_t width, std::uint8_t height, const std::vector<GifPicture> &pictures)
 {
-    // Its header, then a table of four colours, of which the first is the one
-    // behind the pictures.
-    std::vector<std::uint8_t> file{'G', 'I', 'F', '8', '9', 'a', width, 0, height, 0, 0x81, 0, 0};
+    // Its header, then a table of four colours. Blue is named as the one behind
+    // the pictures, which a browser leaves see-through.
+    constexpr std::uint8_t kBehind = std::to_underlying(GifColor::Blue);
+    std::vector<std::uint8_t> file{'G', 'I', 'F', '8', '9', 'a', width, 0, height, 0, 0x81, kBehind, 0};
     file.insert(file.end(), {255, 0, 0, 0, 255, 0, 0, 0, 255, 9, 9, 9});
     for (const GifPicture &picture : pictures)
     {
         const std::uint8_t flags =
-            static_cast<std::uint8_t>((static_cast<std::uint32_t>(std::to_underlying(picture.disposal)) << 2U) | 1U);
+            static_cast<std::uint8_t>((static_cast<std::uint32_t>(std::to_underlying(picture.disposal)) << 2U) |
+                                      static_cast<std::uint32_t>(picture.hasSeeThrough));
         file.insert(file.end(), {0x21, 0xF9, 4, flags, picture.delay, 0, std::to_underlying(GifColor::SeeThrough), 0});
         file.insert(file.end(), {0x2C, picture.x, 0, picture.y, 0, picture.width, 0, picture.height, 0, 0, 2});
 
