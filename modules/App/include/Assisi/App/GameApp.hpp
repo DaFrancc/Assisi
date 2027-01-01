@@ -129,7 +129,8 @@ class GameApp : public Application
     /// is missing or unreadable refuses the launch and names its path.
     [[nodiscard]] bool MountContent() override;
 
-    /// Opens the launch screen, when the game lists one.
+    /// Opens the launch screen, when the game lists one, and starts loading the
+    /// first level.
     void OnBeforePresentation() override;
     [[nodiscard]] bool OpensWindowHidden() const override;
     [[nodiscard]] bool OpensSeeThrough() const override;
@@ -173,9 +174,24 @@ class GameApp : public Application
     /// than running a game whose window stays empty.
     [[nodiscard]] bool SetupRenderer();
 
-    /// Opens the level at @p path: at once, or behind the start-up screens when
-    /// there are any. False when it would not open.
-    [[nodiscard]] bool OpenLevel(const std::string &path);
+    /// Gives the worlds what the shipped config says about them, which has to
+    /// come before the first one is made.
+    void ConfigureWorlds();
+
+    /// The level the game starts in, or "" when it cannot start in one, which is
+    /// logged. Worked out once.
+    [[nodiscard]] const std::string &FirstLevel();
+
+    /// Starts reading the first level and building its physics on a worker. That
+    /// needs no graphics, so it is done by the time those are ready, or nearly.
+    void BeginFirstLevel();
+
+    /// Moves the level loading in the background on. Needs the asset cache.
+    void PumpLevelLoad();
+
+    /// Opens the first level: at once, or behind the start-up screens when there
+    /// are any. False when it would not open.
+    [[nodiscard]] bool OpenFirstLevel();
 
     /// Moves the start-up screens on by @p seconds and the level loading behind
     /// them with it, and enters the level when they are over.
@@ -244,6 +260,9 @@ class GameApp : public Application
     /// What is shown until the level is up. Null for a game that lists nothing,
     /// for a run that measures or takes pictures, and once the level is up.
     std::unique_ptr<StartupScreens> _startup;
+
+    /// See FirstLevel. Unset until it is first asked for.
+    std::optional<std::string> _firstLevel;
 
     /// The level played before a join, travelled back to when the session ends.
     std::string _aloneLevel;

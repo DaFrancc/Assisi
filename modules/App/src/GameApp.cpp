@@ -81,6 +81,8 @@ GameApp::GameApp(GameLaunch launch)
 
 GameApp::~GameApp()
 {
+    // A level still loading reads through what is taken away below.
+    _worlds.CancelPendingLoad();
     // The cache goes with this object; pictures released after it have no slot
     // to give back.
     ShowUiSurfacesThrough(nullptr);
@@ -143,6 +145,73 @@ void GameApp::OnBeforePresentation()
         _startup =
             std::make_unique<StartupScreens>(std::move(screens), std::string{GetConfig().title.View()}, GetContent());
     }
+    BeginFirstLevel();
+}
+
+void GameApp::ConfigureWorlds()
+{
+    _worlds.SetSimulateFrom(GetConfig().simulateFrom);
+    _worlds.SetMaxPhysicsBodies(GetConfig().maxPhysicsBodies);
+}
+
+const std::string &GameApp::FirstLevel()
+{
+    if (_firstLevel)
+    {
+        return *_firstLevel;
+    }
+    _firstLevel.emplace();
+
+    // The shipped config is the only thing that says what to open — a game takes
+    // no level argument, and only a benchmark, which a shipped build cannot ask
+    // for, names one. Each way it can fail names itself, because "the game would
+    // not start" sends a player looking in the wrong place.
+    // A package indexes paths by hash and holds none of their text, so an id
+    // cannot be turned back into the path a level is loaded by.
+    const std::string_view requested = _launch.benchmark && !_launch.benchmark->level.empty()
+                                           ? std::string_view(_launch.benchmark->level)
+                                           : GetConfig().startupScene.View();
+    const Core::PakProvider &pak = *_pak;
+    const std::expected<std::string, StartupSceneError> scene = ResolveStartupScene(
+        requested, [](const Core::AssetId &) { return std::optional<std::string>{}; },
+        [&pak](std::string_view vpath) { return pak.Resolve(vpath).has_value(); });
+    if (!scene)
+    {
+        Core::Log::Error("Game: cannot start - startup scene '{}': {}.", requested, ToString(scene.error()));
+        return *_firstLevel;
+    }
+
+    // Asked before the load rather than discovered during it: a level naming
+    // behaviour this build does not carry runs as scenery, which looks like a
+    // game that started and plays like one that did not.
+    if (!LevelSystemsAreDeclared(*scene))
+    {
+        // Why is logged above: a name this build does not declare, or a file
+        // that could not be read at all.
+        Core::Log::Error("Game: cannot start - '{}' was refused.", *scene);
+        return *_firstLevel;
+    }
+    _firstLevel = *scene;
+    return *_firstLevel;
+}
+
+void GameApp::BeginFirstLevel()
+{
+    if (FirstLevel().empty())
+    {
+        return; // OnStart refuses the start
+    }
+    ConfigureWorlds();
+    // All that reading a level takes. OnStart installs the rest, before anything
+    // moves this load on or enters the level.
+    _worlds.SetServices({.jobs = &Jobs()});
+    (void)_worlds.BeginLoadLevel(FirstLevel());
+}
+
+void GameApp::PumpLevelLoad()
+{
+    _worlds.PumpPendingLoad();
+    _assetCache.PumpPublishes(kAssetPublishBudgetMs, kAssetPublishBudgetBytes);
 }
 
 bool GameApp::OpensWindowHidden() const
@@ -199,14 +268,11 @@ void GameApp::OnStart()
                          .assets = &GetAssets(),
                          .steam = &GetSteam()});
 
-    // What the shipped config asked for, before the first world starts — the
-    // policy has to be installed ahead of the load it governs, not after it.
-    _worlds.SetSimulateFrom(GetConfig().simulateFrom);
-    _worlds.SetMaxPhysicsBodies(GetConfig().maxPhysicsBodies);
+    ConfigureWorlds();
 
-    // Before the level load and not after it: the load publishes meshes and
-    // materials into the asset cache, which the renderer owns the bindless table
-    // for. Nothing to draw with means nothing to load into.
+    // Before the level opens and not after it: a level's meshes and materials go
+    // into the asset cache, which this brings up. Nothing to draw with means
+    // nothing to load into.
     if (HasPresentation() && !SetupRenderer())
     {
         RefuseStart();
@@ -217,34 +283,9 @@ void GameApp::OnStart()
         ApplyBenchmarkSettings(*_launch.benchmark);
     }
 
-    // The shipped config is the only thing that says what to open — a game takes
-    // no level argument, and only a benchmark, which a shipped build cannot ask
-    // for, names one. Each way it can fail names itself, because "the game would
-    // not start" sends a player looking in the wrong place.
-    // A package indexes paths by hash and holds none of their text, so an id
-    // cannot be turned back into the path a level is loaded by.
-    const std::string_view requested = _launch.benchmark && !_launch.benchmark->level.empty()
-                                           ? std::string_view(_launch.benchmark->level)
-                                           : GetConfig().startupScene.View();
-    const Core::PakProvider &pak = *_pak;
-    const std::expected<std::string, StartupSceneError> scene = ResolveStartupScene(
-        requested, [](const Core::AssetId &) { return std::optional<std::string>{}; },
-        [&pak](std::string_view vpath) { return pak.Resolve(vpath).has_value(); });
-    if (!scene)
+    const std::string &level = FirstLevel();
+    if (level.empty())
     {
-        Core::Log::Error("Game: cannot start - startup scene '{}': {}.", requested, ToString(scene.error()));
-        RefuseStart();
-        return;
-    }
-
-    // Asked before the load rather than discovered during it: a level naming
-    // behaviour this build does not carry runs as scenery, which looks like a
-    // game that started and plays like one that did not.
-    if (!LevelSystemsAreDeclared(*scene))
-    {
-        // Why is logged above: a name this build does not declare, or a file
-        // that could not be read at all.
-        Core::Log::Error("Game: cannot start - '{}' was refused.", *scene);
         RefuseStart();
         return;
     }
@@ -253,9 +294,9 @@ void GameApp::OnStart()
     // editor starts its world stopped because an author is composing it; nobody
     // is composing this one, and a game that waited for a Play button would
     // never start — LoadLevel leaves what it opens active and simulating.
-    if (!OpenLevel(*scene))
+    if (!OpenFirstLevel())
     {
-        Core::Log::Error("Game: cannot start - '{}' would not load.", *scene);
+        Core::Log::Error("Game: cannot start - '{}' would not load.", level);
         RefuseStart();
         return;
     }
@@ -265,22 +306,22 @@ void GameApp::OnStart()
         std::vector<Runtime::CameraRouteLeg> route = Runtime::BuildCameraRoute(_world->scene);
         if (route.empty())
         {
-            Core::Log::Error("Benchmark: cannot start - '{}' has no camera paths with a length to fly.", *scene);
+            Core::Log::Error("Benchmark: cannot start - '{}' has no camera paths with a length to fly.", level);
             RefuseStart();
             return;
         }
-        Core::Log::Info("Benchmark: '{}', {} camera paths over {} s.", *scene, route.size(),
-                        _launch.benchmark->seconds);
+        Core::Log::Info("Benchmark: '{}', {} camera paths over {} s.", level, route.size(), _launch.benchmark->seconds);
         const std::int32_t shots = _launch.benchmark->shotsDirectory.empty() ? 0 : _launch.benchmark->shotCount;
         _benchmark.emplace(std::move(route), _launch.benchmark->seconds, shots);
     }
 }
 
-bool GameApp::OpenLevel(const std::string &path)
+bool GameApp::OpenFirstLevel()
 {
     if (_startup == nullptr)
     {
-        _world = _worlds.LoadLevel(path);
+        // Not begun already in a headless process or a run that measures.
+        _world = _worlds.HasPendingLoad() ? _worlds.PromotePendingLoad() : _worlds.LoadLevel(FirstLevel());
         return _world != nullptr;
     }
     _startup->UseGameWindow(GetWindow(), *GetUi(), GetUiMovies());
@@ -289,7 +330,7 @@ bool GameApp::OpenLevel(const std::string &path)
         _startup->GrowIntoWindow();
     }
     _startup->SetStage(StartupStage::Level);
-    return _worlds.BeginLoadLevel(path) != nullptr;
+    return _worlds.HasPendingLoad();
 }
 
 void GameApp::AdvanceStartup(double seconds)
@@ -299,8 +340,7 @@ void GameApp::AdvanceStartup(double seconds)
         RequestClose();
         return;
     }
-    _worlds.PumpPendingLoad();
-    _assetCache.PumpPublishes(kAssetPublishBudgetMs, kAssetPublishBudgetBytes);
+    PumpLevelLoad();
 
     switch (_startup->Update(seconds, _worlds.PendingLoadReady()))
     {
@@ -577,6 +617,22 @@ bool GameApp::SetupRenderer()
     // Screens shown on surfaces in the world are read by materials through it.
     ShowUiSurfacesThrough(&_assetCache);
 
+    // The level's meshes and textures load while the pipelines build. Only where
+    // the main thread is keeping a launch window alive anyway: it would otherwise
+    // be helping to build them.
+    std::function<void()> whileBuilding = WhileStarting();
+    if (whileBuilding)
+    {
+        whileBuilding = [this, keepAlive = std::move(whileBuilding)]
+        {
+            keepAlive();
+            // A loaded mesh or texture comes back through the main thread, whose
+            // frames are not running yet.
+            Jobs().DrainMain();
+            PumpLevelLoad();
+        };
+    }
+
     if (!_sceneRenderer->Initialize({.device = device,
                                      .framebufferInfo = GetSceneFramebufferInfo(),
                                      .width = fbSize.Width,
@@ -588,7 +644,7 @@ bool GameApp::SetupRenderer()
                                      .materials = &_assetCache,
                                      .assets = &GetAssets(),
                                      .jobs = &Jobs(),
-                                     .whileBuilding = WhileStarting()}))
+                                     .whileBuilding = std::move(whileBuilding)}))
     {
         Core::Log::Error("Game: the scene render path failed to build; there is nothing to draw with.");
         return false;

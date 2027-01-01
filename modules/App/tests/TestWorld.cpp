@@ -680,9 +680,12 @@ TEST_CASE("A pending background load is safely abandoned on cancel")
     CHECK(worlds.Count() == 1u);
     CHECK(worlds.Active() == &start);
 
-    // A failed preload (missing level) promotes to nullptr and leaves nothing behind.
+    // A failed preload (missing level) promotes to nullptr and leaves nothing behind,
+    // and says what was wrong with the level.
+    const Assisi::Tests::LogCapture log;
     REQUIRE(worlds.BeginLoadLevel("levels/Missing.alvl") != nullptr);
     CHECK(worlds.PromotePendingLoad() == nullptr);
+    CHECK(log.Mentions(Assisi::Runtime::ToString(Assisi::Runtime::LevelError::FileUnreadable)));
     CHECK(worlds.Count() == 1u);
     CHECK(worlds.Active() == &start);
 

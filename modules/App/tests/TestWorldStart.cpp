@@ -19,6 +19,7 @@
 #include <Assisi/Core/AssetStore.hpp>
 #include <Assisi/Core/AssetSystem.hpp>
 #include <Assisi/Core/EventQueue.hpp>
+#include <Assisi/Core/JobSystem.hpp>
 #include <Assisi/ECS/Transform.hpp>
 #include <Assisi/Mondrian/Screen.hpp>
 #include <Assisi/Mondrian/Ui.hpp>
@@ -107,6 +108,35 @@ TEST_CASE("A starting world's systems reach the asset store the host installed")
 
     World *const world = worlds.LoadLevel("levels/A.alvl");
     REQUIRE(world != nullptr);
+    CHECK(Assisi::App::Test::SeenAssets() == &store);
+
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("A level begun before the host has its other services starts with them")
+{
+    // How a game starts: its first level is being read before there is a window,
+    // a renderer or an event queue to give it.
+    const std::filesystem::path root = MountTestRoot();
+    WriteLevel(root, "A.alvl", {"Started", "SeesAssets"});
+    RunCounts::Instance().Reset();
+    Assisi::App::Test::SeenAssets() = nullptr;
+
+    Assisi::Core::JobSystem jobs;
+    Assisi::Core::EventQueue universal{Assisi::Core::EventScope::Universal};
+    Assisi::Core::AssetStore store;
+    WorldManager worlds{Assisi::Physics::NoCollisionAssets()};
+    worlds.SetServices({.jobs = &jobs});
+    World *const loading = worlds.BeginLoadLevel("levels/A.alvl");
+    REQUIRE(loading != nullptr);
+
+    worlds.SetServices({.jobs = &jobs, .universalEvents = &universal, .assets = &store});
+    CHECK(worlds.HasPendingLoad());
+    CHECK(Runs(*loading, "Started") == 0u);
+
+    World *const world = worlds.PromotePendingLoad();
+    REQUIRE(world == loading);
+    CHECK(Runs(*world, "Started") == 1u);
     CHECK(Assisi::App::Test::SeenAssets() == &store);
 
     std::filesystem::remove_all(root);

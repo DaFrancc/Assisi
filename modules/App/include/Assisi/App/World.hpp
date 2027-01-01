@@ -617,6 +617,9 @@ public:
         Core::AssetStore *assets = nullptr;
         Steam::Services *steam = nullptr;
     };
+    /// @brief Installs @p services in place of any before. A background load
+    /// needs only `jobs` to begin, so the rest may follow while its worker runs,
+    /// before the first PumpPendingLoad or PromotePendingLoad.
     void SetServices(const Services &services) { _services = services; }
 
     /// @brief Whether worlds start simulating at Begin or wait for Loaded.
