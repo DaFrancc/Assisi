@@ -583,15 +583,17 @@ World *WorldManager::BeginLoadLevel(std::string_view levelPath)
             // Deserialize drives phase-1 progress 0 -> ~0.9 (the entity-scaling
             // cost); building bodies is the cheap tail to 1.0.
             Runtime::LevelHeader header;
-            const bool ok =
-                Runtime::SceneSerializer::LoadFromFile(
-                    w->scene, path,
-                    {.onProgress = [deserProgress](float f) { deserProgress->store(f * 0.9f); },
-                     .header = &header,
-                     .instances = &w->instances})
-                .has_value();
-            if (!ok)
+            const Runtime::LevelResult loaded = Runtime::SceneSerializer::LoadFromFile(
+                w->scene, path,
+                {.onProgress = [deserProgress](float f) { deserProgress->store(f * 0.9f); },
+                 .header = &header,
+                 .instances = &w->instances});
+            if (!loaded)
+            {
+                // The only place that knows why: what is kept is that it failed.
+                Core::Log::Error("Preload of '{}' did not load ({}).", path, Runtime::ToString(loaded.error()));
                 return false;
+            }
             w->propagationTick = BuildSceneBodies(w->scene, w->physics);
             // Park the level's choice on the world itself; installing it is main-
             // thread work (an installer may touch anything) and happens at

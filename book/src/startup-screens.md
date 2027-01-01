@@ -13,6 +13,11 @@ sees meanwhile. There are three kinds, shown in this order:
 3. The **loading screen** follows the splash screens if the level still isn't
    ready. A level that is ready is shown at once, without it.
 
+The first level starts loading as soon as the game starts, before its window
+exists. While a launch screen is up, the level's models and textures also load
+at the same time as the shaders are prepared. Without one they wait for the
+shaders, so a game with a heavy first level should have a launch screen.
+
 A new game shows the Assisi logo as a launch screen and as a splash screen,
 and has no loading screen. You can replace either, remove them, or add more.
 
