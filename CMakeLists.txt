@@ -588,7 +588,7 @@ set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL        OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(glfw3
     GIT_REPOSITORY https://github.com/glfw/glfw.git
-    GIT_TAG        3.4
+    GIT_TAG        3.5.1
     GIT_SHALLOW    TRUE
     SYSTEM
 )
@@ -710,7 +710,7 @@ set(WEBP_BUILD_WEBP_JS    OFF CACHE BOOL "" FORCE)
 set(WEBP_BUILD_FUZZTEST   OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(libwebp
     GIT_REPOSITORY https://github.com/webmproject/libwebp.git
-    GIT_TAG        v1.4.0
+    GIT_TAG        v1.6.0
     GIT_SHALLOW    TRUE
     SYSTEM
 )
@@ -761,7 +761,7 @@ add_library(bc7enc::bc7enc ALIAS bc7enc)
 # lz4hc.c is the high-compression encoder; the decoder is in lz4.c.
 FetchContent_Declare(lz4
     GIT_REPOSITORY https://github.com/lz4/lz4.git
-    GIT_TAG        v1.10.0
+    GIT_TAG        v1.12.0
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  cmake-entry-point-that-does-not-exist
 )
@@ -793,7 +793,7 @@ set(ZSTD_LEGACY_SUPPORT OFF CACHE BOOL "" FORCE)
 set(ZSTD_MULTITHREAD_SUPPORT OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(zstd
     GIT_REPOSITORY https://github.com/facebook/zstd.git
-    GIT_TAG        v1.5.6
+    GIT_TAG        v1.6.0
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  build/cmake
     SYSTEM
@@ -817,7 +817,7 @@ add_library(zstd::zstd ALIAS libzstd_static)
 # would link them directly and must stay undefined.
 FetchContent_Declare(miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
-    GIT_TAG        0.11.25
+    GIT_TAG        0.11.26
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  cmake-entry-point-that-does-not-exist
 )
@@ -1031,7 +1031,7 @@ set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
 set(JSON_Install    OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(nlohmann_json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG        v3.11.3
+    GIT_TAG        v3.12.0
     GIT_SHALLOW    TRUE
     SYSTEM
 )
@@ -1054,7 +1054,7 @@ set(PCRE2_BUILD_TESTS     OFF CACHE BOOL "" FORCE)
 set(PCRE2_STATIC_PIC      ON  CACHE BOOL "" FORCE)
 FetchContent_Declare(pcre2
     GIT_REPOSITORY https://github.com/PCRE2Project/pcre2.git
-    GIT_TAG        pcre2-10.48
+    GIT_TAG        pcre2-10.50
     GIT_SHALLOW    TRUE
     SYSTEM
 )
@@ -1073,12 +1073,11 @@ endif()
 # --- doctest (unit-test framework; header-only, included as SYSTEM headers)
 if (ASSISI_BUILD_TESTS)
     # Point SOURCE_SUBDIR at a nonexistent path so MakeAvailable populates the
-    # headers but never add_subdirectory()s doctest's own CMakeLists — that file
-    # sets cmake_minimum_required below 3.5, which modern CMake rejects. We only
+    # headers but never add_subdirectory()s doctest's own CMakeLists. We only
     # need ${doctest_SOURCE_DIR} for the include path, not its build targets.
     FetchContent_Declare(doctest
         GIT_REPOSITORY https://github.com/doctest/doctest.git
-        GIT_TAG        v2.4.11
+        GIT_TAG        v2.5.3
         GIT_SHALLOW    TRUE
         SOURCE_SUBDIR  _headers_only_no_build
     )
@@ -1113,7 +1112,7 @@ set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
 set(FT_DISABLE_BROTLI   ON CACHE BOOL "" FORCE)
 FetchContent_Declare(freetype
     GIT_REPOSITORY https://github.com/freetype/freetype.git
-    GIT_TAG        VER-2-13-3
+    GIT_TAG        VER-2-15-0
     GIT_SHALLOW    TRUE
     SYSTEM
 )
@@ -1365,14 +1364,14 @@ set(ABSL_PROPAGATE_CXX_STD ON  CACHE BOOL "" FORCE)
 set(ABSL_BUILD_TESTING     OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(protobuf
     GIT_REPOSITORY https://github.com/protocolbuffers/protobuf.git
-    GIT_TAG        v35.1
+    GIT_TAG        v37.1
     GIT_SHALLOW    TRUE
     SYSTEM
     OVERRIDE_FIND_PACKAGE
 )
 FetchContent_MakeAvailable(protobuf)
 
-# protobuf v35 deprecates its own FieldOptions::weak() and ParseInfoTree
+# protobuf deprecates its own FieldOptions::weak() and ParseInfoTree
 # accessors and then keeps calling them from ~30 places in its own sources,
 # so building it emits ~30 -Wdeprecated-declarations. SYSTEM only demotes
 # diagnostics attributed to protobuf's *headers* when we include them; these
@@ -1438,10 +1437,9 @@ endif()
 
 # ---- GameNetworkingSockets itself
 #
-# Pinned to a `master` commit, NOT the newest tag: v1.6.0 is 2021-06-03 and
-# five years stale, while master is actively maintained by Valve (this pin is
-# 2026-06-06) and carries the modern-protobuf compatibility and native-ICE
-# work the tag predates. Record the SHA + date on any bump.
+# Pinned to a `master` commit, NOT the newest tag: a v1.6.1 server tells a client
+# whose connection it no longer has that it is gone in a form the client ignores,
+# so the client waits out its timeout. Record the SHA + date on any bump.
 #
 # Crypto backend is per-platform:
 #   Windows — AES via the OS (BCrypt), 25519 via GNS's bundled reference impl.
@@ -1535,7 +1533,7 @@ else()
 endif()
 FetchContent_Declare(GameNetworkingSockets
     GIT_REPOSITORY https://github.com/ValveSoftware/GameNetworkingSockets.git
-    GIT_TAG        f4525e39ee10f6b45181fd92d01fee75f7d71756 # master @ 2026-06-06; newest tag (v1.6.0) is 2021 and too old for current protobuf
+    GIT_TAG        27706bd740db333167f4c6b7f7bf7723479f8aaa # master @ 2026-12-05
     SYSTEM
 )
 FetchContent_MakeAvailable(GameNetworkingSockets)
@@ -1567,7 +1565,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(CURL::libcurl INTERFACE IMPORTED)
     FetchContent_Declare(crashpad
         GIT_REPOSITORY https://github.com/getsentry/crashpad.git
-        GIT_TAG        db81331bc0dd5904cbf84de59f96e87e8366f182 # master @ 2026-10-26
+        GIT_TAG        b4466c079d6031223049b12f481d9d32c467c235 # master @ 2026-12-04
         EXCLUDE_FROM_ALL
         SYSTEM
     )
