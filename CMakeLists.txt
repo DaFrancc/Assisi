@@ -1437,10 +1437,9 @@ endif()
 
 # ---- GameNetworkingSockets itself
 #
-# Pinned to a `master` commit, NOT the newest tag: v1.6.0 is 2021-06-03 and
-# five years stale, while master is actively maintained by Valve (this pin is
-# 2026-06-06) and carries the modern-protobuf compatibility and native-ICE
-# work the tag predates. Record the SHA + date on any bump.
+# Pinned to a `master` commit, NOT the newest tag: a v1.6.1 server tells a client
+# whose connection it no longer has that it is gone in a form the client ignores,
+# so the client waits out its timeout. Record the SHA + date on any bump.
 #
 # Crypto backend is per-platform:
 #   Windows — AES via the OS (BCrypt), 25519 via GNS's bundled reference impl.
@@ -1534,7 +1533,7 @@ else()
 endif()
 FetchContent_Declare(GameNetworkingSockets
     GIT_REPOSITORY https://github.com/ValveSoftware/GameNetworkingSockets.git
-    GIT_TAG        f4525e39ee10f6b45181fd92d01fee75f7d71756 # master @ 2026-06-06; newest tag (v1.6.0) is 2021 and too old for current protobuf
+    GIT_TAG        27706bd740db333167f4c6b7f7bf7723479f8aaa # master @ 2026-12-05
     SYSTEM
 )
 FetchContent_MakeAvailable(GameNetworkingSockets)
