@@ -295,7 +295,8 @@ class EditorApp : public Assisi::App::Application
     static std::optional<std::int64_t> SourceStamp(std::string_view vpath);
 
     /// Every kSourcePollSeconds, forgets each cooked asset whose files were
-    /// edited, so what uses it loads the new version.
+    /// edited, so what uses it loads the new version. What is solid follows once
+    /// nothing is playing.
     void ReloadEditedSources(float dt);
 
     // --- Setup ---
@@ -1736,6 +1737,11 @@ class EditorApp : public Assisi::App::Application
     // time it takes to look back at the game; each check stats every watched file.
     static constexpr float kSourcePollSeconds = 0.5f;
     float _sinceSourcePoll = 0.f;
+
+    // Whether a file that says what is solid was edited since the bodies were
+    // built. Building them again undoes a simulation in progress, so it waits for
+    // play to stop.
+    bool _isCollisionOutdated = false;
 
     // Mesh assets (by virtual path) the last reconcile left stale: their glTF
     // source changed in a way the conservative classifier couldn't auto-resolve.
