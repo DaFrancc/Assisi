@@ -793,7 +793,7 @@ set(ZSTD_LEGACY_SUPPORT OFF CACHE BOOL "" FORCE)
 set(ZSTD_MULTITHREAD_SUPPORT OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(zstd
     GIT_REPOSITORY https://github.com/facebook/zstd.git
-    GIT_TAG        v1.5.6
+    GIT_TAG        v1.6.0
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  build/cmake
     SYSTEM
