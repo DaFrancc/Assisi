@@ -817,7 +817,7 @@ add_library(zstd::zstd ALIAS libzstd_static)
 # would link them directly and must stay undefined.
 FetchContent_Declare(miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
-    GIT_TAG        0.11.25
+    GIT_TAG        0.11.26
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  cmake-entry-point-that-does-not-exist
 )
