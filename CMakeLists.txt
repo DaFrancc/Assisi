@@ -710,7 +710,7 @@ set(WEBP_BUILD_WEBP_JS    OFF CACHE BOOL "" FORCE)
 set(WEBP_BUILD_FUZZTEST   OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(libwebp
     GIT_REPOSITORY https://github.com/webmproject/libwebp.git
-    GIT_TAG        v1.4.0
+    GIT_TAG        v1.6.0
     GIT_SHALLOW    TRUE
     SYSTEM
 )
