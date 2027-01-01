@@ -28,6 +28,7 @@
 #include <Assisi/NetSync/ReplicationServer.hpp>
 #include <Assisi/NetSync/TestNetComponents.hpp>
 #include <Assisi/NetSync/TestTransport.hpp>
+#include <Assisi/Physics/PhysicsWorld.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -286,6 +287,13 @@ TEST_CASE("message framing is inside the handshake hash, not just the component 
     CHECK(NetProtocolHash() != Core::Reflect::ProtocolHash());
     CHECK(NetProtocolHash() == NetProtocolHash());
     CHECK(NetProtocolSummary().find("net=") != std::string::npos);
+}
+
+TEST_CASE("the physics version is part of the protocol description")
+{
+    // A client steps its own character and bodies, so a session of two physics
+    // versions would correct each of them for as long as it lasts.
+    CHECK(NetProtocolSummary().find(Physics::SimulationVersion()) != std::string::npos);
 }
 
 TEST_CASE("replication policy is part of the protocol description")

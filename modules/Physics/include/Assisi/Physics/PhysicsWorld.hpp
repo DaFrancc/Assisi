@@ -29,11 +29,18 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace Assisi::Physics
 {
+
+/// @brief Name and version of the library that simulates, e.g. "jolt 5.7.0".
+///
+/// Two versions step the same bodies to different places, so machines that
+/// simulate the same world have to agree on it.
+[[nodiscard]] std::string SimulationVersion();
 
 /// @brief Motion type for newly created bodies.
 enum class BodyMotion : std::uint8_t

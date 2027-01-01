@@ -246,7 +246,8 @@ enum class RejectReason : std::uint8_t
 inline constexpr std::uint32_t kNetProtocolVersion = 18;
 
 /// @brief The hash exchanged at handshake: the reflection protocol hash with
-/// this module's framing version folded in.
+/// this module's framing version, the quantization, the physics version and the
+/// input bits' names folded in.
 ///
 /// Use this rather than `Core::Reflect::ProtocolHash()` directly anywhere a
 /// handshake is written or checked; the reflection hash alone would let two
@@ -254,8 +255,8 @@ inline constexpr std::uint32_t kNetProtocolVersion = 18;
 /// then misparse each other silently.
 [[nodiscard]] std::uint64_t NetProtocolHash();
 
-/// @brief `Core::Reflect::ProtocolSummary()` plus the framing version — the
-/// human-readable companion to NetProtocolHash.
+/// @brief Everything NetProtocolHash covers, in words, so a refusal can say what
+/// differs.
 [[nodiscard]] std::string NetProtocolSummary();
 
 /// @brief Names the bits of `InputCommand::actionBits`, entry N for bit N, and

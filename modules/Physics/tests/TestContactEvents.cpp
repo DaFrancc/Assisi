@@ -352,6 +352,49 @@ TEST_CASE("A character walking off what it stands on reports its Exit")
     CHECK_FALSE(world.IsTouching(character, ledge));
 }
 
+TEST_CASE("A character's Enter points away from what it met, a floor or another character")
+{
+    // Jolt hands a character's sweep the normal the other way round from a pair
+    // of bodies.
+    ECS::Scene scene;
+    Physics::PhysicsWorld world{scene, Assisi::Physics::NoCollisionAssets()};
+    const ECS::Entity floor = Spawn(scene, {0.f, -1.f, 0.f}, {20.f, 1.f, 20.f}, /*isStatic=*/ true);
+    const ECS::Entity walker = PhysicsTests::AddCharacter(scene, {0.f, 0.5f, 0.f});
+    const ECS::Entity waiting = PhysicsTests::AddCharacter(scene, {2.f, 0.f, 0.f});
+
+    glm::vec3 fromFloor{0.f};
+    glm::vec3 fromWaiting{0.f};
+    glm::vec3 fromWalker{0.f};
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        PhysicsTests::Drive(scene, walker, {2.f, 0.f, 0.f}, /*jump=*/ false);
+        world.Update(kStep);
+        for (const Physics::ContactEvent &event : world.ContactEvents())
+        {
+            if (event.phase != Physics::ContactPhase::Enter)
+            {
+                continue;
+            }
+            if (event.entity == walker && event.other == floor)
+            {
+                fromFloor = event.normal;
+            }
+            if (event.entity == walker && event.other == waiting)
+            {
+                fromWaiting = event.normal;
+            }
+            if (event.entity == waiting && event.other == walker)
+            {
+                fromWalker = event.normal;
+            }
+        }
+    }
+    constexpr float kNearlyOne = 0.99f;
+    CHECK(fromFloor.y > kNearlyOne);
+    CHECK(fromWaiting.x < -kNearlyOne);
+    CHECK(fromWalker.x > kNearlyOne);
+}
+
 TEST_CASE("A body woken by a neighbour keeps touching what it rests on")
 {
     // The bottom box wakes because the top one does, partway through a step, and

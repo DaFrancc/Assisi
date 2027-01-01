@@ -13,6 +13,7 @@
 #include "PhysicsInternal.hpp"
 
 #include <Assisi/Core/Assert.hpp>
+#include <Assisi/Core/Format.hpp>
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/ECS/Scene.hpp>
@@ -34,6 +35,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -271,6 +273,11 @@ constexpr float kSpeculativeContactDist =
 // for bodies with CCD on (RigidBody::ccd), so the perf downside is bounded. For a 1 m
 // box (inner radius 0.5) this triggers at ~9 m/s / a ~4 m drop.
 constexpr float kLinearCastThreshold = 0.3f;
+
+std::string SimulationVersion()
+{
+    return Core::Format("jolt {}.{}.{}", JPH_VERSION_MAJOR, JPH_VERSION_MINOR, JPH_VERSION_PATCH);
+}
 
 PhysicsWorld::PhysicsWorld(ECS::Scene &scene, const CollisionSource &collision, uint32_t maxBodies)
 {

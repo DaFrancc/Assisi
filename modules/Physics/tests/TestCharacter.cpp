@@ -19,6 +19,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/ECS/Scene.hpp>
@@ -873,6 +874,41 @@ TEST_CASE("Two characters walking at each other stop rather than overlapping")
     // Still apart by about their two radii, rather than having walked through one
     // another and swapped sides.
     CHECK(std::abs(xs[0] - xs[1]) > 2.f * descriptor.radius * 0.8f);
+}
+
+TEST_CASE("A character stepping down onto another's head stops as far from it as walking up to it does")
+{
+    // Each keeps a margin of 2 cm around its capsule, so two of them stop 4 cm
+    // apart; reaching down for a step has to count both margins too.
+    constexpr float kBothMargins = 0.04f;
+    constexpr float kMarginTolerance = 0.005f;
+    constexpr float kLedgeHalfThickness = 0.1f;
+    constexpr float kDrop = 0.2f;
+
+    const Physics::Character tuning;
+    const float headHeight = 2.f * (tuning.halfHeight + tuning.radius);
+    const float ledgeTop = headHeight + kBothMargins + kDrop;
+
+    PhysicsTests::TestScene test;
+    (void)PhysicsTests::AddFloor(test.scene);
+    const ECS::Entity below = PhysicsTests::AddCharacter(test.scene, {0.f, 0.f, 0.f});
+    (void)PhysicsTests::AddBody(test.scene, {-2.35f, ledgeTop - kLedgeHalfThickness, 0.f},
+                                PhysicsTests::Box({2.f, kLedgeHalfThickness, 2.f}, /*isStatic=*/ true));
+    const ECS::Entity above = PhysicsTests::AddCharacter(test.scene, {-1.f, ledgeTop, 0.f});
+
+    // Between the middle of the lower one's top cap and that of the upper one's
+    // bottom cap, which are spheres.
+    const glm::dvec3 capsApart{0.0, -2.0 * static_cast<double>(tuning.halfHeight), 0.0};
+    float closest = std::numeric_limits<float>::max();
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        PhysicsTests::Drive(test.scene, above, {2.f, 0.f, 0.f}, /*jump=*/ false);
+        test.world.Update(kStep);
+        const glm::dvec3 between = test.scene.Get<ECS::Transform>(above)->position -
+                                   test.scene.Get<ECS::Transform>(below)->position + capsApart;
+        closest = glm::min(closest, static_cast<float>(glm::length(between)) - 2.f * tuning.radius);
+    }
+    CHECK(glm::abs(closest - kBothMargins) < kMarginTolerance);
 }
 
 TEST_CASE("A character descriptor brings the Transform and the Character it needs")

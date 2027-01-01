@@ -12,6 +12,8 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 #include <Assisi/ECS/Scene.hpp>
@@ -92,6 +94,47 @@ glm::vec3 FeetOf(const PhysicsTests::TestScene &test, ECS::Entity character)
     return glm::vec3(test.scene.Get<ECS::Transform>(character)->position);
 }
 
+/// Characters in the crowd, enough that each touches several others at once.
+constexpr std::size_t kCrowd = 7;
+
+/// Steps the crowd walks for: long enough to meet and press for a few seconds.
+constexpr int32_t kCrowdSteps = 240;
+
+/// How far from the middle each starts (m), and how much farther than the one
+/// before it, so they arrive one after another.
+constexpr float kCrowdRadius = 1.5f;
+constexpr float kCrowdRadiusStep = 0.13f;
+
+/// The crowd on a floor, around the middle, keyed by place in it. Made from the
+/// last to the first when @p lastFirst.
+std::array<ECS::Entity, kCrowd> MakeCrowd(PhysicsTests::TestScene &test, bool lastFirst)
+{
+    (void)PhysicsTests::AddFloor(test.scene);
+    std::array<ECS::Entity, kCrowd> crowd{};
+    for (std::size_t made = 0; made < kCrowd; ++made)
+    {
+        const std::size_t place = lastFirst ? kCrowd - 1 - made : made;
+        const float angle = glm::two_pi<float>() * static_cast<float>(place) / static_cast<float>(kCrowd);
+        const float radius = kCrowdRadius + kCrowdRadiusStep * static_cast<float>(place);
+        crowd[place] = PhysicsTests::AddCharacter(
+            test.scene, glm::dvec3(radius * std::cos(angle), 0.f, radius * std::sin(angle)));
+        test.world.SetCharacterOrderKey(crowd[place], place + 1);
+    }
+    test.world.Reconcile();
+    PhysicsTests::Step(test.world, kSettleSteps);
+    return crowd;
+}
+
+/// @p character walks at the middle for one step's intent.
+void WalkToMiddle(PhysicsTests::TestScene &test, ECS::Entity character)
+{
+    const glm::vec3 feet = FeetOf(test, character);
+    const glm::vec3 away{feet.x, 0.f, feet.z};
+    const float distance = glm::length(away);
+    const glm::vec3 wish = distance > kSameRunTolerance ? away * (-kLeftSpeed / distance) : glm::vec3(0.f);
+    PhysicsTests::Drive(test.scene, character, wish, /*jump=*/ false);
+}
+
 } // namespace
 
 TEST_CASE("Two characters shoving each other end alike on machines whose entity indices differ")
@@ -115,6 +158,31 @@ TEST_CASE("Two characters shoving each other end alike on machines whose entity 
 
     CHECK(glm::length(FeetOf(host, onHost.left) - FeetOf(client, onClient.left)) < kSameRunTolerance);
     CHECK(glm::length(FeetOf(host, onHost.right) - FeetOf(client, onClient.right)) < kSameRunTolerance);
+}
+
+TEST_CASE("A crowd meeting in one spot ends alike on machines that made its characters in another order")
+{
+    PhysicsTests::TestScene host;
+    PhysicsTests::TestScene client;
+    const std::array<ECS::Entity, kCrowd> onHost = MakeCrowd(host, /*lastFirst=*/ false);
+    const std::array<ECS::Entity, kCrowd> onClient = MakeCrowd(client, /*lastFirst=*/ true);
+
+    for (int32_t step = 0; step < kCrowdSteps; ++step)
+    {
+        for (std::size_t i = 0; i < kCrowd; ++i)
+        {
+            WalkToMiddle(host, onHost[i]);
+            WalkToMiddle(client, onClient[i]);
+        }
+        host.world.Update(kStep);
+        client.world.Update(kStep);
+    }
+
+    for (std::size_t i = 0; i < kCrowd; ++i)
+    {
+        CAPTURE(i);
+        CHECK(glm::length(FeetOf(host, onHost[i]) - FeetOf(client, onClient[i])) < kSameRunTolerance);
+    }
 }
 
 TEST_CASE("Stepping only the characters steps them as a whole step does")
