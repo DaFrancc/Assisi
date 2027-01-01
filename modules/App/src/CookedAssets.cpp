@@ -17,10 +17,14 @@
 #include <Assisi/Runtime/CookedScene.hpp>
 #include <Assisi/Runtime/SceneSerializer.hpp>
 
+#include <cstddef>
+#include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <typeindex>
 #include <utility>
+#include <vector>
 
 namespace Assisi::App
 {
@@ -32,6 +36,41 @@ Render::AssetLoadError FromAssetError(Core::AssetError error) noexcept
 {
     return error == Core::AssetErrorCode::UnknownAssetId ? Render::AssetLoadError::UnknownAsset
                                                          : Render::AssetLoadError::Unreadable;
+}
+
+/// The cooked asset @p id of the kind named @p kindName, out of its payload by
+/// @p read. Nullopt when there is none, it is of another kind or it cannot be
+/// read, and the log says which.
+template <typename Asset>
+std::optional<Asset> ReadForCollision(const Core::AssetProvider *provider, Core::AssetId id, std::string_view kindName,
+                                      std::expected<Asset, Core::AssetError> (*read)(std::span<const std::byte>))
+{
+    if (provider == nullptr)
+    {
+        Core::Log::Warn("Physics: {} {} cannot be read - no content package is mounted.", kindName, id.ToString());
+        return std::nullopt;
+    }
+    const std::expected<std::vector<std::byte>, Core::AssetError> bytes = provider->Open(id);
+    if (!bytes)
+    {
+        Core::Log::Warn("Physics: {} {} cannot be read ({}).", kindName, id.ToString(), Core::ToString(bytes.error()));
+        return std::nullopt;
+    }
+    Core::BitReader reader{*bytes};
+    const std::expected<Core::AssetKindId, Core::CookedBlobError> kind = Core::ReadCookedHeader(reader);
+    if (!kind || *kind != Core::AssetKindId{kindName})
+    {
+        Core::Log::Warn("Physics: asset {} is not a {}.", id.ToString(), kindName);
+        return std::nullopt;
+    }
+    std::expected<Asset, Core::AssetError> asset =
+        read(std::span<const std::byte>{*bytes}.subspan(Core::kCookedHeaderBytes));
+    if (!asset)
+    {
+        Core::Log::Warn("Physics: {} {} cannot be read ({}).", kindName, id.ToString(), Core::ToString(asset.error()));
+        return std::nullopt;
+    }
+    return *std::move(asset);
 }
 
 } // namespace
@@ -182,33 +221,13 @@ std::optional<Geometry::CollisionModel> CookedCollisionSource::Load(Core::AssetI
 
 std::optional<Geometry::Heightmap> CookedCollisionSource::LoadHeightmap(Core::AssetId id) const
 {
-    if (_provider == nullptr)
-    {
-        Core::Log::Warn("Physics: heightmap {} cannot be read - no content package is mounted.", id.ToString());
-        return std::nullopt;
-    }
-    const std::expected<std::vector<std::byte>, Core::AssetError> bytes = _provider->Open(id);
-    if (!bytes)
-    {
-        Core::Log::Warn("Physics: heightmap {} cannot be read ({}).", id.ToString(), Core::ToString(bytes.error()));
-        return std::nullopt;
-    }
-    Core::BitReader reader{*bytes};
-    const std::expected<Core::AssetKindId, Core::CookedBlobError> kind = Core::ReadCookedHeader(reader);
-    if (!kind || *kind != Geometry::kHeightmapKind)
-    {
-        Core::Log::Warn("Physics: asset {} is not a heightmap.", id.ToString());
-        return std::nullopt;
-    }
-    std::expected<Geometry::Heightmap, Core::AssetError> heightmap =
-        Geometry::ReadHeightmap(std::span<const std::byte>{*bytes}.subspan(Core::kCookedHeaderBytes));
-    if (!heightmap)
-    {
-        Core::Log::Warn("Physics: heightmap {} cannot be read ({}).", id.ToString(),
-                        Core::ToString(heightmap.error()));
-        return std::nullopt;
-    }
-    return std::move(*heightmap);
+    return ReadForCollision<Geometry::Heightmap>(_provider, id, Geometry::kHeightmapKindName, Geometry::ReadHeightmap);
+}
+
+std::optional<Geometry::PlacementList> CookedCollisionSource::LoadPlacementList(Core::AssetId id) const
+{
+    return ReadForCollision<Geometry::PlacementList>(_provider, id, Geometry::kPlacementListKindName,
+                                                     Geometry::ReadPlacementList);
 }
 
 } // namespace Assisi::App

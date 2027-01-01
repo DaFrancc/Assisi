@@ -205,6 +205,10 @@ struct QueryHit
     /// when it began already overlapping, which is a hit, not a miss. For an
     /// overlap, how deep the shapes overlap.
     float distance = 0.f;
+
+    /// Which copy was struck, by its number in the placement list, when
+    /// @ref entity has a Placed collider. Nothing for anything else.
+    std::optional<uint32_t> placed;
 };
 
 /// @brief Where a pair of bodies is in the life of their contact.
@@ -253,6 +257,12 @@ struct ContactEvent
     ECS::Entity piece{ECS::NullEntity};
     ECS::Entity otherPiece{ECS::NullEntity};
 
+    /// Which copy touched, by its number in the placement list, on a side whose
+    /// entity has a Placed collider: @ref entity's side and @ref other's. Two
+    /// copies touched at once are two contacts.
+    std::optional<uint32_t> placed;
+    std::optional<uint32_t> otherPlaced;
+
     ContactPhase phase = ContactPhase::Enter;
 
     /// True when either body is a sensor, which is to say on the Trigger channel.
@@ -286,9 +296,10 @@ struct JointBroke
     JointKind kind = JointKind::Fixed;
 };
 
-/// @brief The most bodies a PhysicsWorld holds unless told otherwise. Jolt
-/// reserves room for all of them up front, a pointer apiece.
-inline constexpr uint32_t kDefaultMaxBodies = 65536;
+/// @brief The most bodies a PhysicsWorld holds unless told otherwise: enough
+/// for several forests of 50,000 trees. Jolt reserves room for all of them up
+/// front, about 30 bytes apiece.
+inline constexpr uint32_t kDefaultMaxBodies = 262144;
 
 /// @brief Wraps a Jolt PhysicsSystem and keeps it in step with one scene.
 ///
@@ -342,7 +353,8 @@ public:
     void Rebuild();
 
     /// @brief Whether @p entity has a body or a character of its own in this
-    /// world. False for a piece or a follower, whose body is its owner's.
+    /// world. False for a piece or a follower, whose body is its owner's, and
+    /// for a Placed collider, which has a body per copy.
     ///
     /// Every other call that takes an entity — the requests, the reads, the
     /// contact queries, a query's `ignore` — answers for or acts on the owner
@@ -617,7 +629,7 @@ public:
 
     /// @brief The entity whose body @p piece's collider answers for: @p piece
     /// itself when it has a body, its owner when it is a piece or a follower,
-    /// NullEntity when there is none.
+    /// NullEntity when there is none, or one per copy as a Placed collider has.
     [[nodiscard]] ECS::Entity BodyOf(ECS::Entity piece) const;
 
     /// @brief The mass the simulation gives @p entity's body (kg):
@@ -687,6 +699,12 @@ public:
     /// Only the squares nearby, since a whole map has millions; none when
     /// @p entity has no such ground. For drawing it.
     void TerrainEdges(ECS::Entity entity, const glm::dvec3 &centre, std::vector<glm::vec3> &out) const;
+
+    /// @brief The edges of the copies @p entity's Placed collider makes solid,
+    /// around @p centre in world space, as pairs of points measured from the
+    /// entity. Only the copies nearby, since a forest has tens of thousands;
+    /// none when @p entity has no such collider. For drawing them.
+    void PlacedEdges(ECS::Entity entity, const glm::dvec3 &centre, std::vector<glm::vec3> &out) const;
 
     /// @brief How many shapes this world has built from models.
     [[nodiscard]] uint32_t CookedShapeCount() const;

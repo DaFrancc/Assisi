@@ -65,15 +65,16 @@ CollisionFilter FilterOfCollider(const Collider &collider)
     return CollisionFilter{collider.collidesWith, collider.channel};
 }
 
-/// Keeps the first hit per piece of @p hits, in order.
+/// Keeps the first hit per piece of @p hits, in order, and per copy of a Placed
+/// collider.
 void KeepFirstPerPiece(std::vector<QueryHit> &hits)
 {
     std::vector<QueryHit>::iterator kept = hits.begin();
     for (std::vector<QueryHit>::iterator it = hits.begin(); it != hits.end(); ++it)
     {
-        const ECS::Entity piece = it->piece;
-        const bool seen = std::any_of(hits.begin(), kept, [piece](const QueryHit &hit) { return hit.piece == piece; });
-        if (!seen && piece != ECS::NullEntity)
+        const bool seen = std::any_of(hits.begin(), kept, [it](const QueryHit &hit)
+                                      { return hit.piece == it->piece && hit.placed == it->placed; });
+        if (!seen && it->piece != ECS::NullEntity)
         {
             *kept = *it;
             ++kept;
@@ -111,18 +112,21 @@ QueryHit PhysicsWorld::Impl::RayHit(const glm::dvec3 &origin, glm::vec3 sweep, c
     {
         hit.normal = ToGlm(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, ToJolt(position)));
         hit.piece = PieceOf(lock.GetBody(), result.mSubShapeID2);
+        hit.placed = PlacedNumberOf(lock.GetBody());
     }
     return hit;
 }
 
-ECS::Entity PhysicsWorld::Impl::PieceStruck(const JPH::BodyID &body, const JPH::SubShapeID &subShape) const
+void PhysicsWorld::Impl::NameStruck(const JPH::BodyID &body, const JPH::SubShapeID &subShape, QueryHit &hit) const
 {
+    hit.entity = OwnerOf(EntityFor(body));
+    hit.piece = hit.entity;
     JPH::BodyLockRead lock(physicsSystem.GetBodyLockInterface(), body);
-    if (!lock.Succeeded())
+    if (lock.Succeeded())
     {
-        return EntityFor(body);
+        hit.piece = PieceOf(lock.GetBody(), subShape);
+        hit.placed = PlacedNumberOf(lock.GetBody());
     }
-    return PieceOf(lock.GetBody(), subShape);
 }
 
 QueryHit PhysicsWorld::Impl::ShapeHit(const glm::dvec3 &base, glm::vec3 sweep, const JPH::ShapeCastResult &result) const
@@ -135,8 +139,7 @@ QueryHit PhysicsWorld::Impl::ShapeHit(const glm::dvec3 &base, glm::vec3 sweep, c
     // points out of the struck surface — the same sense a ray's normal has.
     hit.normal = -ToGlm(axis);
     hit.distance = glm::length(sweep) * result.mFraction;
-    hit.entity = OwnerOf(EntityFor(result.mBodyID2));
-    hit.piece = PieceStruck(result.mBodyID2, result.mSubShapeID2);
+    NameStruck(result.mBodyID2, result.mSubShapeID2, hit);
     return hit;
 }
 
@@ -148,17 +151,17 @@ QueryHit PhysicsWorld::Impl::OverlapHit(const glm::dvec3 &base, const JPH::Colli
     hit.position = base + glm::dvec3(ToGlm(result.mContactPointOn2));
     hit.normal = -ToGlm(axis);
     hit.distance = result.mPenetrationDepth;
-    hit.entity = OwnerOf(EntityFor(result.mBodyID2));
-    hit.piece = PieceStruck(result.mBodyID2, result.mSubShapeID2);
+    NameStruck(result.mBodyID2, result.mSubShapeID2, hit);
     return hit;
 }
 
 JPH::ShapeRefC PhysicsWorld::Impl::QueryShapeOf(const Collider &collider) const
 {
-    if (collider.shape == ColliderShape::Terrain)
+    if (collider.shape == ColliderShape::Terrain || collider.shape == ColliderShape::Placed)
     {
-        Core::Log::Warn("PhysicsWorld: a query was given a Terrain collider; ground cannot be swept or tested for "
-                        "overlap, so it finds nothing.");
+        Core::Log::Warn("PhysicsWorld: a query was given a {} collider; that cannot be swept or tested for overlap, so "
+                        "it finds nothing.",
+                        collider.shape == ColliderShape::Terrain ? "Terrain" : "Placed");
         return nullptr;
     }
     if (collider.shape != ColliderShape::Mesh)

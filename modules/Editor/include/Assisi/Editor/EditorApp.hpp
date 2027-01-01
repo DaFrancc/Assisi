@@ -584,14 +584,14 @@ class EditorApp : public Assisi::App::Application
     // while the game is playing.
     void SubmitColliderWireframes();
 
-    // Whether a field is held while the selection is solid ground. Its bodies wait
-    // until it is let go: each step of a drag would build the ground again, which
-    // takes most of a second for a map kilometres wide.
+    // Whether a field is held while the selection is solid ground or a solid
+    // forest. Its bodies wait until it is let go: each step of a drag would build
+    // them again, which takes most of a second for ground kilometres wide.
     [[nodiscard]] bool IsEditingGround() const;
 
-    // The middle of the patch of ground whose outline is drawn: where the view
-    // meets @p ground, or below the camera when it looks elsewhere.
-    [[nodiscard]] glm::dvec3 GroundOutlineCentre(Assisi::ECS::Entity ground) const;
+    // The middle of the part of some ground or a forest whose outline is drawn:
+    // where the view meets anything solid, or the camera when it meets nothing.
+    [[nodiscard]] glm::dvec3 OutlineCentre() const;
 
     // Submits the collider volume's silhouette outline for one body: a box/sphere/
     // cylinder unit mesh scaled to the descriptor, a capsule as a cylinder + two

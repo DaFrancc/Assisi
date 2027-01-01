@@ -87,7 +87,7 @@ for (auto [entity, state] : scene.Query<Mut<Physics::BodyState>>())
 | `GetBodyState(entity)` | The velocities and sleep, straight from physics rather than from the last step's `BodyState`. |
 | `GetBodyPose(entity)` | The body's world `position` and `rotation`, straight from physics. |
 | `Mass(entity)` | The body's mass in kilograms. 0 for a body nothing can push. |
-| `HasBody(entity)` | Whether the entity has a body or a character of its own yet. False for a piece or a follower. |
+| `HasBody(entity)` | Whether the entity has a body or a character of its own yet. False for a piece or a follower, and for a solid forest, which has a body for each copy. |
 | `BodyOf(entity)` | The entity whose body a collider answers for: itself, or the owner of a piece or a follower. |
 | `IgnoreCollision(a, b)` | Stops two bodies colliding with or reporting each other. See [Excluding one pair of bodies from colliding](physics-child-colliders.md#excluding-one-pair-of-bodies-from-colliding). |
 | `SetGravity(gravity)` | Changes gravity for the whole world. The default points down. |
@@ -98,10 +98,13 @@ before anything has stepped.
 
 ## Body count and step limits
 
-`AppConfig::maxPhysicsBodies` sets how many bodies one world can hold. The
-default is 65536. `AppConfig::maxFixedStepsPerFrame` (default 8) caps how many
-physics steps one slow frame may run to catch up; any time beyond that is
-dropped, so the game slows down instead of freezing.
+`AppConfig::maxPhysicsBodies` sets how many bodies one world can hold. Each solid
+copy in a [forest](rendering-placed-meshes.md) is one. The default is 262144,
+which takes about 8 MB of memory.
+
+`AppConfig::maxFixedStepsPerFrame` (default 8) caps how many physics steps one
+slow frame may run to catch up; any time beyond that is dropped, so the game slows
+down instead of freezing.
 
 ## Moving an object along a fixed path
 

@@ -62,7 +62,7 @@ The shape:
 
 | Field | Meaning |
 |---|---|
-| `shape` | `Box`, `Sphere`, `Capsule` (a cylinder with rounded ends) or `Cylinder`. `Convex` and `Mesh` take the shape from a model; see [Collision from a model](physics-model-collision.md). `Terrain` takes it from the `Terrain` on the same entity; see [Ground from a heightmap](rendering-terrain.md#step-4-make-it-solid). |
+| `shape` | `Box`, `Sphere`, `Capsule` (a cylinder with rounded ends) or `Cylinder`. `Convex` and `Mesh` take the shape from a model; see [Collision from a model](physics-model-collision.md). `Terrain` takes it from the `Terrain` on the same entity; see [Ground from a heightmap](rendering-terrain.md#step-4-make-it-solid). `Placed` makes each copy the `PlacedMeshes` on the same entity draws solid; see [Forests](rendering-placed-meshes.md#step-4-make-it-solid). |
 | `halfExtents` | For a box: half its size along each axis, in metres. `(0.5, 0.5, 0.5)` is a 1 m cube. |
 | `radius` | For a sphere, a capsule or a cylinder, in metres. |
 | `halfHeight` | For a capsule or a cylinder: half the length of its straight middle, in metres. |

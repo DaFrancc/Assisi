@@ -14,6 +14,7 @@
 
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
+#include <Assisi/ECS/PlacedMeshes.hpp>
 #include <Assisi/ECS/Scene.hpp>
 #include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/ECS/TransformPose.hpp>
@@ -165,6 +166,7 @@ void PhysicsWorld::Impl::ReconcileScene(float stepTime)
     scratchChanged.insert(scratchChanged.end(), scratchRemoved.begin(), scratchRemoved.end());
     scene.ChangedSince<Collider>(changeCursor, scratchChanged);
     scene.ChangedSince<ECS::Terrain>(changeCursor, scratchChanged);
+    scene.ChangedSince<ECS::PlacedMeshes>(changeCursor, scratchChanged);
     scene.ChangedSince<RigidBody>(changeCursor, scratchChanged);
     scene.ChangedSince<Character>(changeCursor, scratchChanged);
     scene.ChangedSince<CharacterLocomotion>(changeCursor, scratchChanged);
@@ -173,6 +175,7 @@ void PhysicsWorld::Impl::ReconcileScene(float stepTime)
     scene.ChangedSince<ECS::Parent>(changeCursor, scratchChanged);
     complete = scene.RemovedSince<RigidBody>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<ECS::Terrain>(changeCursor, scratchChanged) && complete;
+    complete = scene.RemovedSince<ECS::PlacedMeshes>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<CharacterLocomotion>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<SourceMovement>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<ArcadeMovement>(changeCursor, scratchChanged) && complete;
@@ -274,7 +277,8 @@ PhysicsWorld::Impl::WantedSlot PhysicsWorld::Impl::WantedFor(ECS::Entity entity)
     case ColliderRole::Count_:
         break;
     }
-    return WantedSlot{ECS::NullEntity, SlotKind::Body};
+    const bool copies = scene.Get<Collider>(entity)->shape == ColliderShape::Placed;
+    return WantedSlot{ECS::NullEntity, copies ? SlotKind::Placed : SlotKind::Body};
 }
 
 void PhysicsWorld::Impl::SyncEntity(ECS::Entity entity)
@@ -339,6 +343,10 @@ void PhysicsWorld::Impl::SyncEntity(ECS::Entity entity)
         {
             EditCharacter(entity, *scene.Get<Character>(entity));
         }
+        break;
+    case SlotKind::Placed:
+        SyncPlaced(entity, *scene.Get<Collider>(entity),
+                   WorldPoseOf(scene, entity, *scene.Get<ECS::Transform>(entity)).position);
         break;
     case SlotKind::Empty:
     case SlotKind::Count_:
@@ -730,6 +738,12 @@ void PhysicsWorld::Impl::PushTransform(ECS::Entity entity, float stepTime)
         return;
     }
 
+    if (slot->kind == SlotKind::Placed)
+    {
+        SyncPlaced(entity, slot->collider, world.position);
+        return;
+    }
+
     if (slot->kind == SlotKind::Character)
     {
         // A character's rotation is the way it faces, which the sweep does not
@@ -880,10 +894,7 @@ void PhysicsWorld::Impl::DestroySlot(std::uint32_t index)
     // step cannot say so — the body will be gone. Build those Exits now and let
     // the next Update() deliver them.
     const ECS::Entity entity{index, slot.generation};
-    if (slot.kind != SlotKind::Piece)
-    {
-        EmitExitsFor(slot.body, pendingExits);
-    }
+    EmitExitsOf(slot, pendingExits);
 
     switch (slot.kind)
     {
@@ -928,6 +939,9 @@ void PhysicsWorld::Impl::DestroySlot(std::uint32_t index)
         }
         break;
     }
+    case SlotKind::Placed:
+        DestroyPlaced(index);
+        break;
     case SlotKind::Empty:
     case SlotKind::Count_:
         break;
@@ -989,6 +1003,11 @@ void PhysicsWorld::Impl::DestroyAll()
             ForgetBodyState(ECS::Entity{index, slot.generation});
         }
     }
+    for (const std::pair<const std::uint32_t, PlacedBodies> &forest : forests)
+    {
+        DestroyBodies(forest.second.bodies);
+    }
+    forests.clear();
     slots.clear();
     awake.clear();
     sweptThisStep.clear();

@@ -63,6 +63,11 @@ public:
         REQUIRE(level.has_value());
         return *std::move(level);
     }
+
+    std::optional<Geometry::PlacementList> LoadPlacementList(Core::AssetId id) const override
+    {
+        return Physics::NoCollisionAssets().LoadPlacementList(id);
+    }
 };
 
 template <typename Vector> bool Finite(const Vector &value)

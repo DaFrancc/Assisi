@@ -213,13 +213,31 @@ void PhysicsWorld::Impl::EmitPair(const PairState &state, ContactPhase phase, st
     // a reflection wants and what spares a consumer working out the pair's order.
     if (e1 != ECS::NullEntity)
     {
-        out.push_back(ContactEvent{state.point, -state.normal, state.velocity1, e1, e2, state.piece1, state.piece2,
-                                   phase, state.sensor});
+        out.push_back(ContactEvent{.point = state.point,
+                                   .normal = -state.normal,
+                                   .velocity = state.velocity1,
+                                   .entity = e1,
+                                   .other = e2,
+                                   .piece = state.piece1,
+                                   .otherPiece = state.piece2,
+                                   .placed = state.placed1,
+                                   .otherPlaced = state.placed2,
+                                   .phase = phase,
+                                   .sensor = state.sensor});
     }
     if (e2 != ECS::NullEntity)
     {
-        out.push_back(ContactEvent{state.point, state.normal, state.velocity2, e2, e1, state.piece2, state.piece1,
-                                   phase, state.sensor});
+        out.push_back(ContactEvent{.point = state.point,
+                                   .normal = state.normal,
+                                   .velocity = state.velocity2,
+                                   .entity = e2,
+                                   .other = e1,
+                                   .piece = state.piece2,
+                                   .otherPiece = state.piece1,
+                                   .placed = state.placed2,
+                                   .otherPlaced = state.placed1,
+                                   .phase = phase,
+                                   .sensor = state.sensor});
     }
 }
 
@@ -240,6 +258,8 @@ std::pair<PhysicsWorld::Impl::PairState *, bool> PhysicsWorld::Impl::InsertPair(
         state.entity2 = EntityFor(touch.id2);
         state.owner1 = OwnerOf(state.entity1);
         state.owner2 = OwnerOf(state.entity2);
+        state.placed1 = PlacedNumberOf(touch.id1);
+        state.placed2 = PlacedNumberOf(touch.id2);
         for (const ECS::Entity entity : {state.entity1, state.entity2})
         {
             if (BodySlot *slot = SlotFor(entity); slot != nullptr)
@@ -279,6 +299,29 @@ void PhysicsWorld::Impl::EndPair(PairKey key)
     ErasePair(key);
 }
 
+void PhysicsWorld::Impl::PairsOf(ECS::Entity owner, std::vector<PairKey> &out) const
+{
+    out.clear();
+    if (const BodySlot *own = SlotFor(owner); own != nullptr)
+    {
+        out.insert(out.end(), own->pairKeys.begin(), own->pairKeys.end());
+    }
+    const std::unordered_map<std::uint32_t, std::vector<ECS::Entity>>::const_iterator below =
+        partsBelow.find(owner.index);
+    if (below == partsBelow.end())
+    {
+        return;
+    }
+    for (const ECS::Entity part : below->second)
+    {
+        const BodySlot *slot = SlotFor(part);
+        if (slot != nullptr && slot->kind == SlotKind::Follower && slot->owner == owner)
+        {
+            out.insert(out.end(), slot->pairKeys.begin(), slot->pairKeys.end());
+        }
+    }
+}
+
 void PhysicsWorld::Impl::EmitExitsFor(const JPH::BodyID &id, std::vector<ContactEvent> &out)
 {
     const BodySlot *slot = SlotFor(EntityFor(id));
@@ -286,8 +329,23 @@ void PhysicsWorld::Impl::EmitExitsFor(const JPH::BodyID &id, std::vector<Contact
     {
         return;
     }
-    // A copy: erasing each pair takes it out of this very list.
+    // A copy: erasing each pair takes it out of this very list, which for a
+    // Placed collider holds the pairs of its other bodies too.
     const std::vector<PairKey> keys = slot->pairKeys;
+    for (const PairKey key : keys)
+    {
+        const PairState &state = pairs.at(key);
+        if (state.id1 == id || state.id2 == id)
+        {
+            EmitPair(state, ContactPhase::Exit, out);
+            ErasePair(key);
+        }
+    }
+}
+
+void PhysicsWorld::Impl::EmitExitsOf(const BodySlot &slot, std::vector<ContactEvent> &out)
+{
+    const std::vector<PairKey> keys = slot.pairKeys;
     for (const PairKey key : keys)
     {
         EmitPair(pairs.at(key), ContactPhase::Exit, out);
@@ -422,6 +480,10 @@ void PhysicsWorld::Impl::ResolveContactEvents()
                       return a.other.index < b.other.index;
                   if (a.other.generation != b.other.generation)
                       return a.other.generation < b.other.generation;
+                  if (a.placed != b.placed)
+                      return a.placed < b.placed;
+                  if (a.otherPlaced != b.otherPlaced)
+                      return a.otherPlaced < b.otherPlaced;
                   return a.phase < b.phase;
               });
 }
@@ -628,48 +690,30 @@ bool PhysicsWorld::IsTouching(ECS::Entity a, ECS::Entity b) const
     // touching something is its character touching it.
     const ECS::Entity ownerA = _impl->OwnerOf(a);
     const ECS::Entity ownerB = _impl->OwnerOf(b);
-    std::vector<JPH::BodyID> bodies;
-    _impl->BodiesOf(ownerA, bodies);
-    for (const JPH::BodyID &id : bodies)
-    {
-        const Impl::BodySlot *slot = _impl->SlotFor(_impl->EntityFor(id));
-        if (slot == nullptr)
-        {
-            continue;
-        }
-        for (const PairKey key : slot->pairKeys)
-        {
-            const Impl::PairState &state = _impl->pairs.at(key);
-            if ((state.owner1 == ownerA && state.owner2 == ownerB) || (state.owner1 == ownerB && state.owner2 == ownerA))
-            {
-                return true;
-            }
-        }
-    }
-    return false;
+    std::vector<PairKey> keys;
+    _impl->PairsOf(ownerA, keys);
+    return std::ranges::any_of(keys,
+                               [&](PairKey key)
+                               {
+                                   const Impl::PairState &state = _impl->pairs.at(key);
+                                   return (state.owner1 == ownerA && state.owner2 == ownerB) ||
+                                          (state.owner1 == ownerB && state.owner2 == ownerA);
+                               });
 }
 
 void PhysicsWorld::Touching(ECS::Entity entity, std::vector<ECS::Entity> &out) const
 {
     out.clear();
     const ECS::Entity owner = _impl->OwnerOf(entity);
-    std::vector<JPH::BodyID> bodies;
-    _impl->BodiesOf(owner, bodies);
-    for (const JPH::BodyID &id : bodies)
+    std::vector<PairKey> keys;
+    _impl->PairsOf(owner, keys);
+    for (const PairKey key : keys)
     {
-        const Impl::BodySlot *slot = _impl->SlotFor(_impl->EntityFor(id));
-        if (slot == nullptr)
+        const Impl::PairState &state = _impl->pairs.at(key);
+        const ECS::Entity other = state.owner1 == owner ? state.owner2 : state.owner1;
+        if (other != ECS::NullEntity && std::find(out.begin(), out.end(), other) == out.end())
         {
-            continue;
-        }
-        for (const PairKey key : slot->pairKeys)
-        {
-            const Impl::PairState &state = _impl->pairs.at(key);
-            const ECS::Entity other = state.owner1 == owner ? state.owner2 : state.owner1;
-            if (other != ECS::NullEntity && std::find(out.begin(), out.end(), other) == out.end())
-            {
-                out.push_back(other);
-            }
+            out.push_back(other);
         }
     }
 }

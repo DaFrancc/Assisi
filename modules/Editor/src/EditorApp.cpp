@@ -1339,7 +1339,8 @@ void EditorApp::ReloadEditedSources(float dt)
         Assisi::Core::Log::Info("Editor: '{}' changed; loading it again.", path.value_or(id.ToString()));
         GetAssets().Forget(id);
         const std::optional<std::string> kind = _assetDatabase.KindNameOf(id);
-        _isCollisionOutdated = _isCollisionOutdated || kind == Assisi::Geometry::kHeightmapKindName;
+        _isCollisionOutdated = _isCollisionOutdated || kind == Assisi::Geometry::kHeightmapKindName ||
+                               kind == Assisi::Geometry::kPlacementListKindName;
     }
     if (_isCollisionOutdated && _physics != nullptr && _playState == PlayState::Editing)
     {

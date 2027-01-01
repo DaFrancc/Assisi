@@ -9,14 +9,52 @@
 #include <Assisi/Geometry/HeightmapImport.hpp>
 #include <Assisi/Geometry/MaterialFile.hpp>
 #include <Assisi/Geometry/MeshImporter.hpp>
+#include <Assisi/Geometry/PlacementListImport.hpp>
 #include <Assisi/Image/Compress.hpp>
 #include <Assisi/Image/Decode.hpp>
 
+#include <cstddef>
+#include <expected>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace Assisi::Editor
 {
+
+namespace
+{
+
+/// A source file and the virtual path it was read from.
+struct SourceFile
+{
+    std::string path;
+    std::vector<std::byte> bytes;
+};
+
+/// The file of the asset @p id, which should be a @p kindName. Nullopt when
+/// @p pathOf knows none or it cannot be read, and the log says which.
+std::optional<SourceFile> ReadForCollision(const SourceCollisionSource::PathOf &pathOf, Core::AssetId id,
+                                           std::string_view kindName)
+{
+    const std::optional<std::string> path = pathOf(id);
+    if (!path)
+    {
+        Core::Log::Warn("Physics: {} {} cannot be read - no file has that id.", kindName, id.ToString());
+        return std::nullopt;
+    }
+    std::expected<std::vector<std::byte>, Core::AssetError> bytes = Core::AssetSystem::ReadBinary(*path);
+    if (!bytes)
+    {
+        Core::Log::Warn("Physics: '{}' cannot be read ({}).", *path, Core::ToString(bytes.error()));
+        return std::nullopt;
+    }
+    return SourceFile{.path = *path, .bytes = *std::move(bytes)};
+}
+
+} // namespace
 
 SourceAssetSource::SourceAssetSource(const Core::AssetDatabase &database) noexcept : _database(&database)
 {
@@ -167,25 +205,36 @@ std::optional<Geometry::CollisionModel> SourceCollisionSource::Load(Core::AssetI
 
 std::optional<Geometry::Heightmap> SourceCollisionSource::LoadHeightmap(Core::AssetId id) const
 {
-    const std::optional<std::string> path = _pathOf(id);
-    if (!path)
-    {
-        Core::Log::Warn("Physics: heightmap {} cannot be read - no file has that id.", id.ToString());
-        return std::nullopt;
-    }
-    const std::expected<std::vector<std::byte>, Core::AssetError> file = Core::AssetSystem::ReadBinary(*path);
+    const std::optional<SourceFile> file = ReadForCollision(_pathOf, id, Geometry::kHeightmapKindName);
     if (!file)
     {
-        Core::Log::Warn("Physics: '{}' cannot be read ({}).", *path, Core::ToString(file.error()));
         return std::nullopt;
     }
-    std::expected<Geometry::Heightmap, Core::AssetError> heightmap = Geometry::ImportHeightmap(*file);
+    std::expected<Geometry::Heightmap, Core::AssetError> heightmap = Geometry::ImportHeightmap(file->bytes);
     if (!heightmap)
     {
-        Core::Log::Warn("Physics: '{}' cannot be read as a heightmap ({}).", *path, Core::ToString(heightmap.error()));
+        Core::Log::Warn("Physics: '{}' cannot be read as a heightmap ({}).", file->path,
+                        Core::ToString(heightmap.error()));
         return std::nullopt;
     }
     return std::move(*heightmap);
+}
+
+std::optional<Geometry::PlacementList> SourceCollisionSource::LoadPlacementList(Core::AssetId id) const
+{
+    const std::optional<SourceFile> file = ReadForCollision(_pathOf, id, Geometry::kPlacementListKindName);
+    if (!file)
+    {
+        return std::nullopt;
+    }
+    std::string problem;
+    std::expected<Geometry::PlacementList, Core::AssetError> list = Geometry::ImportPlacementList(file->bytes, problem);
+    if (!list)
+    {
+        Core::Log::Warn("Physics: '{}' cannot be read as a placement list: {}", file->path, problem);
+        return std::nullopt;
+    }
+    return std::move(*list);
 }
 
 } // namespace Assisi::Editor

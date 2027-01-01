@@ -465,7 +465,7 @@ TEST_CASE("Terrain: ground on or below something that moves is refused, and come
     REQUIRE(test.scene.Add(ground, Physics::RigidBody{}) != nullptr);
     test.world.Reconcile();
     CHECK_FALSE(test.world.HasBody(ground));
-    CHECK(log.Mentions("ground never moves"));
+    CHECK(log.Mentions("that shape never moves"));
 
     test.scene.Remove<Physics::RigidBody>(ground);
     test.world.Reconcile();

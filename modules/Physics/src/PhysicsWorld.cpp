@@ -17,6 +17,7 @@
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/ECS/Scene.hpp>
+#include <Assisi/Physics/ColliderRole.hpp>
 
 #include <Jolt/Core/FPFlushDenormals.h>
 #include <Jolt/Physics/Body/Body.h>
@@ -84,6 +85,7 @@ JPH::Ref<JPH::ConvexShape> MakePrimitive(const Collider &collider)
     case ColliderShape::Convex:
     case ColliderShape::Mesh:
     case ColliderShape::Terrain:
+    case ColliderShape::Placed:
     case ColliderShape::Count_:
         break;
     }
@@ -126,6 +128,7 @@ glm::vec3 ClampedShapeScale(ColliderShape shape, glm::vec3 scale)
     case ColliderShape::Convex:
     case ColliderShape::Mesh:
     case ColliderShape::Terrain:
+    case ColliderShape::Placed:
     case ColliderShape::Count_:
         break;
     }
@@ -185,6 +188,10 @@ JPH::ShapeRefC PhysicsWorld::Impl::MakeColliderShape(const Collider &collider, g
     {
         return TerrainShapeFor(entity);
     }
+    if (collider.shape == ColliderShape::Placed)
+    {
+        return nullptr;
+    }
     const JPH::ShapeRefC base = IsModelShape(collider.shape) ? CookedShapeFor(collider) : MakeShape(collider, entity);
     if (base == nullptr)
     {
@@ -231,11 +238,28 @@ const Collider *PhysicsWorld::Impl::UsableCollider(ECS::Entity entity) const
     {
         return nullptr;
     }
-    if (collider->shape == ColliderShape::Terrain && (!CanBeGround(entity) || TerrainShapeFor(entity) == nullptr))
+    if (collider->shape == ColliderShape::Terrain && (!StandsStill(entity) || TerrainShapeFor(entity) == nullptr))
+    {
+        return nullptr;
+    }
+    if (collider->shape == ColliderShape::Placed && (!StandsStill(entity) || !HasPlacedList(entity)))
     {
         return nullptr;
     }
     return collider;
+}
+
+bool PhysicsWorld::Impl::StandsStill(ECS::Entity entity) const
+{
+    if (ResolveColliderPlacement(scene, entity).role == ColliderRole::Static)
+    {
+        return true;
+    }
+    const bool terrain = scene.Get<Collider>(entity)->shape == ColliderShape::Terrain;
+    Core::Log::Error("PhysicsWorld: entity {} (gen {}) has a {} collider on, or below, something that moves; that "
+                     "shape never moves, so it is left out.",
+                     entity.index, entity.generation, terrain ? "Terrain" : "Placed");
+    return false;
 }
 
 ECS::Entity PhysicsWorld::Impl::PieceOf(const JPH::Body &body, const JPH::SubShapeID &subShape) const

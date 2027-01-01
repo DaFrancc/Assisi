@@ -17,6 +17,7 @@
 
 #include <Assisi/Physics/PhysicsWorld.hpp>
 
+#include <Assisi/ECS/PlacedMeshes.hpp>
 #include <Assisi/ECS/SceneFwd.hpp>
 #include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/ECS/Transform.hpp>
@@ -60,6 +61,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -710,6 +712,13 @@ struct PhysicsWorld::Impl
     /// is logged once.
     JPH::ShapeRefC CookedShapeFor(const Collider &collider) const;
 
+    /// The edges of @p shape, which was built for @p key, made on first use.
+    /// None when @p shape is null.
+    const std::vector<glm::vec3> &OutlineFor(const CookedShapeKey &key, const JPH::ShapeRefC &shape) const;
+
+    /// The edges of @p shape, one of those in `cooked`. None for any other.
+    std::span<const glm::vec3> OutlineOfBuilt(const JPH::Shape *shape) const;
+
     /// The ground shapes in use, and the heightmaps that gave none. A handful:
     /// a level has few Terrains. The heights are not kept, as each shape holds
     /// its own copy of them.
@@ -720,15 +729,15 @@ struct PhysicsWorld::Impl
     /// that names no heightmap or one that cannot be read; the reason is logged.
     JPH::ShapeRefC TerrainShapeFor(ECS::Entity entity) const;
 
-    /// Whether @p entity stands still, as ground must. Logs an error when it
-    /// does not.
-    bool CanBeGround(ECS::Entity entity) const;
+    /// Whether @p entity stands still, as a Terrain or a Placed collider must.
+    /// Logs an error when it does not.
+    bool StandsStill(ECS::Entity entity) const;
 
     /// The whole shape @p collider builds at @p scale: its primitive or its
     /// model's shape at the scale it can take, moved and turned by its offset,
     /// the offset scaled with it. A primitive's leaf names @p entity. A Terrain's
     /// is @p entity's ground, unscaled. Null when a model's or a Terrain's shape
-    /// cannot be built.
+    /// cannot be built, and for Placed, which is many bodies and not one shape.
     JPH::ShapeRefC MakeColliderShape(const Collider &collider, glm::vec3 scale, ECS::Entity entity) const;
 
     /// The scale @p collider's shape is built at for a requested @p scale.
@@ -740,7 +749,8 @@ struct PhysicsWorld::Impl
     Collider AsBuilt(ECS::Entity entity, const Collider &collider, BodyMotion motion) const;
 
     /// The Collider @p entity carries if it takes part in the simulation:
-    /// present, enabled, and, for a model's or a Terrain's shape, buildable.
+    /// present, enabled, and, for a model's or a Terrain's shape, buildable, or
+    /// for Placed, beside a list.
     const Collider *UsableCollider(ECS::Entity entity) const;
 
     /// The entity whose Collider made the part @p subShape names on @p body.
@@ -786,6 +796,10 @@ struct PhysicsWorld::Impl
         /// A Collider with a kinematic body of its own, put at its entity's
         /// pose after every step. Answered for by its owner.
         Follower,
+
+        /// A Placed collider: many static bodies, kept in `forests`. No one of
+        /// them is the entity's body, so whatever asks for that finds none.
+        Placed,
         Count_,
     };
 
@@ -806,8 +820,9 @@ struct PhysicsWorld::Impl
         Collider collider;
         RigidBody rigidBody;
 
-        /// The pairs this body is in, as keys into `pairs`. Kept in step with
-        /// it by InsertPair and ErasePair alone.
+        /// The pairs this body is in, or any of a Placed collider's bodies, as
+        /// keys into `pairs`. Kept in step with it by InsertPair and ErasePair
+        /// alone.
         std::vector<PairKey> pairKeys;
 
         /// An owner's pieces, in the order they sit in its compound after its
@@ -834,7 +849,7 @@ struct PhysicsWorld::Impl
         /// The world-space scale the shape was built at.
         glm::vec3 worldScale{1.f};
 
-        /// The body, or a character's inner body. None for a Piece.
+        /// The body, or a character's inner body. None for a Piece or Placed.
         JPH::BodyID body;
 
         CollisionFilter filter;
@@ -900,6 +915,66 @@ struct PhysicsWorld::Impl
     /// nothing.
     std::vector<ECS::Entity> scratchChanged;
     std::vector<ECS::Entity> scratchRemoved;
+
+    // --- Placed copies (PhysicsPlaced.cpp) --------------------------------------
+    //
+    // A Placed collider is a static body for each copy its PlacedMeshes lists.
+    // One compound of all of them would have to be built again to hide one. Each
+    // body names the collider's entity as any body does, and its copy's number in
+    // its collision sub-group, which nothing else here uses.
+
+    /// The bodies of one Placed collider, and what they were built from.
+    struct PlacedBodies
+    {
+        std::vector<ECS::PlacedModel> models;
+
+        /// The numbers of the copies that are hidden, in order, each once.
+        std::vector<uint32_t> hidden;
+
+        /// By number, and invalid for a copy that is not solid. A hidden copy's
+        /// body is kept, out of the simulation.
+        std::vector<JPH::BodyID> bodies;
+
+        /// What the list's positions are measured from, in world space.
+        glm::dvec3 origin{0.0};
+        Core::AssetId list;
+    };
+
+    /// By the index of the collider's entity.
+    std::unordered_map<std::uint32_t, PlacedBodies> forests;
+
+    /// Whether @p entity has a PlacedMeshes that names a list. Logs a warning
+    /// when it does not.
+    bool HasPlacedList(ECS::Entity entity) const;
+
+    /// Brings @p entity's bodies in line with its PlacedMeshes, its @p collider
+    /// and @p origin, where it is in world space. Only the copies hidden or
+    /// shown are touched when nothing else changed.
+    void SyncPlaced(ECS::Entity entity, const Collider &collider, const glm::dvec3 &origin);
+
+    /// Builds the bodies @p forest's list and models ask for, and puts those
+    /// not hidden in the simulation.
+    void BuildPlaced(ECS::Entity entity, const Collider &collider, PlacedBodies &forest);
+
+    /// The shape of each of @p kinds, by the model @p solid gives it; null for
+    /// one that is not solid.
+    std::vector<JPH::ShapeRefC> PlacedShapes(std::span<const std::string> kinds,
+                                             std::span<const ECS::PlacedModel> solid) const;
+
+    /// Takes the copies @p hidden names out of the simulation and puts back
+    /// those it no longer does. @p hidden is in order, each number once.
+    void SetPlacedHidden(PlacedBodies &forest, std::vector<uint32_t> hidden);
+
+    /// Destroys every body of the Placed collider at @p index, queuing the Exits
+    /// that causes.
+    void DestroyPlaced(std::uint32_t index);
+
+    /// Destroys @p bodies, in the simulation or out of it.
+    void DestroyBodies(std::span<const JPH::BodyID> bodies);
+
+    /// The number of the copy @p body is, or nothing for any other body.
+    static std::optional<uint32_t> PlacedNumberOf(const JPH::Body &body);
+    std::optional<uint32_t> PlacedNumberOf(const JPH::BodyID &id) const;
 
     // --- Parts (PhysicsParts.cpp) -----------------------------------------------
     //
@@ -1384,6 +1459,9 @@ private:
         ECS::Entity owner2{ECS::NullEntity};
         ECS::Entity piece1{ECS::NullEntity};
         ECS::Entity piece2{ECS::NullEntity};
+        /// Which copy each side is, where its entity has a Placed collider.
+        std::optional<uint32_t> placed1;
+        std::optional<uint32_t> placed2;
         JPH::BodyID id1;
         JPH::BodyID id2;
         float depth = 0.f;
@@ -1494,8 +1572,9 @@ private:
     /// One overlap hit; its distance is the depth.
     QueryHit OverlapHit(const glm::dvec3 &base, const JPH::CollideShapeResult &result) const;
 
-    /// The piece @p subShape names on @p body, read under the body's lock.
-    ECS::Entity PieceStruck(const JPH::BodyID &body, const JPH::SubShapeID &subShape) const;
+    /// Says in @p hit whose @p body is, which piece of it @p subShape names and
+    /// which copy it is, read under the body's lock.
+    void NameStruck(const JPH::BodyID &body, const JPH::SubShapeID &subShape, QueryHit &hit) const;
 
     /// Sweeps @p collider from @p start along @p sweep into @p hits.
     /// The shape a query with @p collider uses, unscaled, or null when its
@@ -1512,8 +1591,14 @@ private:
     /// Appends to @p out one event per side of a pair that has an entity.
     static void EmitPair(const PairState &state, ContactPhase phase, std::vector<ContactEvent> &out);
 
+    /// Every pair of @p owner's bodies: its own and its followers'.
+    void PairsOf(ECS::Entity owner, std::vector<PairKey> &out) const;
+
     /// Emits an Exit for every pair naming @p id and forgets those pairs.
     void EmitExitsFor(const JPH::BodyID &id, std::vector<ContactEvent> &out);
+
+    /// Emits an Exit for every pair of @p slot and forgets those pairs.
+    void EmitExitsOf(const BodySlot &slot, std::vector<ContactEvent> &out);
 
     /// Installed for the world's whole life. A trigger volume is authored data,
     /// and a switch that had to be flipped to make one work is a switch somebody

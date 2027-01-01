@@ -34,6 +34,10 @@ struct PlacedModel
     /// As the placement list spells it.
     AFIELD() Assisi::Core::InternedString kind{};
     AFIELD() Assisi::Core::AssetId mesh{};
+    /// The model whose collision makes the copies solid, where the entity has a
+    /// Collider of the Placed shape. The mesh itself, or a simpler model. None
+    /// leaves the kind not solid.
+    AFIELD() Assisi::Core::AssetId collisionAsset{};
     AFIELD()
     Assisi::Core::Bitmask<PlacedModelOption, std::uint8_t> options =
         Assisi::Core::Bitmask<PlacedModelOption, std::uint8_t>::All();

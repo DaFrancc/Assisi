@@ -10,7 +10,6 @@
 #include <Assisi/ECS/Scene.hpp>
 #include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/Geometry/Heightmap.hpp>
-#include <Assisi/Physics/ColliderRole.hpp>
 
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
@@ -144,18 +143,6 @@ void AppendEdges(const JPH::TransformedShape &tile, const JPH::AABox &near, std:
 }
 
 } // namespace
-
-bool PhysicsWorld::Impl::CanBeGround(ECS::Entity entity) const
-{
-    if (ResolveColliderPlacement(scene, entity).role == ColliderRole::Static)
-    {
-        return true;
-    }
-    Core::Log::Error("PhysicsWorld: entity {} (gen {}) has a Terrain collider on, or below, something that moves; "
-                     "ground never moves, so it is left out.",
-                     entity.index, entity.generation);
-    return false;
-}
 
 JPH::ShapeRefC PhysicsWorld::Impl::TerrainShapeFor(ECS::Entity entity) const
 {

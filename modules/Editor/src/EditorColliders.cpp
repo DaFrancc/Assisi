@@ -78,6 +78,7 @@ void AppendColliderWireframe(std::vector<LineVertex> &out, const glm::mat4 &mode
     case ColliderShape::Convex:
     case ColliderShape::Mesh:
     case ColliderShape::Terrain:
+    case ColliderShape::Placed:
         for (std::size_t i = 0; i + 1 < modelEdges.size(); i += 2)
         {
             AddSegment(out, model, color, modelEdges[i], modelEdges[i + 1]);
@@ -108,9 +109,9 @@ glm::vec3 WorldScaleOf(const glm::mat4 &world)
                      glm::length(ColumnOf(world, MatrixColumn::Back)));
 }
 
-/// How far off the ground looked at is outlined (m). Past it the squares are too
-/// small on screen to make out.
-constexpr float kGroundOutlineReach = 2000.f;
+/// How far off the ground or the copies looked at are outlined (m). Past it they
+/// are too small on screen to make out.
+constexpr float kOutlineReach = 2000.f;
 
 /// Half the width of the cross drawn at a joint's anchor (m).
 constexpr float kJointMarkerHalf = 0.08f;
@@ -238,18 +239,24 @@ void EditorApp::SubmitColliderWireframes()
         // not, and disagree with the mesh silhouette drawn below.
         const glm::mat4 body = ColliderBodyModel(*_scene, entity, tc, origin);
         const bool ground = desc.shape == Assisi::Physics::ColliderShape::Terrain;
-        // Ground stays level and at its own size whatever its Transform says.
+        const bool copies = desc.shape == Assisi::Physics::ColliderShape::Placed;
+        // Ground and placed copies stay level and at their own size whatever
+        // their Transform says.
         const glm::mat4 bodyModel =
-            ground ? glm::translate(glm::mat4(1.f), Assisi::Math::TranslationOf(body))
-                   : ColliderShapeModel(body, desc, _physics->GetColliderScale(entity),
-                                        WorldScaleOf(_scene->Get<Assisi::ECS::WorldMatrix>(entity)->inCell));
+            ground || copies ? glm::translate(glm::mat4(1.f), Assisi::Math::TranslationOf(body))
+                             : ColliderShapeModel(body, desc, _physics->GetColliderScale(entity),
+                                                  WorldScaleOf(_scene->Get<Assisi::ECS::WorldMatrix>(entity)->inCell));
 
         // The traced edges go out for EVERY collider.
         std::vector<LineVertex> &lineOut =
             selected ? _colliderLinesOnTop : _colliderLinesDepthTested;
         if (ground)
         {
-            _physics->TerrainEdges(entity, GroundOutlineCentre(entity), _colliderModelEdges);
+            _physics->TerrainEdges(entity, OutlineCentre(), _colliderModelEdges);
+        }
+        else if (copies)
+        {
+            _physics->PlacedEdges(entity, OutlineCentre(), _colliderModelEdges);
         }
         else
         {
@@ -359,19 +366,20 @@ bool EditorApp::IsEditingGround() const
         return false;
     }
     const Assisi::Physics::Collider *collider = _scene->Get<Assisi::Physics::Collider>(_selectedEntity);
-    return collider != nullptr && collider->shape == Assisi::Physics::ColliderShape::Terrain;
+    return collider != nullptr && (collider->shape == Assisi::Physics::ColliderShape::Terrain ||
+                                   collider->shape == Assisi::Physics::ColliderShape::Placed);
 }
 
-glm::dvec3 EditorApp::GroundOutlineCentre(Assisi::ECS::Entity ground) const
+glm::dvec3 EditorApp::OutlineCentre() const
 {
     Assisi::ECS::WorldMatrix world;
     Assisi::Runtime::Camera camera;
     ViewCamera(world, camera);
     const glm::dvec3 eye = Assisi::ECS::WorldPositionOf(world);
     const glm::vec3 forward = -glm::normalize(Assisi::Math::ColumnOf(world.inCell, Assisi::Math::MatrixColumn::Back));
-    const std::optional<Assisi::Physics::QueryHit> hit = _physics->CastRay(
-        eye, forward * kGroundOutlineReach, Assisi::Physics::CollisionFilter{}, Assisi::ECS::NullEntity);
-    return hit.has_value() && hit->entity == ground ? hit->position : eye;
+    const std::optional<Assisi::Physics::QueryHit> hit =
+        _physics->CastRay(eye, forward * kOutlineReach, Assisi::Physics::CollisionFilter{}, Assisi::ECS::NullEntity);
+    return hit.has_value() ? hit->position : eye;
 }
 
 void EditorApp::SubmitColliderOutline(const glm::mat4 &bodyModel,
@@ -410,6 +418,7 @@ void EditorApp::SubmitColliderOutline(const glm::mat4 &bodyModel,
     case ColliderShape::Convex:
     case ColliderShape::Mesh:
     case ColliderShape::Terrain:
+    case ColliderShape::Placed:
     case ColliderShape::Count_:
         // No unit mesh stands for a model's shape or for ground; its edges,
         // drawn on top in the selection colour, are its highlight.
