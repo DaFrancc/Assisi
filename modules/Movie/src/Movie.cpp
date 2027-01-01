@@ -108,10 +108,6 @@ std::expected<MovieFile, Core::AssetError> ReadMovie(std::span<const std::byte> 
         return std::unexpected(Core::AssetError{Core::AssetErrorCode::TooLarge, "a side is over 8192 pixels"});
     }
     movie->bytes.assign(bytes.begin(), bytes.end());
-    if (movie->format == MovieFormat::Gif)
-    {
-        movie->bytes[kGifBackgroundAt] = std::byte{0};
-    }
     return movie;
 }
 

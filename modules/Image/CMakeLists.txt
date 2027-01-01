@@ -48,6 +48,7 @@ target_link_libraries(Assisi-ImageProcess
     Assisi::Image
   PRIVATE
     stb::stb
+    stb::image_resize
     bc7enc::bc7enc
 )
 

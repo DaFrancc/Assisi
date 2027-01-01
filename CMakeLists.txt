@@ -683,12 +683,50 @@ endif()
 # root CMakeLists, so MakeAvailable just populates it (no add_subdirectory) anyway.
 FetchContent_Declare(stb
     GIT_REPOSITORY https://github.com/nothings/stb.git
-    GIT_TAG        31c1ad37456438565541f4919958214b6e762fb4 # stb has no tagged releases; pinned to a specific commit
+    GIT_TAG        21866938dc8288aec83f31bb02e655a0d3847cd7 # stb has no tagged releases; pinned to a specific commit
 )
 FetchContent_MakeAvailable(stb)
+
+# stb-progressive-jpeg-last-blocks.patch: stb stops decoding a progressive JPEG's
+# scan once it has read the scan's last byte, though the bits it read ahead still
+# hold the last blocks. They come out grey in a greyscale file and slightly wrong
+# in a colour one. The patch is stb's own fix, which no release has yet.
+#
+# Applied as the fastgltf patch below is, and for the same reason.
+set(_stb_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/stb-progressive-jpeg-last-blocks.patch")
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${_stb_patch}"
+    WORKING_DIRECTORY "${stb_SOURCE_DIR}"
+    RESULT_VARIABLE _stb_patched
+    OUTPUT_QUIET ERROR_QUIET
+)
+if (NOT _stb_patched EQUAL 0)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" apply "${_stb_patch}"
+        WORKING_DIRECTORY "${stb_SOURCE_DIR}"
+        RESULT_VARIABLE _stb_patch_rc
+    )
+    if (NOT _stb_patch_rc EQUAL 0)
+        message(FATAL_ERROR "Could not apply ${_stb_patch} to ${stb_SOURCE_DIR}. "
+                            "Refresh the patch against the pinned stb commit.")
+    endif()
+    message(STATUS "stb: applied stb-progressive-jpeg-last-blocks.patch")
+endif()
 add_library(stb-headers INTERFACE)
 target_include_directories(stb-headers SYSTEM INTERFACE "${stb_SOURCE_DIR}")
 add_library(stb::stb ALIAS stb-headers)
+
+# --- stb_image_resize2 (image resizing, used for mips)
+# A repository of its own: the copy left in stb's deprecated/ gets no fixes.
+# Pinned to a commit and so cloned in full, as stb is.
+FetchContent_Declare(stb_image_resize
+    GIT_REPOSITORY https://github.com/nothings/stb_image_resize.git
+    GIT_TAG        72be8edf031995a812fb4779a64abd2421190c2c # 2.53; it has no tagged releases
+)
+FetchContent_MakeAvailable(stb_image_resize)
+add_library(stb-image-resize-headers INTERFACE)
+target_include_directories(stb-image-resize-headers SYSTEM INTERFACE "${stb_image_resize_SOURCE_DIR}")
+add_library(stb::image_resize ALIAS stb-image-resize-headers)
 
 # --- libwebp (WebP decode, incl. animated frames via the demux/AnimDecoder API)
 # stb_image can't read WebP, so movies and the editor's loading spinner are

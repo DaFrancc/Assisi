@@ -2,7 +2,6 @@
 #include "Formats.hpp"
 
 #include <algorithm>
-#include <cstring>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -10,8 +9,8 @@
 
 /* A private copy of stb_image that reads only GIF. stb's own way of reading an
    animation decodes all of it at once, which for a few seconds is hundreds of
-   megabytes, so GifReader calls the function below that, which decodes one
-   picture. stb is pinned to a commit, so that function cannot change unseen. */
+   megabytes, so GifReader calls the functions below that, which read the header
+   and one picture. stb is pinned to a commit, so they cannot change unseen. */
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #define STBI_ONLY_GIF
@@ -156,12 +155,13 @@ enum class Disposal : std::uint8_t
     PutBack, ///< Show again what was there before it.
 };
 
-/// Decodes one picture over the last, through stb.
+/// Decodes one picture over the last. stb draws it; clearing the last one or
+/// putting back what it covered is done here, because stb clears to the file's
+/// background colour where every browser leaves the place see-through.
 class GifReader final : public MovieReader
 {
   public:
     GifReader(Bytes bytes, std::vector<double> times) : _times(std::move(times)), _bytes(bytes) { Start(); }
-    ~GifReader() override { Release(); }
 
     GifReader(const GifReader &) = delete;
     GifReader &operator=(const GifReader &) = delete;
@@ -170,20 +170,14 @@ class GifReader final : public MovieReader
 
     [[nodiscard]] std::optional<double> Next() override
     {
-        if (_next >= _times.size())
+        if (_next >= _times.size() || (_canvas.empty() && !OpenCanvas()))
         {
+            _next = _times.size();
             return std::nullopt;
         }
-        // stb keeps what was there before the last picture as its background,
-        // and clears a picture by showing that again. It is to be see-through
-        // instead, whatever was there.
-        if (_gif.background != nullptr && LastDisposal() == Disposal::Clear)
-        {
-            std::memset(_gif.background, 0, PixelBytes());
-        }
+        TakeAwayLast();
+        _before = _canvas;
         int channels = 0;
-        // Without a picture to put back it shows its background again, which
-        // is that picture.
         const stbi_uc *const picture = stbi__gif_load_next(&_source, &_gif, &channels, STBI_rgb_alpha, nullptr);
         // Its end is a pointer to the source rather than a picture.
         if (picture == nullptr || picture != _gif.out)
@@ -200,47 +194,63 @@ class GifReader final : public MovieReader
     void CopyTo(Image::DecodedImage &image) override
     {
         MakeRoom(image, static_cast<std::uint32_t>(_gif.w), static_cast<std::uint32_t>(_gif.h));
-        std::copy_n(_gif.out, image.mips.front().size(), image.mips.front().begin());
+        std::ranges::copy(_canvas, image.mips.front().begin());
     }
 
-    void Rewind() override
-    {
-        Release();
-        Start();
-    }
+    void Rewind() override { Start(); }
 
   private:
     void Start()
     {
         stbi__start_mem(&_source, reinterpret_cast<const stbi_uc *>(_bytes.data()), static_cast<int>(_bytes.size()));
         _gif = {};
+        _canvas.clear();
         _nextAt = 0.0;
         _next = 0;
     }
 
-    void Release()
+    /// Reads the header and gives stb a see-through canvas of that size. Given
+    /// none, stb makes one and may fill it with the file's background colour.
+    [[nodiscard]] bool OpenCanvas()
     {
-        STBI_FREE(_gif.out);
-        STBI_FREE(_gif.history);
-        STBI_FREE(_gif.background);
-        _gif = {};
+        int channels = 0;
+        // stb counts the canvas's bytes in an int.
+        if (stbi__gif_header(&_source, &_gif, &channels, /*is_info=*/0) == 0 ||
+            stbi__mad3sizes_valid(static_cast<int>(Image::kRgba8BytesPerTexel), _gif.w, _gif.h, 0) == 0)
+        {
+            return false;
+        }
+        _canvas.assign(static_cast<std::size_t>(_gif.w) * static_cast<std::size_t>(_gif.h) * Image::kRgba8BytesPerTexel,
+                       stbi_uc{0});
+        _gif.out = _canvas.data();
+        return true;
     }
 
-    [[nodiscard]] std::size_t PixelBytes() const
-    {
-        return static_cast<std::size_t>(_gif.w) * static_cast<std::size_t>(_gif.h) * Image::kRgba8BytesPerTexel;
-    }
-
-    [[nodiscard]] Disposal LastDisposal() const
+    /// Does to the last picture what it asked for, and leaves stb nothing to do.
+    void TakeAwayLast()
     {
         constexpr int kDisposalShift = 2;
         constexpr int kDisposalMask = 0x7;
-        return static_cast<Disposal>((_gif.eflags >> kDisposalShift) & kDisposalMask);
+        const Disposal disposal = static_cast<Disposal>((_gif.eflags >> kDisposalShift) & kDisposalMask);
+        if (disposal == Disposal::Clear)
+        {
+            for (int row = _gif.start_y; row < _gif.max_y; row += _gif.line_size)
+            {
+                std::fill(_canvas.begin() + row + _gif.start_x, _canvas.begin() + row + _gif.max_x, stbi_uc{0});
+            }
+        }
+        else if (disposal == Disposal::PutBack)
+        {
+            std::ranges::copy(_before, _canvas.begin());
+        }
+        _gif.eflags = 0;
     }
 
     stbi__gif _gif{};
     stbi__context _source{};
     std::vector<double> _times;
+    std::vector<stbi_uc> _canvas; ///< The picture shown, which stb draws into; empty until the first.
+    std::vector<stbi_uc> _before; ///< The canvas before the last picture was drawn.
     Bytes _bytes;
     double _nextAt = 0.0;
     std::size_t _next = 0;
