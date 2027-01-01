@@ -1073,12 +1073,11 @@ endif()
 # --- doctest (unit-test framework; header-only, included as SYSTEM headers)
 if (ASSISI_BUILD_TESTS)
     # Point SOURCE_SUBDIR at a nonexistent path so MakeAvailable populates the
-    # headers but never add_subdirectory()s doctest's own CMakeLists — that file
-    # sets cmake_minimum_required below 3.5, which modern CMake rejects. We only
+    # headers but never add_subdirectory()s doctest's own CMakeLists. We only
     # need ${doctest_SOURCE_DIR} for the include path, not its build targets.
     FetchContent_Declare(doctest
         GIT_REPOSITORY https://github.com/doctest/doctest.git
-        GIT_TAG        v2.4.11
+        GIT_TAG        v2.5.3
         GIT_SHALLOW    TRUE
         SOURCE_SUBDIR  _headers_only_no_build
     )
