@@ -8,6 +8,7 @@
 #include <Assisi/Math/WorldCell.hpp>
 #include <Assisi/NetSync/BodyState.hpp>
 #include <Assisi/NetSync/SessionSecret.hpp>
+#include <Assisi/Physics/PhysicsWorld.hpp>
 
 #include <format>
 #include <string>
@@ -77,15 +78,16 @@ std::string QuantizationDescription()
 
 std::uint64_t NetProtocolHash()
 {
-    // FNV-1a continued over the framing version and the quantization, so a change
-    // the component table cannot see still refuses to pair. Continuing the same
+    // FNV-1a continued over the framing version, the quantization and the physics
+    // version, so a change the component table cannot see still refuses to pair. Continuing the same
     // hash rather than mixing with XOR keeps one avalanche, and reuses the
     // primitive Core already ships instead of introducing a second one.
     //
     // The quantization has to be in here: two builds packing the same position
     // over different ranges corrupt each other *silently*, decoding perfectly
     // well into the wrong numbers, which is the one failure mode a handshake
-    // exists to prevent.
+    // exists to prevent. So does the physics version: a client steps its own
+    // character and bodies, and another version steps them somewhere else.
     std::uint64_t hash = Core::Reflect::ProtocolHash();
     for (std::uint32_t shift = 0; shift < 32; shift += 8)
     {
@@ -93,8 +95,8 @@ std::uint64_t NetProtocolHash()
         hash *= Core::kFnvPrime;
     }
 
-    const std::string quantization = QuantizationDescription() + InputActionDescription();
-    for (const char byte : quantization)
+    const std::string described = QuantizationDescription() + Physics::SimulationVersion() + InputActionDescription();
+    for (const char byte : described)
     {
         hash ^= static_cast<std::uint64_t>(static_cast<unsigned char>(byte));
         hash *= Core::kFnvPrime;
@@ -111,8 +113,9 @@ std::string NetProtocolSummary()
     // The quantization goes in the summary, not just the hash: a refused
     // connection should say which field the two builds disagree about, and this
     // string is what a rejection carries.
-    return Core::Format("{} net={} {} {} hash={}", Core::Reflect::ProtocolSummary(), kNetProtocolVersion,
-                        QuantizationDescription(), InputActionDescription(), Core::ToHex64(NetProtocolHash()));
+    return Core::Format("{} net={} {} {} {} hash={}", Core::Reflect::ProtocolSummary(), kNetProtocolVersion,
+                        QuantizationDescription(), Physics::SimulationVersion(), InputActionDescription(),
+                        Core::ToHex64(NetProtocolHash()));
 }
 
 void WriteMessageType(MessageType type, Core::BitWriter &writer)

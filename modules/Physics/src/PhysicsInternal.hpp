@@ -2070,13 +2070,30 @@ private:
 public:
         explicit CharacterContacts(Impl &owner) : _owner(owner) {}
 
-        void OnContactAdded(const JPH::CharacterVirtual *character, const JPH::BodyID &bodyId,
-                            const JPH::SubShapeID &subShapeId, JPH::RVec3Arg contactPosition,
-                            JPH::Vec3Arg contactNormal, JPH::CharacterContactSettings &settings) override;
+        // A contact is answered and recorded every step it lasts. Jolt keeps no
+        // answer from one step to the next, and the pair table ends a pair it
+        // does not see.
+        void OnContactAdded(const JPH::CharacterVirtual *character, const JPH::CharacterContact &contact,
+                            JPH::CharacterContactSettings &settings) override
+        {
+            MeetBody(*character, contact, settings);
+        }
+        void OnContactPersisted(const JPH::CharacterVirtual *character, const JPH::CharacterContact &contact,
+                                JPH::CharacterContactSettings &settings) override
+        {
+            MeetBody(*character, contact, settings);
+        }
 
-        void OnCharacterContactAdded(const JPH::CharacterVirtual *character, const JPH::CharacterVirtual *other,
-                                     const JPH::SubShapeID &subShapeId, JPH::RVec3Arg contactPosition,
-                                     JPH::Vec3Arg contactNormal, JPH::CharacterContactSettings &settings) override;
+        void OnCharacterContactAdded(const JPH::CharacterVirtual *character, const JPH::CharacterContact &contact,
+                                     JPH::CharacterContactSettings &settings) override
+        {
+            MeetCharacter(*character, contact, settings);
+        }
+        void OnCharacterContactPersisted(const JPH::CharacterVirtual *character, const JPH::CharacterContact &contact,
+                                         JPH::CharacterContactSettings &settings) override
+        {
+            MeetCharacter(*character, contact, settings);
+        }
 
         /// Keeps gravity from creeping a character down ground it can stand on.
         void OnContactSolve(const JPH::CharacterVirtual *character, const JPH::BodyID &bodyId,
@@ -2092,6 +2109,15 @@ public:
                                   JPH::Vec3 &linearVelocity, JPH::Vec3 &angularVelocity) override;
 
 private:
+        /// Says what @p character and the body of @p contact may push of each
+        /// other, and records the touch.
+        void MeetBody(const JPH::CharacterVirtual &character, const JPH::CharacterContact &contact,
+                      JPH::CharacterContactSettings &settings);
+
+        /// @ref MeetBody for a contact with another character.
+        void MeetCharacter(const JPH::CharacterVirtual &character, const JPH::CharacterContact &contact,
+                           JPH::CharacterContactSettings &settings);
+
         Impl &_owner;
     };
 

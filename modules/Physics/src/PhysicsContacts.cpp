@@ -426,19 +426,17 @@ void PhysicsWorld::Impl::ResolveContactEvents()
               });
 }
 
-void PhysicsWorld::Impl::CharacterContacts::OnContactAdded(const JPH::CharacterVirtual *character,
-                                                           const JPH::BodyID &bodyId,
-                                                           const JPH::SubShapeID &subShapeId,
-                                                           JPH::RVec3Arg contactPosition,
-                                                           JPH::Vec3Arg contactNormal,
-                                                           JPH::CharacterContactSettings &settings)
+void PhysicsWorld::Impl::CharacterContacts::MeetBody(const JPH::CharacterVirtual &character,
+                                                     const JPH::CharacterContact &contact,
+                                                     JPH::CharacterContactSettings &settings)
 {
-    const CharacterRecord *found = _owner.FindCharacter(EntityOfUserData(character->GetUserData()));
+    const CharacterRecord *found = _owner.FindCharacter(EntityOfUserData(character.GetUserData()));
     if (found == nullptr)
     {
         return;
     }
     const CharacterRecord &record = *found;
+    const JPH::BodyID &bodyId = contact.mBodyB;
 
     // Jolt's spelling of these is from the body's point of view, which is the
     // opposite of how a character is authored: "can this body push the
@@ -454,12 +452,13 @@ void PhysicsWorld::Impl::CharacterContacts::OnContactAdded(const JPH::CharacterV
     // The no-lock interface for the same reason RecordCharacterTouch gives:
     // the sweep may hold this body's lock already.
     const JPH::BodyInterface &bodies = _owner.physicsSystem.GetBodyInterfaceNoLock();
-    ECS::Entity piece = EntityOfUserData(bodies.GetShape(bodyId)->GetSubShapeUserData(subShapeId));
+    ECS::Entity piece = EntityOfUserData(bodies.GetShape(bodyId)->GetSubShapeUserData(contact.mSubShapeIDB));
     if (piece == ECS::NullEntity)
     {
         piece = _owner.EntityFor(bodyId);
     }
-    _owner.RecordCharacterTouch(*character, bodyId, piece, contactPosition, contactNormal);
+    // Jolt's normal points at the character; a touch's points away from it.
+    _owner.RecordCharacterTouch(character, bodyId, piece, contact.mPosition, -contact.mContactNormal);
 }
 
 void PhysicsWorld::Impl::CharacterContacts::OnContactSolve(
@@ -495,14 +494,11 @@ void PhysicsWorld::Impl::CharacterContacts::OnContactSolve(
     newCharacterVelocity -= downhill * std::clamp(sliding, 0.f, pulled);
 }
 
-void PhysicsWorld::Impl::CharacterContacts::OnCharacterContactAdded(
-    const JPH::CharacterVirtual *character, const JPH::CharacterVirtual *other,
-    const JPH::SubShapeID &subShapeId, JPH::RVec3Arg contactPosition, JPH::Vec3Arg contactNormal,
-    JPH::CharacterContactSettings &settings)
+void PhysicsWorld::Impl::CharacterContacts::MeetCharacter(const JPH::CharacterVirtual &character,
+                                                          const JPH::CharacterContact &contact,
+                                                          JPH::CharacterContactSettings &settings)
 {
-    (void)subShapeId;
-
-    if (_owner.FindCharacter(EntityOfUserData(character->GetUserData())) == nullptr)
+    if (_owner.FindCharacter(EntityOfUserData(character.GetUserData())) == nullptr)
     {
         return;
     }
@@ -515,8 +511,9 @@ void PhysicsWorld::Impl::CharacterContacts::OnCharacterContactAdded(
     settings.mCanPushCharacter = false;
     settings.mCanReceiveImpulses = false;
 
-    _owner.RecordCharacterTouch(*character, other->GetInnerBodyID(), EntityOfUserData(other->GetUserData()),
-                                contactPosition, contactNormal);
+    const JPH::CharacterVirtual &other = *contact.mCharacterB;
+    _owner.RecordCharacterTouch(character, other.GetInnerBodyID(), EntityOfUserData(other.GetUserData()),
+                                contact.mPosition, -contact.mContactNormal);
 }
 
 void PhysicsWorld::Impl::CharacterContacts::OnAdjustBodyVelocity(const JPH::CharacterVirtual *character,
@@ -590,6 +587,7 @@ void PhysicsWorld::Impl::CharacterCrowd::CastCharacter(const JPH::CharacterVirtu
 {
     const JPH::Mat44 transform1 = centerOfMassTransform.PostTranslated(-baseOffset).ToMat44();
     const JPH::ShapeCast cast(character->GetShape(), JPH::Vec3::sReplicate(1.f), transform1, direction);
+    JPH::ShapeCastSettings settings = shapeCastSettings;
     for (const JPH::CharacterVirtual *other : _characters)
     {
         if (other == character || collector.ShouldEarlyOut() || !Meet(*character, *other))
@@ -598,7 +596,10 @@ void PhysicsWorld::Impl::CharacterCrowd::CastCharacter(const JPH::CharacterVirtu
         }
         collector.SetUserData(reinterpret_cast<JPH::uint64>(other));
         const JPH::Mat44 transform2 = other->GetCenterOfMassTransform().PostTranslated(-baseOffset).ToMat44();
-        JPH::CollisionDispatch::sCastShapeVsShapeWorldSpace(cast, shapeCastSettings, other->GetShape(),
+
+        // Against the other's outer shell, as in CollideCharacter.
+        settings.mExtraConvexRadius = shapeCastSettings.mExtraConvexRadius + other->GetCharacterPadding();
+        JPH::CollisionDispatch::sCastShapeVsShapeWorldSpace(cast, settings, other->GetShape(),
                                                             JPH::Vec3::sReplicate(1.f), {}, transform2,
                                                             JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(),
                                                             collector);

@@ -1039,6 +1039,12 @@ set(CPP_EXCEPTIONS_ENABLED            ON  CACHE BOOL "" FORCE)
 # old for CMAKE_MSVC_DEBUG_INFORMATION_FORMAT to reach it. Off here, and given
 # /Z7 below like everything else.
 set(GENERATE_DEBUG_SYMBOLS            OFF CACHE BOOL "" FORCE)
+# Jolt's compute shaders simulate hair, which the engine does not have. On, each
+# would look for a graphics SDK and compile shaders with it.
+set(JPH_USE_DX12                      OFF CACHE BOOL "" FORCE)
+set(JPH_USE_VK                        OFF CACHE BOOL "" FORCE)
+set(JPH_USE_MTL                       OFF CACHE BOOL "" FORCE)
+set(JPH_USE_CPU_COMPUTE               OFF CACHE BOOL "" FORCE)
 # Positions stay exact far from the origin; Jolt keeps everything else in
 # floats. Jolt makes it a PUBLIC definition, and every machine in a session must
 # match: saved physics state and determinism do not carry between the builds.
@@ -1049,14 +1055,15 @@ unset(DOUBLE_PRECISION CACHE)
 set(DOUBLE_PRECISION ON)
 FetchContent_Declare(JoltPhysics
     GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
-    GIT_TAG        v5.2.0
+    GIT_TAG        v5.7.0
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  Build
     SYSTEM
 )
 FetchContent_MakeAvailable(JoltPhysics)
-# Jolt v5.2.0 enables /WX; newer Windows SDK (10.0.26100+) emits a warning in
-# wingdi.h that would fail the build. Downgrade to warning-only for Jolt only.
+# Jolt builds itself with /WX, and newer Windows SDKs (10.0.26100+) emit a
+# warning in wingdi.h that would fail the build. Downgrade to warning-only for
+# Jolt only.
 if (MSVC)
     target_compile_options(Jolt PRIVATE /WX- $<$<CONFIG:Debug,RelWithDebInfo>:/Z7>)
 endif()
