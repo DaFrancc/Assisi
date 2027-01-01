@@ -513,7 +513,14 @@ void PhysicsWorld::Impl::EditBody(ECS::Entity entity, const JPH::ShapeRefC &shap
     // The mass is set below: a kinematic body's shape may have none of its own.
     if (shape != nullptr)
     {
+        // What rests on a static body sleeps on when it shrinks from under it.
+        JPH::AABox touched = BoundsOf(slot.body);
         bodies.SetShape(slot.body, shape, /*inUpdateMassProperties=*/ false, wake);
+        if (!moving)
+        {
+            touched.Encapsulate(BoundsOf(slot.body));
+            WakeInside(touched, slot.filter);
+        }
     }
     // A new shape may move the centre of mass a joint is held about, and a new
     // motion may make a joint buildable or not.
@@ -581,6 +588,8 @@ void PhysicsWorld::Impl::SetBodyFilter(BodySlot &slot, CollisionFilter filter, B
     {
         return;
     }
+    // Under the old filter, which is what something resting on it was held by.
+    WakeInside(slot.body);
     physicsSystem.GetBodyInterface().SetObjectLayer(slot.body, LayerFor(filter, motion));
     {
         // Sensor-ness is a body flag rather than part of the layer, and Jolt
@@ -899,6 +908,12 @@ void PhysicsWorld::Impl::DestroySlot(std::uint32_t index)
         if (slot.kind == SlotKind::Body)
         {
             DetachJointsTouching(entity);
+        }
+        // What rested on it is asleep, and would hang where it was. Nothing rests
+        // on a trigger.
+        if (slot.filter.channel != CollisionChannel::Trigger)
+        {
+            WakeInside(slot.body);
         }
         JPH::BodyInterface &bodies = physicsSystem.GetBodyInterface();
         bodies.RemoveBody(slot.body);
