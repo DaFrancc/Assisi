@@ -91,7 +91,7 @@ public:
         Core::JobSystem *jobs = nullptr;
         /// Called over and over on the calling thread while the pipelines build,
         /// which it then does not help with. Empty has it help.
-        std::function<void()> whileBuilding = {};
+        Core::TaskGroup::WhileWaiting whileBuilding = {};
     };
 
     /// @brief Bring up clustered lighting and the scene mesh pipeline against the

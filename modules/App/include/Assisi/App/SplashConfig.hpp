@@ -10,6 +10,7 @@
 #include <Assisi/Core/Reflect/Annotations.hpp>
 #include <Assisi/Core/TrivialString.hpp>
 #include <Assisi/Math/Color.hpp>
+#include <Assisi/Math/GLM.hpp>
 
 #include <string_view>
 #include <vector>
@@ -44,7 +45,8 @@ inline constexpr double kStillSeconds = 2.0;
 /// is zero for a file that is no movie.
 [[nodiscard]] double SecondsShown(const SplashEntry &entry, double movieSeconds);
 
-/// @brief What StartupStatus::message says at each step of starting.
+/// @brief What StartupStatus::message says at each step of starting, and what its
+/// detail says for each thing done meanwhile.
 ASTRUCT()
 struct StartupMessages
 {
@@ -53,6 +55,27 @@ struct StartupMessages
     /// seconds the first time a game runs on a computer and none after that.
     AFIELD() Assisi::Core::TrivialString<64> graphics { "Preparing graphics" };
     AFIELD() Assisi::Core::TrivialString<64> level { "Loading" };
+
+    /// A laptop's graphics card sleeps until it is needed, and takes over a
+    /// second to wake.
+    AFIELD() Assisi::Core::TrivialString<64> graphicsCard { "Waking up the graphics card" };
+    /// `{part}` is a ShaderName; `{done}` and `{total}` are counts.
+    AFIELD() Assisi::Core::TrivialString<64> shaders { "Compiling shaders: {part} ({done} of {total})" };
+    AFIELD() Assisi::Core::TrivialString<64> levelFile { "Reading the level" };
+    AFIELD() Assisi::Core::TrivialString<64> levelPhysics { "Building the world" };
+    AFIELD() Assisi::Core::TrivialString<64> levelAssets { "Loading models and textures ({done} of {total})" };
+    AFIELD() Assisi::Core::TrivialString<64> levelGround { "Building the ground" };
+    AFIELD() Assisi::Core::TrivialString<64> ready { "Starting the game" };
+};
+
+/// @brief What a player is told a shader is, in place of the engine's own name
+/// for it.
+ASTRUCT()
+struct ShaderName
+{
+    /// As the log calls it, or `other` for every one that has no name.
+    AFIELD() Assisi::Core::TrivialString<32> shader;
+    AFIELD() Assisi::Core::TrivialString<64> name;
 };
 
 /// @brief The screens a game shows while it starts, each list in order. A game
@@ -67,6 +90,9 @@ struct SplashConfig
     AFIELD() std::vector<SplashEntry> splashScreens;
 
     AFIELD() StartupMessages messages;
+
+    /// Only those that should read differently.
+    AFIELD() std::vector<ShaderName> shaderNames;
 
     /// What a splash screen is drawn over.
     AFIELD() Assisi::Math::Color4<Assisi::Math::ColorSpace::Srgb> background { 0.f, 0.f, 0.f, 1.f };
@@ -99,15 +125,28 @@ struct SplashConfig
 };
 
 /// @brief What the game is doing while it starts: a source every start-up screen
-/// can bind to, as `{StartupStatus.message}`.
+/// can bind to, as `{StartupStatus.message}`. Progress is in percent and never
+/// goes back.
 ASTRUCT()
 struct StartupStatus
 {
     /// One of StartupMessages.
     AFIELD() Assisi::Core::InternedString message;
 
+    /// One thing being worked on now. With several, they take turns.
+    AFIELD() Assisi::Core::InternedString detail;
+
     /// The latest line written to the log.
     AFIELD() Assisi::Core::InternedString log;
+
+    /// Goes across from left to right over and over, in percent, for something
+    /// that keeps moving while nothing else does. Begins left of 0.
+    AFIELD() glm::vec2 sweep { 0.f, 0.f };
+
+    /// Of the whole start: half is the graphics and half the level.
+    AFIELD() float progress = 0.f;
+    AFIELD() float graphicsProgress = 0.f;
+    AFIELD() float levelProgress = 0.f;
 };
 
 } // namespace Assisi::App

@@ -34,11 +34,22 @@ public:
         std::string name;
     };
 
+    /// @brief How far a group has got.
+    struct Progress
+    {
+        std::vector<std::string> unfinished; ///< In the order they were added.
+        std::uint32_t finished = 0;
+        std::uint32_t total = 0; ///< Grows when a task adds another.
+    };
+
+    /// @brief What a thread in Wait() calls meanwhile, given the group it waits for.
+    using WhileWaiting = std::function<void(const TaskGroup &)>;
+
     /// @param jobs          Runs the tasks. Null runs each one inside Add.
     /// @param whileWaiting  Called over and over by the thread in Wait(), which
     ///                      then runs no tasks itself: one long task would keep
     ///                      it from calling this. Empty makes Wait() help.
-    explicit TaskGroup(JobSystem *jobs, std::function<void()> whileWaiting = {});
+    explicit TaskGroup(JobSystem *jobs, WhileWaiting whileWaiting = {});
 
     /// @brief Waits: the tasks write to objects that may go right after this one.
     ~TaskGroup();
@@ -58,6 +69,8 @@ public:
     /// @brief Every finished task, slowest first.
     [[nodiscard]] std::vector<Timing> Timings() const;
 
+    [[nodiscard]] Progress GetProgress() const;
+
     /// @brief Logs how long @p what took from this group's creation until now,
     /// against the time its tasks took added up, and which were slowest.
     void LogTimings(std::string_view what) const;
@@ -67,12 +80,12 @@ private:
     [[nodiscard]] bool Finished() const;
 
     std::vector<Timing> _timings;
-    std::function<void()> _whileWaiting;
-    mutable std::mutex _mutex; ///< Guards _timings and _pending.
+    std::vector<std::string> _unfinished;
+    WhileWaiting _whileWaiting;
+    mutable std::mutex _mutex; ///< Guards _timings and _unfinished.
     std::condition_variable _finished;
     std::chrono::steady_clock::time_point _created = std::chrono::steady_clock::now();
     JobSystem *_jobs = nullptr;
-    std::uint32_t _pending = 0;
 };
 
 } // namespace Assisi::Core

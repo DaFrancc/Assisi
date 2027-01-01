@@ -102,7 +102,7 @@ TEST_CASE("TaskGroup: the waiting thread calls whileWaiting and runs no task")
     std::atomic<bool> taskSawCall = false;
     bool calledElsewhere = false;
     std::atomic<bool> ranOnWaiting = false;
-    TaskGroup group(&jobs, [&]
+    TaskGroup group(&jobs, [&](const TaskGroup &)
                     {
                         calledElsewhere |= std::this_thread::get_id() != waiting;
                         called = true;
@@ -120,6 +120,35 @@ TEST_CASE("TaskGroup: the waiting thread calls whileWaiting and runs no task")
     CHECK(taskSawCall.load());
     CHECK_FALSE(calledElsewhere);
     CHECK_FALSE(ranOnWaiting.load());
+}
+
+TEST_CASE("TaskGroup: its progress names what is unfinished and counts the rest")
+{
+    JobSystem jobs(kWorkers);
+    std::atomic<bool> letGo = false;
+    std::uint32_t seenWhileWaiting = 0;
+    TaskGroup group(&jobs, [&](const TaskGroup &waitedFor)
+                    {
+                        seenWhileWaiting = waitedFor.GetProgress().total;
+                        letGo = true;
+                    });
+    group.Add("quick", [] {});
+    group.Add("slow", [&letGo] { (void)WaitFor(letGo); });
+    group.Add("parent", [&group] { group.Add("child", [] {}); });
+    while (group.GetProgress().finished < 3)
+    {
+        std::this_thread::yield();
+    }
+    const TaskGroup::Progress most = group.GetProgress();
+    CHECK(most.unfinished == std::vector<std::string>{"slow"});
+    CHECK(most.finished == 3);
+    CHECK(most.total == 4);
+
+    group.Wait();
+    CHECK(seenWhileWaiting == 4);
+    CHECK(group.GetProgress().unfinished.empty());
+    CHECK(group.GetProgress().finished == 4);
+    CHECK(group.GetProgress().total == 4);
 }
 
 TEST_CASE("TaskGroup: with no job system each task runs inside Add")

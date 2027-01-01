@@ -313,7 +313,7 @@ bool Application::InitializeGraphics()
     const Window::WindowSize size = _window->GetFramebufferSize();
     const Render::Vulkan::Validation validation = _vulkanValidationRequired ? Render::Vulkan::Validation::Required
                                                                             : Render::Vulkan::Validation::BuildDefault;
-    std::function<void()> whileWaiting = WhileStarting();
+    Core::TaskGroup::WhileWaiting whileWaiting = WhileStarting(GraphicsWork::Device);
     if (!whileWaiting)
     {
         return Render::RenderSystem::Initialize(*_window, size, validation);
@@ -416,7 +416,7 @@ bool Application::InitializePresentation()
         // A pass that fails to build stays off and has said why; the tone map,
         // which every frame needs, failed fatally above.
         _passes = std::make_unique<Passes::AppPassGraph>();
-        Core::TaskGroup tasks(&_jobs, WhileStarting());
+        Core::TaskGroup tasks(&_jobs, WhileStarting(GraphicsWork::Screen));
         _passes->Initialize(Passes::AppPassInit{.device = vulkanContext->GetDevice(),
                                                 .fullscreenVertexShader = _postProcess.FullscreenVertexShader()},
                             vulkanContext->GetFramebufferInfo(), tasks);

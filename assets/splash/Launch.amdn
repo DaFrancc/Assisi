@@ -4,10 +4,23 @@
 
      A UI pixel here is one pixel of the desktop, not a share of the display's
      height as it is in the game. -->
-<screen width="440" height="320" padding="28" gap="20" direction="column"
+<screen width="440" height="364" padding="28" gap="20" direction="column"
         align="center center" background="#14161c"
         corner_radius="24" corner_style="rounded">
 
   <image name="logo" texture="splash/assisi.png" width="384" height="205" />
-  <text name="message" text_size="16" text_color="#9aa3bd">{StartupStatus.message}</text>
+  <text name="message" text_size="16" text_color="#c9cfdf">{StartupStatus.message}</text>
+
+  <column width="384" gap="10" align="center center">
+    <!-- As tall with no words in it as with some, so that nothing moves. -->
+    <row height="18" align="center center">
+      <text name="detail" text_size="13" text_color="#8089a3">{StartupStatus.detail}</text>
+    </row>
+    <row name="bar" width="384" height="4" corner_radius="2" background="#262a36">
+      <row width="{StartupStatus.progress}%" height="4" corner_radius="2" background="#d4b06b" />
+      <!-- Crosses the bar over and over, so that it moves while the progress stands still. -->
+      <row width="30%" height="4" background="#ffffff38" float="true" float_target="parent"
+           float_clip="true" float_offset="{StartupStatus.sweep}%" />
+    </row>
+  </column>
 </screen>

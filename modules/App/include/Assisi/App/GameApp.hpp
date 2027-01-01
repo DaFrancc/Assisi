@@ -135,7 +135,7 @@ class GameApp : public Application
     [[nodiscard]] bool OpensWindowHidden() const override;
     [[nodiscard]] bool OpensSeeThrough() const override;
     [[nodiscard]] std::optional<OpeningPicture> Opening() const override;
-    [[nodiscard]] std::function<void()> WhileStarting() override;
+    [[nodiscard]] Core::TaskGroup::WhileWaiting WhileStarting(GraphicsWork work) override;
 
     void OnStart() override;
     void OnPreUpdate(float dt) override;

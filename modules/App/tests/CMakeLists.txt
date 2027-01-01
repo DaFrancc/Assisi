@@ -50,6 +50,7 @@ add_executable(Assisi-App-Tests
   TestLaunchBloom.cpp
   TestSplashConfig.cpp
   TestSplashTimeline.cpp
+  TestStartupProgress.cpp
   TestStartupScene.cpp
   TestStepWorld.cpp
   TestSystemRegistry.cpp

@@ -57,6 +57,7 @@ The screens are listed in `assets/config/splash.json`:
 | `growSeconds` | How long the petals take to cover the display. `0` turns them off. `1.8` if you leave it out. |
 | `growEdge` | The colour of the petals' edges. The petals themselves are `background`. |
 | `messages` | The words a screen can show about what the game is doing. See [Showing what the game is doing](#showing-what-the-game-is-doing). |
+| `shaderNames` | What the player is told each shader is. See [Changing the words](#changing-the-words). |
 
 Each launch and splash screen has these settings:
 
@@ -160,12 +161,25 @@ draw: several pictures, text, a coloured panel. This is the launch screen a new
 game comes with, `assets/splash/Launch.amdn`:
 
 ```xml
-<screen width="440" height="320" padding="28" gap="20" direction="column"
+<screen width="440" height="364" padding="28" gap="20" direction="column"
         align="center center" background="#14161c"
         corner_radius="24" corner_style="rounded">
 
   <image name="logo" texture="splash/assisi.png" width="384" height="205" />
-  <text name="message" text_size="16" text_color="#9aa3bd">{StartupStatus.message}</text>
+  <text name="message" text_size="16" text_color="#c9cfdf">{StartupStatus.message}</text>
+
+  <column width="384" gap="10" align="center center">
+    <!-- As tall with no words in it as with some, so that nothing moves. -->
+    <row height="18" align="center center">
+      <text name="detail" text_size="13" text_color="#8089a3">{StartupStatus.detail}</text>
+    </row>
+    <row name="bar" width="384" height="4" corner_radius="2" background="#262a36">
+      <row width="{StartupStatus.progress}%" height="4" corner_radius="2" background="#d4b06b" />
+      <!-- Crosses the bar over and over, so that it moves while the progress stands still. -->
+      <row width="30%" height="4" background="#ffffff38" float="true" float_target="parent"
+           float_clip="true" float_offset="{StartupStatus.sweep}%" />
+    </row>
+  </column>
 </screen>
 ```
 
@@ -180,26 +194,78 @@ with `needs` don't run, and it can't show values from the world.
 
 ## Showing what the game is doing
 
-Every start-up screen can show two values, written in its text like any other
+On a first launch the shaders can take many seconds. A screen that shows nothing
+new for that long looks frozen, so every start-up screen can show what the game
+is working on. These values go in a screen like any other
 [binding](ui-bindings.md):
 
 | Binding | What it shows |
 |---|---|
-| `{StartupStatus.message}` | What the game is doing now, in your words. |
+| `{StartupStatus.message}` | The step the game is at, such as `Preparing graphics`. |
+| `{StartupStatus.detail}` | One thing being worked on right now, such as `Compiling shaders: Volumetric Clouds (12 of 20)`. When there are several, each is shown for a moment in turn. |
+| `{StartupStatus.progress}` | How much of the start is done, from 0 to 100. Half of it is the graphics and half the level. |
+| `{StartupStatus.graphicsProgress}` | How much of the graphics is done, from 0 to 100. |
+| `{StartupStatus.levelProgress}` | How much of the level is loaded, from 0 to 100. |
+| `{StartupStatus.sweep}` | A position that crosses from left to right over and over, for a `float_offset`. |
 | `{StartupStatus.log}` | The newest line of the game's log. Handy while you develop. |
 
-The words for `message` are in `splash.json`:
+The launch screen above uses `message`, `detail`, `progress` and `sweep`. Leave
+out any you don't want.
+
+### A progress bar
+
+A bar is a row inside another row, with a width that follows the progress:
+
+```xml
+<row width="384" height="4" background="#262a36">
+  <row width="{StartupStatus.progress}%" height="4" background="#d4b06b" />
+</row>
+```
+
+The graphics and the level are worked on at the same time. To show a bar for
+each, use two rows like this one, with `graphicsProgress` in the first and
+`levelProgress` in the second.
+
+Progress is a rough guide. It never goes back, but it can stand still for a few
+seconds while the last shaders compile. That is what `sweep` is for: the light
+part that keeps crossing the bar in the launch screen shows that the game is
+still running.
+
+### Changing the words
+
+The words are in `splash.json`. Write only the ones you want to change:
 
 ```json
 "messages": {
-  "starting": "Starting",
-  "graphics": "Preparing graphics",
-  "level": "Loading"
-}
+  "graphics": "Painting the scenery",
+  "levelAssets": "Unpacking ({done} of {total})"
+},
+"shaderNames": [
+  { "shader": "clouds", "name": "Fluffy Clouds" },
+  { "shader": "other", "name": "Magic" }
+]
 ```
 
-`graphics` is shown while the driver compiles shaders, so on most launches it
-is gone before anyone can read it.
+| Message | Where it is shown | When |
+|---|---|---|
+| `starting` | `message` | At the very start. |
+| `graphics` | `message` | While the graphics are made ready. |
+| `level` | `message` | After that, until the level is shown. |
+| `graphicsCard` | `detail` | While the graphics card starts up. A laptop's can take over a second to wake. |
+| `shaders` | `detail` | While shaders compile. |
+| `levelFile` | `detail` | While the level's file is read. |
+| `levelPhysics` | `detail` | While everything solid in the level is built. |
+| `levelAssets` | `detail` | While the level's models and textures load. |
+| `levelGround` | `detail` | When only the level's ground is still being built. |
+| `ready` | `detail` | When everything is done and the screens are still playing. |
+
+In `shaders` and `levelAssets`, `{done}` and `{total}` become the counts. In
+`shaders`, `{part}` becomes the name of what is being compiled.
+
+The engine has a name for most shaders, such as `Sky and Atmosphere`, and calls
+the rest `Visual Effects`. In `shaderNames`, `shader` is the name the shader has in the
+log, in the line that starts with `built the scene's pipelines`. `other` stands
+for every shader without a name.
 
 ## When they are left out
 
