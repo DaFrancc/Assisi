@@ -1,9 +1,9 @@
 # Forests and other repeated models
 
 A forest is the same few trees over and over. If every tree were an entity, the
-processor would have to look at each one every frame, and 50,000 of them would
-take most of the frame. **`PlacedMeshes`**, in `<Assisi/ECS/PlacedMeshes.hpp>`,
-is one component that draws them all from a file.
+processor would have to look at each one every frame, which takes 3 to 4
+milliseconds for 50,000 of them. **`PlacedMeshes`**, in
+`<Assisi/ECS/PlacedMeshes.hpp>`, is one component that draws them all from a file.
 
 The file is a **placement list**: one line for each copy, saying what it is and
 where it stands. The graphics card keeps the list and picks what is in view by
@@ -166,8 +166,8 @@ desktop PC with an RX 9070 XT, with trees of 1,500, 500 and 150 triangles on a m
 | 200,000, spread evenly | 1.7 milliseconds |
 | 52,683, in thick woods | 1.0 to 1.2 milliseconds |
 
-The processor takes less than 0.1 milliseconds for any of them. With the same
-52,683 trees as entities, it took 21.
+The processor takes about 0.1 milliseconds for any of them. With the same
+52,683 trees as entities, it took 3.3 to 4.2.
 
 - **Only what is in view costs anything**, so a wide view over a valley costs more
   than standing in a small clearing.
