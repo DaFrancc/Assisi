@@ -761,7 +761,7 @@ add_library(bc7enc::bc7enc ALIAS bc7enc)
 # lz4hc.c is the high-compression encoder; the decoder is in lz4.c.
 FetchContent_Declare(lz4
     GIT_REPOSITORY https://github.com/lz4/lz4.git
-    GIT_TAG        v1.10.0
+    GIT_TAG        v1.12.0
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  cmake-entry-point-that-does-not-exist
 )
