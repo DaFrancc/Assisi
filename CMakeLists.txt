@@ -1566,7 +1566,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(CURL::libcurl INTERFACE IMPORTED)
     FetchContent_Declare(crashpad
         GIT_REPOSITORY https://github.com/getsentry/crashpad.git
-        GIT_TAG        db81331bc0dd5904cbf84de59f96e87e8366f182 # master @ 2026-10-26
+        GIT_TAG        b4466c079d6031223049b12f481d9d32c467c235 # master @ 2026-12-04
         EXCLUDE_FROM_ALL
         SYSTEM
     )
