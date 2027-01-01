@@ -105,9 +105,11 @@ function(_assisi_harvest build_dir out_var)
     set(${out_var} ${_changed} PARENT_SCOPE)
 endfunction()
 
+# A tree remembers every source directory it was given, and one that is no longer
+# in the cache stops the configure. So each configure forgets them all first.
 macro(_assisi_configure preset flags)
     execute_process(
-        COMMAND "${CMAKE_COMMAND}" --preset "${preset}" ${flags}
+        COMMAND "${CMAKE_COMMAND}" --preset "${preset}" -U "FETCHCONTENT_SOURCE_DIR_*" ${flags}
         WORKING_DIRECTORY "${_root}"
         RESULT_VARIABLE _configure_rc
     )
