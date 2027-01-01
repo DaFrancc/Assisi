@@ -105,6 +105,19 @@ function(_assisi_harvest build_dir out_var)
     set(${out_var} ${_changed} PARENT_SCOPE)
 endfunction()
 
+# Makes the tree clone again whatever it once cloned and no longer has. Its
+# <name>-subbuild records that the clone was done, and so leaves the sources
+# missing once the harvest has moved them and the cache has been deleted.
+function(_assisi_forget_lost_clones build_dir)
+    file(GLOB _subbuilds LIST_DIRECTORIES true "${build_dir}/_deps/*-subbuild")
+    foreach(_subbuild IN LISTS _subbuilds)
+        string(REGEX REPLACE "-subbuild$" "-src" _source "${_subbuild}")
+        if (NOT EXISTS "${_source}/.git")
+            file(REMOVE_RECURSE "${_subbuild}" "${_source}")
+        endif()
+    endforeach()
+endfunction()
+
 # A tree remembers every source directory it was given, and one that is no longer
 # in the cache stops the configure. So each configure forgets them all first.
 macro(_assisi_configure preset flags)
@@ -122,6 +135,7 @@ foreach(_preset IN LISTS PRESETS)
     _assisi_cache_flags(_flags)
     list(LENGTH _flags _count)
     message(STATUS "dep cache: configuring ${_preset} against ${_count} shared source(s)")
+    _assisi_forget_lost_clones("${_root}/out/build/${_preset}")
     _assisi_configure("${_preset}" "${_flags}")
 
     _assisi_harvest("${_root}/out/build/${_preset}" _changed)
