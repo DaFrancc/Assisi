@@ -634,6 +634,8 @@ TEST_CASE("Async travel loads in the background then swaps instantly")
     // phase 2 completes immediately — but the ready gate still runs through it.)
     REQUIRE(worlds.PendingLoadReady());
     CHECK(worlds.PendingLoadProgress() == doctest::Approx(1.f));
+    CHECK(worlds.PendingLoadStatus().step == Assisi::App::LevelLoadStep::Ready);
+    CHECK(worlds.PendingLoadStatus().progress == doctest::Approx(1.f));
 
     // Promote — blocks only if the worker is somehow still going; either way the
     // swap itself is a repoint.

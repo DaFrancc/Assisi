@@ -60,7 +60,8 @@ TEST_CASE("SplashConfig: the screens are listed in the order they are written")
         "launchScreens": [ { "file": "splash/a.png", "seconds": 1.5 } ],
         "splashScreens": [ { "file": "splash/b.amdn", "seconds": 4 }, { "file": "splash/c.png" } ],
         "loadingScreen": "ui/Loading.amdn",
-        "messages": { "graphics": "Warming up" }
+        "messages": { "graphics": "Warming up", "levelFile": "Unfolding the map" },
+        "shaderNames": [ { "shader": "clouds", "name": "cotton wool" } ]
     })");
     const SplashConfig config = SplashConfig::Load();
 
@@ -74,6 +75,10 @@ TEST_CASE("SplashConfig: the screens are listed in the order they are written")
     CHECK(config.loadingScreen.View() == "ui/Loading.amdn");
     CHECK(config.messages.graphics.View() == "Warming up");
     CHECK(config.messages.level.View() == App::StartupMessages{}.level.View());
+    CHECK(config.messages.levelFile.View() == "Unfolding the map");
+    REQUIRE(config.shaderNames.size() == 1);
+    CHECK(config.shaderNames[0].shader.View() == "clouds");
+    CHECK(config.shaderNames[0].name.View() == "cotton wool");
     CHECK(config.ShowsAnything());
 }
 

@@ -540,7 +540,7 @@ World *WorldManager::BeginLoadLevel(std::string_view levelPath)
 
     const std::string path(levelPath);
 
-    auto deserProgress = std::make_shared<std::atomic<float>>(0.f);
+    const std::shared_ptr<WorkerProgress> progress = std::make_shared<WorkerProgress>();
 
     if (_services.jobs == nullptr)
     {
@@ -556,9 +556,9 @@ World *WorldManager::BeginLoadLevel(std::string_view levelPath)
             incoming.propagationTick = BuildSceneBodies(incoming.scene, incoming.physics);
             incoming.systemNames = std::move(header.systems);
         }
-        deserProgress->store(1.f);
+        progress->fraction.store(1.f);
         _pending = PendingLoad{.world = &incoming, .task = {}, .path = path, .syncResult = ok};
-        _pending->deserProgress = deserProgress;
+        _pending->worker = progress;
         _pending->workerDone = true;
         _pending->workerOk = ok;
         return &incoming;
@@ -578,14 +578,14 @@ World *WorldManager::BeginLoadLevel(std::string_view levelPath)
     World *const w = &incoming;
     Core::Task<bool> task =
         _services.jobs->Run(Core::Pool::Worker,
-                            [w, path, deserProgress]() -> bool
+                            [w, path, progress]() -> bool
         {
             // Deserialize drives phase-1 progress 0 -> ~0.9 (the entity-scaling
             // cost); building bodies is the cheap tail to 1.0.
             Runtime::LevelHeader header;
             const Runtime::LevelResult loaded = Runtime::SceneSerializer::LoadFromFile(
                 w->scene, path,
-                {.onProgress = [deserProgress](float f) { deserProgress->store(f * 0.9f); },
+                {.onProgress = [progress](float f) { progress->fraction.store(f * 0.9f); },
                  .header = &header,
                  .instances = &w->instances});
             if (!loaded)
@@ -594,17 +594,18 @@ World *WorldManager::BeginLoadLevel(std::string_view levelPath)
                 Core::Log::Error("Preload of '{}' did not load ({}).", path, Runtime::ToString(loaded.error()));
                 return false;
             }
+            progress->buildingPhysics.store(true);
             w->propagationTick = BuildSceneBodies(w->scene, w->physics);
             // Park the level's choice on the world itself; installing it is main-
             // thread work (an installer may touch anything) and happens at
             // promotion, after this task is joined.
             w->systemNames = std::move(header.systems);
-            deserProgress->store(1.f);
+            progress->fraction.store(1.f);
             return true;
         });
 
     _pending = PendingLoad{.world = &incoming, .task = std::move(task), .path = path};
-    _pending->deserProgress = deserProgress;
+    _pending->worker = progress;
     Core::Log::Info("Preload: '{}' loading in the background (world '{}').", path, incoming.name);
     return &incoming;
 }
@@ -634,7 +635,6 @@ void WorldManager::PumpPendingLoad()
     // No render services (headless): there are no GPU assets to stream.
     if (_services.cache == nullptr)
     {
-        _pending->assetProgress = 1.f;
         _pending->ready = true;
         return;
     }
@@ -648,7 +648,6 @@ void WorldManager::PumpPendingLoad()
     {
         Runtime::ResolveSceneAssets(world.scene, *_services.cache);
         _pending->resolveStarted = true;
-        _pending->resolveInitialPending = _services.cache->PendingLoadCount();
         world.streamingPending = true;
     }
     else
@@ -658,16 +657,7 @@ void WorldManager::PumpPendingLoad()
 
     // Progress across the streams. Cache-wide count, but during a preload the
     // active world is normally settled, so it tracks this world's loads.
-    const std::size_t pending = _services.cache->PendingLoadCount();
-    if (_pending->resolveInitialPending == 0 || pending == 0)
-    {
-        _pending->assetProgress = 1.f;
-    }
-    else
-    {
-        const float landed = 1.f - static_cast<float>(pending) / static_cast<float>(_pending->resolveInitialPending);
-        _pending->assetProgress = std::clamp(landed, 0.f, 1.f);
-    }
+    _pending->assets.Note(_services.cache->PendingLoadCount());
 
     // Ready only when every stream has landed — no pop-in after the swap.
     if (!_services.cache->HasPendingLoads() && (_services.renderer == nullptr || !_services.renderer->GroundLoading(world.scene)))
@@ -694,8 +684,31 @@ float WorldManager::PendingLoadProgress() const
         return 1.f;
     // Deserialize is the first half of the bar, asset streaming the second.
     if (!_pending->workerDone)
-        return _pending->deserProgress->load() * 0.5f;
-    return 0.5f + _pending->assetProgress * 0.5f;
+        return _pending->worker->fraction.load() * 0.5f;
+    return 0.5f + _pending->assets.Fraction() * 0.5f;
+}
+
+LevelLoadStatus WorldManager::PendingLoadStatus() const
+{
+    if (!_pending)
+    {
+        return {};
+    }
+    LevelLoadStatus status{
+        .loaded = _pending->assets.Loaded(), .asked = _pending->assets.Asked(), .progress = PendingLoadProgress()};
+    if (_pending->ready)
+    {
+        status.step = LevelLoadStep::Ready;
+    }
+    else if (_pending->resolveStarted)
+    {
+        status.step = status.loaded < status.asked ? LevelLoadStep::Assets : LevelLoadStep::Ground;
+    }
+    else if (_pending->worker->buildingPhysics.load())
+    {
+        status.step = LevelLoadStep::Physics;
+    }
+    return status;
 }
 
 World *WorldManager::PromotePendingLoad()

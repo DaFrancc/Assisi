@@ -9,8 +9,11 @@
 /// it. The launch screens are drawn by a UI of their own in a window of their
 /// own, since they are up before the game has either.
 
+#include <Assisi/App/LevelLoadStatus.hpp>
 #include <Assisi/App/SplashConfig.hpp>
+#include <Assisi/App/StartupProgress.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -78,6 +81,11 @@ public:
     /// @brief Names what the game is doing, for the screens that show it.
     void SetStage(StartupStage stage);
 
+    /// @brief Keeps how far the graphics and the level have got, for the same
+    /// screens.
+    void NoteGraphics(GraphicsWork work, const Core::TaskGroup::Progress &tasks);
+    void NoteLevel(const LevelLoadStatus &level);
+
     /// @brief Answers the desktop for the launch window and draws what changed
     /// in it. To be called often while the game's frames are not running yet.
     void KeepAlive();
@@ -128,6 +136,8 @@ private:
     /// time and there is something to show in it.
     [[nodiscard]] bool WindowIsDue(bool levelReady) const;
     void RefreshLog();
+    /// Brings the status up to date, as often as a screen can show it moving.
+    void RefreshStatus();
     /// Puts the game's window on screen, with what is to be seen in it first.
     void OpenWindow();
     /// Moves the growth on, opening the splash screens once it covers the window.
@@ -135,6 +145,8 @@ private:
 
     SplashConfig _config;
     StartupStatus _status;
+    StartupProgress _progress;
+    std::chrono::steady_clock::time_point _statusTime = std::chrono::steady_clock::now();
     std::shared_ptr<LastLogLine> _log;
     /// Null when there is none, and once the game's window has taken over.
     std::unique_ptr<LaunchScreens> _launch;

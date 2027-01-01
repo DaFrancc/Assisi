@@ -12,6 +12,7 @@
 /// different places) needs both simulating.
 
 #include <Assisi/App/AppConfig.hpp>
+#include <Assisi/App/LevelLoadStatus.hpp>
 #include <Assisi/App/Network.hpp>
 #include <Assisi/App/ResourceStore.hpp>
 #include <Assisi/App/SystemRegistry.hpp>
@@ -759,6 +760,10 @@ public:
     /// promotion is separate).
     [[nodiscard]] float PendingLoadProgress() const;
 
+    /// @brief What the pending load is doing and how far it has come. Reading,
+    /// with nothing done, if none is pending.
+    [[nodiscard]] LevelLoadStatus PendingLoadStatus() const;
+
     /// @brief Whether a background load is in flight or awaiting promotion.
     [[nodiscard]] bool HasPendingLoad() const { return _pending.has_value(); }
 
@@ -831,6 +836,13 @@ private:
     // Logs and returns false when @p what would mutate the world list mid-walk.
     [[nodiscard]] bool RefuseWhileIterating(std::string_view what) const;
 
+    /// How far the worker has come.
+    struct WorkerProgress
+    {
+        std::atomic<float> fraction{0.f};         ///< Of the whole phase, in [0,1].
+        std::atomic<bool> buildingPhysics{false}; ///< The file is read, and its bodies are being built.
+    };
+
     // An in-flight or ready-to-promote background load. The worker fills
     // `world`'s scene + physics and returns whether it succeeded; a synchronous
     // fallback (no jobs service) records the same result in `syncResult` with an
@@ -842,18 +854,17 @@ private:
         std::string path;
         std::optional<bool> syncResult = std::nullopt; ///< Set (only) by the sync fallback.
 
-        // Phase-1 (deserialize) progress in [0,1], written by the worker, read by
-        // the UI thread. shared_ptr so the worker lambda owns a copy (outliving any
-        // PendingLoad move) and so the atomic doesn't make PendingLoad non-movable.
-        std::shared_ptr<std::atomic<float>> deserProgress = std::make_shared<std::atomic<float>>(0.f);
+        // Phase-1 (deserialize) progress, written by the worker, read by the UI
+        // thread. shared_ptr so the worker lambda owns a copy (outliving any
+        // PendingLoad move) and so the atomics don't make PendingLoad non-movable.
+        std::shared_ptr<WorkerProgress> worker = std::make_shared<WorkerProgress>();
 
         // Phase-2 (asset streaming) state, all main-thread only, advanced by
         // PumpPendingLoad once the worker is done.
         bool workerDone = false;               ///< Worker finished (or sync path); scene now safe to touch.
         bool workerOk = false;                 ///< ...and it succeeded.
         bool resolveStarted = false;           ///< ResolveSceneAssets has kicked off the streams.
-        std::size_t resolveInitialPending = 0; ///< Cache pending-count captured when resolve began.
-        float assetProgress = 0.f;             ///< [0,1] fraction of the streams landed.
+        LoadTally assets = {};                 ///< Of the streams, cache-wide.
         bool ready = false;                    ///< Deserialized AND assets resident (or a failed load).
     };
     std::optional<PendingLoad> _pending;

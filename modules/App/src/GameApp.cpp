@@ -234,7 +234,7 @@ std::optional<Application::OpeningPicture> GameApp::Opening() const
         .behindUi = &_startup->BehindUi(), .overUi = &_startup->OverUi(), .seeThrough = !_startup->CoversWindow()};
 }
 
-std::function<void()> GameApp::WhileStarting()
+Core::TaskGroup::WhileWaiting GameApp::WhileStarting(GraphicsWork work)
 {
     if (!OpensWindowHidden())
     {
@@ -242,7 +242,12 @@ std::function<void()> GameApp::WhileStarting()
     }
     _startup->UseSounds(GetMixer());
     _startup->SetStage(StartupStage::Graphics);
-    return [this] { _startup->KeepAlive(); };
+    return [this, work](const Core::TaskGroup &tasks)
+           {
+               _startup->NoteGraphics(work, tasks.GetProgress());
+               _startup->NoteLevel(_worlds.PendingLoadStatus());
+               _startup->KeepAlive();
+           };
 }
 
 void GameApp::OnStart()
@@ -341,6 +346,7 @@ void GameApp::AdvanceStartup(double seconds)
         return;
     }
     PumpLevelLoad();
+    _startup->NoteLevel(_worlds.PendingLoadStatus());
 
     switch (_startup->Update(seconds, _worlds.PendingLoadReady()))
     {
@@ -620,12 +626,12 @@ bool GameApp::SetupRenderer()
     // The level's meshes and textures load while the pipelines build. Only where
     // the main thread is keeping a launch window alive anyway: it would otherwise
     // be helping to build them.
-    std::function<void()> whileBuilding = WhileStarting();
+    Core::TaskGroup::WhileWaiting whileBuilding = WhileStarting(GraphicsWork::Scene);
     if (whileBuilding)
     {
-        whileBuilding = [this, keepAlive = std::move(whileBuilding)]
+        whileBuilding = [this, keepAlive = std::move(whileBuilding)](const Core::TaskGroup &tasks)
         {
-            keepAlive();
+            keepAlive(tasks);
             // A loaded mesh or texture comes back through the main thread, whose
             // frames are not running yet.
             Jobs().DrainMain();

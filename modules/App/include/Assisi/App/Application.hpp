@@ -10,6 +10,7 @@
 #include <Assisi/App/OptionsConfig.hpp>
 #include <Assisi/App/PerfCapture.hpp>
 #include <Assisi/App/PlayerSettings.hpp>
+#include <Assisi/App/StartupProgress.hpp>
 #include <Assisi/App/UiInputBridge.hpp>
 #include <Assisi/App/UiMovies.hpp>
 #include <Assisi/Audio/AudioContext.hpp>
@@ -20,6 +21,7 @@
 #include <Assisi/Core/DisplayedString.hpp>
 #include <Assisi/Core/EventQueue.hpp>
 #include <Assisi/Core/JobSystem.hpp>
+#include <Assisi/Core/TaskGroup.hpp>
 #include <Assisi/Math/GLM.hpp>
 #include <Assisi/Mondrian/Engine/QuadPass.hpp>
 #include <Assisi/Mondrian/Ui.hpp>
@@ -261,8 +263,8 @@ protected:
 
     /// @brief What the main thread calls over and over while it waits for
     /// pipelines to build, or empty to have it help build them. Asked when the
-    /// audio is already open.
-    [[nodiscard]] virtual std::function<void()> WhileStarting() { return {}; }
+    /// audio is already open, for each @p work in turn.
+    [[nodiscard]] virtual Core::TaskGroup::WhileWaiting WhileStarting(GraphicsWork /*work*/) { return {}; }
 
     virtual void OnStart() = 0;
     /// @brief Called once a frame before any of its fixed steps, which a frame

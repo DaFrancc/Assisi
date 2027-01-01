@@ -80,6 +80,10 @@ constexpr double kLongestGrowStep = 1.0 / 30.0;
 /// without it.
 constexpr double kLongestMovieWait = 2.0;
 
+/// How often what the game is doing is put in the status: smooth enough for what
+/// moves with it, and no more drawing than that takes.
+constexpr double kStatusSeconds = 1.0 / 30.0;
+
 /// All of an axis, in hundredths of the window.
 constexpr float kWholeWindow = 100.f;
 
@@ -888,7 +892,8 @@ private:
 // ---------------------------------------------------------------------------
 
 StartupScreens::StartupScreens(SplashConfig config, const std::string &title, const Core::AssetProvider *content)
-    : _config(std::move(config)), _log(std::make_shared<LastLogLine>())
+    : _config(std::move(config)), _progress(_config.messages, _config.shaderNames),
+      _log(std::make_shared<LastLogLine>())
 {
     _status.message = Core::InternedString{_config.messages.starting.View()};
     Core::GetLogger().AddSink(_log);
@@ -922,6 +927,7 @@ void StartupScreens::SetStage(StartupStage stage)
         break;
     case StartupStage::Level:
         _status.message = Core::InternedString{_config.messages.level.View()};
+        _progress.NoteGraphicsReady();
         break;
     case StartupStage::Count_:
         break;
@@ -945,9 +951,36 @@ void StartupScreens::RefreshLog()
     }
 }
 
+void StartupScreens::NoteGraphics(GraphicsWork work, const Core::TaskGroup::Progress &tasks)
+{
+    _progress.NoteGraphics(work, tasks);
+}
+
+void StartupScreens::NoteLevel(const LevelLoadStatus &level)
+{
+    _progress.NoteLevel(level);
+}
+
+void StartupScreens::RefreshStatus()
+{
+    const Clock::time_point now = Clock::now();
+    const double seconds = std::chrono::duration<double>(now - _statusTime).count();
+    if (seconds < kStatusSeconds)
+    {
+        return;
+    }
+    _statusTime = now;
+    _progress.Update(seconds, _status);
+    if (_launch != nullptr)
+    {
+        _launch->Invalidate();
+    }
+}
+
 void StartupScreens::KeepAlive()
 {
     RefreshLog();
+    RefreshStatus();
     if (_launch != nullptr)
     {
         _launch->Update();

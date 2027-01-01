@@ -26,7 +26,7 @@ constexpr std::size_t kLoggedTasks = 5;
 constexpr double kMillisecondsPerSecond = 1000.0;
 } // namespace
 
-TaskGroup::TaskGroup(JobSystem *jobs, std::function<void()> whileWaiting)
+TaskGroup::TaskGroup(JobSystem *jobs, WhileWaiting whileWaiting)
     : _whileWaiting(std::move(whileWaiting)), _jobs(jobs)
 {
 }
@@ -40,7 +40,7 @@ void TaskGroup::Add(std::string name, std::function<void()> work)
 {
     {
         const std::lock_guard<std::mutex> lock(_mutex);
-        ++_pending;
+        _unfinished.push_back(name);
     }
     if (_jobs == nullptr)
     {
@@ -60,15 +60,15 @@ void TaskGroup::RunTask(std::string name, const std::function<void()> &work)
     // Notified under the lock: the waiting thread may destroy this group as soon
     // as it sees the last task finish.
     const std::lock_guard<std::mutex> lock(_mutex);
+    _unfinished.erase(std::ranges::find(_unfinished, name));
     _timings.push_back(Timing{.seconds = seconds, .name = std::move(name)});
-    --_pending;
     _finished.notify_all();
 }
 
 bool TaskGroup::Finished() const
 {
     const std::lock_guard<std::mutex> lock(_mutex);
-    return _pending == 0;
+    return _unfinished.empty();
 }
 
 void TaskGroup::Wait()
@@ -84,9 +84,9 @@ void TaskGroup::Wait()
     }
     while (!Finished())
     {
-        _whileWaiting();
+        _whileWaiting(*this);
         std::unique_lock<std::mutex> lock(_mutex);
-        _finished.wait_for(lock, kWaitInterval, [this] { return _pending == 0; });
+        _finished.wait_for(lock, kWaitInterval, [this] { return _unfinished.empty(); });
     }
 }
 
@@ -99,6 +99,14 @@ std::vector<TaskGroup::Timing> TaskGroup::Timings() const
     }
     std::ranges::stable_sort(timings, std::ranges::greater{}, &Timing::seconds);
     return timings;
+}
+
+TaskGroup::Progress TaskGroup::GetProgress() const
+{
+    const std::lock_guard<std::mutex> lock(_mutex);
+    return Progress{.unfinished = _unfinished,
+                    .finished = static_cast<std::uint32_t>(_timings.size()),
+                    .total = static_cast<std::uint32_t>(_timings.size() + _unfinished.size())};
 }
 
 void TaskGroup::LogTimings(std::string_view what) const
