@@ -259,6 +259,8 @@ TEST_CASE("UI movies: an emitter there from the start hands its sound over when 
     Shown shown{"tone.mpg"};
     const std::shared_ptr<const Audio::PcmClip> clip = std::make_shared<const Audio::PcmClip>();
     const Clock::time_point start = Clock::now();
+    // Before the first draw, which may already have a picture to show.
+    shown.movies.NoteEmitter(kMovieAsset, clip);
     REQUIRE(shown.DrawUntil(kMovie, start,
                             [&shown, &clip]
                             {
