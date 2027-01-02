@@ -224,6 +224,7 @@ TEST_CASE("Every error has a description")
     CHECK(ToString(MeshValidationError::IndexOutOfRange) != "is invalid");
     CHECK(ToString(MeshValidationError::LodThresholdNotDescending) != "is invalid");
     CHECK(ToString(MeshValidationError::MaterialSlotOutOfRange) != "is invalid");
+    CHECK(ToString(MeshValidationError::WindSizeMismatch) != "is invalid");
     CHECK(ToString(MeshValidationError::SkinSizeMismatch) != "is invalid");
     CHECK(ToString(MeshValidationError::SkinWithoutSkeleton) != "is invalid");
     CHECK(ToString(MeshValidationError::SkeletonWithoutSkin) != "is invalid");
@@ -273,6 +274,15 @@ TEST_CASE("A skin array that is not one entry per vertex is refused")
     MeshData mesh = MakeSkinnedMesh();
     mesh.Skin.pop_back();
     CheckRefused(mesh, MeshValidationError::SkinSizeMismatch);
+}
+
+TEST_CASE("A wind array that is not one entry per vertex is refused")
+{
+    MeshData mesh = MakeSkinnedMesh();
+    mesh.Wind.resize(mesh.Vertices.size());
+    CHECK(ValidateMesh(mesh).has_value());
+    mesh.Wind.pop_back();
+    CheckRefused(mesh, MeshValidationError::WindSizeMismatch);
 }
 
 TEST_CASE("Skinned vertices with no skeleton are refused")

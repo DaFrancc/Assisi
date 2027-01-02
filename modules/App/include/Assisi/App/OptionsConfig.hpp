@@ -8,6 +8,7 @@
 #include <Assisi/Audio/Speakers.hpp>
 #include <Assisi/Render/CloudQuality.hpp>
 #include <Assisi/Render/ImpostorSettings.hpp>
+#include <Assisi/Render/Sway.hpp>
 #include <Assisi/Render/EnvironmentSettings.hpp>
 #include <Assisi/Render/PostProcess.hpp>
 #include <Assisi/Render/ShadowSettings.hpp>
@@ -97,6 +98,9 @@ struct OptionsConfig
 
     /// @brief How sharp models far off are. Sanitized on load: it sizes textures.
     Render::ImpostorSettings impostors;
+
+    /// How far from the camera models move in the wind.
+    Render::SwaySettings sway;
 
     /// @brief How finely the clouds are drawn. Sanitized on load: the
     /// resolution sizes the clouds' sky map.

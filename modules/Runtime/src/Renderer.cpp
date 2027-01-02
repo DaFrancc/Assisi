@@ -15,6 +15,7 @@
 #include <Assisi/Render/Frustum.hpp>
 #include <Assisi/Render/GpuMarker.hpp>
 #include <Assisi/Render/MeshCuller.hpp>
+#include <Assisi/Render/Sway.hpp>
 #include <Assisi/Runtime/Components.hpp>
 #include <Assisi/Runtime/SkinnedMeshPose.hpp>
 
@@ -49,17 +50,48 @@ bool HiddenFromViewer(const Assisi::ECS::Scene &scene, Assisi::ECS::Entity entit
     return member != nullptr && member->instanceId == viewerInstance;
 }
 
-/// The see-through draw of @p mesh's submesh @p submeshIndex, whose object's
-/// centre is @p distance from the camera.
-Assisi::Render::DrawItem BlendedItem(const Assisi::Render::MeshBuffer *mesh, uint32_t submeshIndex,
-                                     const Assisi::Render::Material *material, const glm::mat4 &world, float distance)
+/// How the wind moves one mesh of the scene, and the farthest it does.
+struct MeshSway
 {
-    return Assisi::Render::DrawItem{.sortKey = Assisi::Render::MakeBlendedSortKey(distance),
-                                    .mesh = mesh,
-                                    .submeshIndex = submeshIndex,
-                                    .castsShadows = false,
-                                    .material = material,
-                                    .model = world};
+    Assisi::Render::InstanceSway instance;
+    float reach = 0.f;
+};
+
+/// @p mesh's, placed by @p world. @p amount is its MeshRenderer's.
+MeshSway SwayOf(const Assisi::Render::SwayView *view, const Assisi::Render::MeshBuffer &mesh, const glm::mat4 &world,
+                float amount)
+{
+    if (view == nullptr || !mesh.HasWind())
+    {
+        return MeshSway{};
+    }
+    const glm::vec3 foot(world[3]);
+    const float height = Assisi::Geometry::TransformedAabb(mesh.LocalAabb(), world).max.y - foot.y;
+    const Assisi::Render::Swing swing = Assisi::Render::SwingAt(*view, foot, height, amount);
+    return MeshSway{
+        .instance = {.swing = Assisi::Render::PackSwing(swing), .windOffset = mesh.WindBase() - mesh.VertexBase()},
+        .reach = Assisi::Render::SwayReach(swing)};
+}
+
+/// Whether any of @p mesh, placed by @p world within @p worldSphere, may be in
+/// view while the wind moves it up to @p reach.
+bool InView(const Assisi::Render::Frustum &frustum, const Assisi::Render::MeshBuffer &mesh, const glm::mat4 &world,
+            Assisi::Geometry::BoundingSphere worldSphere, float reach)
+{
+    // The cheap sphere reject (one point transform + a scalar) throws out most
+    // off-screen meshes, then the tighter AABB refine catches ones the sphere's
+    // isotropic radius kept but the box excludes. Both are conservative — nothing
+    // visible is ever culled; the AABB just wastes fewer draws on flat/elongated
+    // meshes.
+    worldSphere.radius += reach;
+    if (!frustum.IntersectsSphere(worldSphere))
+    {
+        return false;
+    }
+    Assisi::Geometry::Aabb box = Assisi::Geometry::TransformedAabb(mesh.LocalAabb(), world);
+    box.min -= reach;
+    box.max += reach;
+    return frustum.IntersectsAabb(box);
 }
 
 /// Whether any of @p meshRenderer's slots holds a see-through material.
@@ -81,6 +113,7 @@ struct DrawnInstance
     const Assisi::Render::MeshBuffer *mesh = nullptr;
     const MeshRenderer *renderer = nullptr;
     glm::mat4 model{1.f};
+    Assisi::Render::InstanceSway sway;
     uint16_t depth = 0; ///< Its centre's, quantized for the sort key.
 };
 
@@ -115,7 +148,8 @@ void AppendSolidItems(const DrawnInstance &instance, uint32_t level, float fade,
             .castsShadows = instance.renderer->castsShadows,
             .material = material,
             .model = instance.model,
-            .fade = fade});
+            .fade = fade,
+            .sway = instance.sway});
     }
 }
 
@@ -131,7 +165,13 @@ void AppendBlendedLevel(const DrawnInstance &instance, uint32_t level, float cen
         const Assisi::Render::Material *material = MaterialOf(instance, instance.mesh->SubMeshes()[submeshIndex]);
         if (material != nullptr && material->IsBlended())
         {
-            items.push_back(BlendedItem(instance.mesh, submeshIndex, material, instance.model, centreDistance));
+            items.push_back(Assisi::Render::DrawItem{.sortKey = Assisi::Render::MakeBlendedSortKey(centreDistance),
+                                                     .mesh = instance.mesh,
+                                                     .submeshIndex = submeshIndex,
+                                                     .castsShadows = false,
+                                                     .material = material,
+                                                     .model = instance.model,
+                                                     .sway = instance.sway});
         }
     }
 }
@@ -145,16 +185,15 @@ void AppendBlendedItems(const DrawSceneParams &params, const Assisi::Render::Fru
 {
     const Assisi::Geometry::BoundingSphere worldSphere =
         Assisi::Geometry::TransformedBoundingSphere(mesh->LocalBounds(), world);
-    if (params.frustumCulling &&
-        (!frustum.IntersectsSphere(worldSphere) ||
-         !frustum.IntersectsAabb(Assisi::Geometry::TransformedAabb(mesh->LocalAabb(), world))))
+    const MeshSway sway = SwayOf(params.sway, *mesh, world, meshRenderer.sway);
+    if (params.frustumCulling && !InView(frustum, *mesh, world, worldSphere, sway.reach))
     {
         return;
     }
     const uint32_t level =
         params.lodSelector != nullptr ? params.lodSelector->Select(entity, mesh->Lods(), worldSphere) : 0u;
-    AppendBlendedLevel(DrawnInstance{.mesh = mesh, .renderer = &meshRenderer, .model = world}, level,
-                       CentreDistance(params.view, worldSphere), *params.blendedItems);
+    AppendBlendedLevel(DrawnInstance{.mesh = mesh, .renderer = &meshRenderer, .model = world, .sway = sway.instance},
+                       level, CentreDistance(params.view, worldSphere), *params.blendedItems);
 }
 
 // GPU-driven cull path. Instead of culling + emitting + sorting draws on the CPU,
@@ -201,7 +240,7 @@ DrawStats DrawSceneGpu(const DrawSceneParams &params, const Assisi::Render::Frus
             builder.AddInstance(mesh, world,
                                 std::span<const Assisi::Render::Material *const>(meshRenderer.materials.data(),
                                                                                  meshRenderer.materials.size()),
-                                level);
+                                level, SwayOf(params.sway, *mesh, world, meshRenderer.sway).instance);
             if (params.blendedItems != nullptr && HasBlendedMaterial(meshRenderer))
             {
                 AppendBlendedItems(params, frustum, entity, mesh, world, meshRenderer);
@@ -301,25 +340,11 @@ DrawStats DrawAndGather(const DrawSceneParams &params)
             const Assisi::Geometry::BoundingSphere worldSphere =
                 Assisi::Geometry::TransformedBoundingSphere(mesh->LocalBounds(), world);
 
-            if (params.frustumCulling)
+            const MeshSway sway = SwayOf(params.sway, *mesh, world, meshRenderer.sway);
+            if (params.frustumCulling && !InView(frustum, *mesh, world, worldSphere, sway.reach))
             {
-                // Two-level whole-mesh cull: the cheap sphere reject (one point
-                // transform + a scalar) throws out most off-screen meshes, then the
-                // tighter AABB refine catches ones the sphere's isotropic radius kept
-                // but the box excludes. Both are conservative — nothing visible is
-                // ever culled; the AABB just wastes fewer draws on flat/elongated meshes.
-                if (!frustum.IntersectsSphere(worldSphere))
-                {
-                    ++stats.culledMeshes;
-                    continue;
-                }
-                const Assisi::Geometry::Aabb worldAabb =
-                    Assisi::Geometry::TransformedAabb(mesh->LocalAabb(), world);
-                if (!frustum.IntersectsAabb(worldAabb))
-                {
-                    ++stats.culledMeshes;
-                    continue;
-                }
+                ++stats.culledMeshes;
+                continue;
             }
 
             // One depth for the whole mesh (its center's view-space distance). All its
@@ -346,7 +371,8 @@ DrawStats DrawAndGather(const DrawSceneParams &params)
             const std::size_t itemsBefore = items.size();
             const std::size_t blendedBefore = params.blendedItems != nullptr ? params.blendedItems->size() : 0u;
 
-            const DrawnInstance instance{.mesh = mesh, .renderer = &meshRenderer, .model = world, .depth = depth};
+            const DrawnInstance instance{
+                .mesh = mesh, .renderer = &meshRenderer, .model = world, .sway = sway.instance, .depth = depth};
             AppendSolidItems(instance, level, fading ? share : 0.f, items);
             if (fading)
             {

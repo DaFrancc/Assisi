@@ -269,6 +269,7 @@ the editor's own windows are drawn after this.
 | `environment` | Sky reflections |
 | `clouds` | Clouds |
 | `impostors` | Placed models, a little; mostly the graphics card's memory |
+| `sway` | Prepass, lit pass and placed models, a little, where models move in the wind |
 | `ambientOcclusion` | Ambient occlusion |
 | A `MeshRenderer` | Preparation, prepass, lit pass, and every shadow it falls in |
 | `MeshRenderer.castsShadows` | Sun shadows, spot and point light shadows |

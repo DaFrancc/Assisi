@@ -29,17 +29,18 @@ bool aabbCulled(vec3 aabbMin, vec3 aabbMax)
     return false;
 }
 
-// Whether a mesh placed by @p model is out of view: its sphere first, then the
-// box around its own box, which is tighter.
-bool meshCulled(mat4 model, vec3 center, float radius, vec3 localMin, vec3 localMax)
+// Whether a mesh placed by @p model, whose vertices the wind moves up to
+// @p reach, is out of view: its sphere first, then the box around its own box,
+// which is tighter.
+bool meshCulled(mat4 model, vec4 sphere, vec3 localMin, vec3 localMax, float reach)
 {
-    if (sphereCulled(center, radius))
+    if (sphereCulled(sphere.xyz, sphere.w + reach))
         return true;
     vec3 localCenter = 0.5 * (localMin + localMax);
     vec3 localExtent = 0.5 * (localMax - localMin);
     vec3 worldCenter = vec3(model * vec4(localCenter, 1.0));
     mat3 absBasis    = mat3(abs(model[0].xyz), abs(model[1].xyz), abs(model[2].xyz));
-    vec3 worldExtent = absBasis * localExtent;
+    vec3 worldExtent = absBasis * localExtent + reach;
     return aabbCulled(worldCenter - worldExtent, worldCenter + worldExtent);
 }
 

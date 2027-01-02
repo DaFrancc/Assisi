@@ -118,6 +118,7 @@ void MeshPass::UpdateFrameConstants(nvrhi::ICommandList *commandList, const Fram
             glm::vec4(sunPcss.penumbraUvPerDepth, sunPcss.maxReachUv, sunPcss.texelDepth, kMaxPenumbraWorld);
     }
 
+    constants.sway = params.sway;
     constants.fog = params.fog;
     constants.fogVolumes = params.fogVolumes;
     constants.cloudShadow = params.cloudShadow;

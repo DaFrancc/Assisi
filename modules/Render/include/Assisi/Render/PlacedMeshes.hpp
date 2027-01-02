@@ -14,6 +14,7 @@
 #include <Assisi/Render/DrawItem.hpp>
 #include <Assisi/Render/Frustum.hpp>
 #include <Assisi/Render/MeshCuller.hpp>
+#include <Assisi/Render/Sway.hpp>
 
 #include <array>
 #include <cstdint>
@@ -36,6 +37,8 @@ struct PlacedModel
     /// What copies small on screen are drawn as instead, or null for the mesh's
     /// own levels all the way out.
     const Impostor *impostor = nullptr;
+    /// Multiplies how far the wind moves the copies, where the mesh says how.
+    float sway = 1.f;
     bool castsShadows = true;
 };
 
@@ -81,6 +84,8 @@ struct PlacedFrame
 {
     std::vector<PlacedBody> bodies;
     PlacedDetail detail;
+    /// The wind the camera sees the copies in, measured from detail.eye.
+    SwayView sway;
 };
 
 /// @brief The most placements in one GpuPlacedRun: the threads of one
@@ -114,11 +119,11 @@ struct GpuPlacedKind
 {
     glm::vec4 sphere{0.f}; ///< xyz = centre, w = radius.
     glm::vec4 aabbMin{0.f};
-    glm::vec4 aabbMax{0.f};
+    glm::vec4 aabbMax{0.f}; ///< w = PlacedModel::sway, or 0 for a mesh with no wind data.
     uint32_t firstLevel = 0u;
     uint32_t levelCount = 0u; ///< The mesh's own; 0 for a kind that draws nothing.
     Core::Bitmask<PlacedKindTrait> traits{};
-    uint32_t _pad0 = 0u;
+    uint32_t windOffset = 0u; ///< InstanceSway's.
 };
 static_assert(sizeof(GpuPlacedKind) == 64, "GpuPlacedKind must match placed_cull.comp's std430 Kind.");
 
@@ -156,8 +161,10 @@ struct GpuPlacedView
     uint32_t castersOnly = 0u;
     uint32_t _pad0 = 0u;
     glm::vec4 kept{0.f}; ///< x = PlacedView's cameraMoves, y = its readFrom.
+    GustConstants gusts;
+    glm::vec4 sway{0.f}; ///< x = SwayView::radius.
 };
-static_assert(sizeof(GpuPlacedView) == 160, "GpuPlacedView must match placed_cull.comp's std430 View.");
+static_assert(sizeof(GpuPlacedView) == 208, "GpuPlacedView must match placed_cull.comp's std430 View.");
 
 /// @brief Up to kPlacedRunLength placements of one square, for one view: one
 /// workgroup's work. Must match placed_cull.comp's Run.
@@ -270,6 +277,8 @@ class PlacedTables
         uint32_t indexBase = 0u;
         /// Its card's mesh id, or 0 without one.
         uint32_t impostor = 0u;
+        uint32_t windBase = 0u;
+        float sway = 0.f;
         bool drawn = false;
         bool castsShadows = false;
 
@@ -342,6 +351,8 @@ struct PlacedView
     uint32_t namedLevel = kMeasurePlacedLevel;
     /// Whether only kinds that cast shadows are drawn.
     bool castersOnly = false;
+    /// The wind its copies move in, or null for a view they stand still in.
+    const SwayView *sway = nullptr;
 };
 
 /// @brief The work of drawing a set of views, as the cull shader reads it.

@@ -112,6 +112,9 @@ struct DrawSceneParams
     /// MeshPass::SubmitBlended to draw once the solid scene and the sky are
     /// down. Neither path draws them itself. Null leaves them undrawn.
     std::vector<Assisi::Render::DrawItem> *blendedItems = nullptr;
+
+    /// The wind, measured from @ref origin. Null draws every mesh standing still.
+    const Assisi::Render::SwayView *sway = nullptr;
 };
 
 /// @brief Extract, sort, and submit a draw list for every Transform+MeshRenderer

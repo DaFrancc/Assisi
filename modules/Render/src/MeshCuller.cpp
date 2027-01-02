@@ -297,9 +297,9 @@ uint32_t CullMaterialFor(const Material *material)
 }
 
 void CullTableBuilder::AddInstance(const MeshBuffer *mesh, const glm::mat4 &model,
-                                   std::span<const Material *const> slotMaterials, uint32_t level)
+                                   std::span<const Material *const> slotMaterials, uint32_t level, InstanceSway sway)
 {
-    if (mesh == nullptr)
+    if (mesh == nullptr || mesh->SubMeshes().empty())
     {
         return;
     }
@@ -331,6 +331,7 @@ void CullTableBuilder::AddInstance(const MeshBuffer *mesh, const glm::mat4 &mode
     geometry.lods          = mesh->Lods();
 
     AddInstanceRaw(mesh, geometry, model, _materialScratch, level);
+    _tables.objects.back().sway = sway;
 }
 
 // ---- MeshCuller (device) ---------------------------------------------------

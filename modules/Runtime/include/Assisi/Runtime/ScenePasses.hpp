@@ -81,6 +81,7 @@ struct SceneSettings
     Render::SsaoSettings ssao;
     Render::CloudQuality cloudQuality;
     AmbientOverride ambient;
+    Render::SwaySettings sway;
     Render::MaterialDebugView debugView = Render::MaterialDebugView::None;
     Render::ShadowDebugView shadowDebugView = Render::ShadowDebugView::None;
     bool fogEnabled = true;
@@ -115,6 +116,10 @@ struct SceneFrame
     const Render::TerrainFrame *terrain = nullptr;
     /// The level's placement lists, already uploaded.
     const Render::PlacedFrame *placed = nullptr;
+    /// How each vertex of every model moves in the wind, and the wind around the
+    /// camera.
+    nvrhi::IBuffer *windData = nullptr;
+    Render::SwayView sway;
     ScreenOcclusion occlusion;
     Render::FogConstants fog;
     /// The camera measured from the shadow origin.

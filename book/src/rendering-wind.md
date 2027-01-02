@@ -1,10 +1,10 @@
 # Wind
 
 A level's wind comes from one `Wind` component, in
-`<Assisi/Runtime/WindComponents.hpp>`. The clouds drift with it, and the sea
-and lakes grow waves from it. Put it on any entity. A level without one has
-still air: the clouds hang where they are, and the water is flat apart from
-an ocean's swell.
+`<Assisi/Runtime/WindComponents.hpp>`. The clouds drift with it, the sea and
+lakes grow waves from it, and trees and plants bend in it. Put it on any entity.
+A level without one has still air: the clouds hang where they are, the trees
+stand still, and the water is flat apart from an ocean's swell.
 
 ## Try it: change the wind
 
@@ -54,7 +54,73 @@ Every machine in a session sees the same gusts at the same moment, so nothing
 about them is sent over the network.
 
 Ripples on water follow the gusts: in a light wind, they appear only where a
-gust is strong enough to raise them. The clouds keep to the steady wind.
+gust is strong enough to raise them. Trees follow the same gusts, so you can see
+one cross a lake and then bend the trees on the shore. The clouds keep to the
+steady wind.
+
+## Make a model sway
+
+The wind moves a model only if its file says how. A rock's file says nothing, so
+it stands still and costs nothing extra.
+
+### Step 1: Add the numbers to the model
+
+Each vertex needs four numbers from 0 to 1, in an attribute named `_WIND`. A
+**vertex** is a corner of the model's triangles, and an **attribute** is a value
+stored for each one.
+
+| Number | What it says | What to give it |
+|---|---|---|
+| 1st | How far the branch carries this vertex | `0` on the trunk, rising to `1` at the tip of a branch |
+| 2nd | Which branch it is on | Any number, the same for the whole branch. Branches with different numbers swing at different moments |
+| 3rd | Which leaf it is on | Any number, the same for the whole leaf |
+| 4th | How far it flutters | `0` for wood and where a leaf is attached, rising to `1` at the leaf's free edge |
+
+**Where two parts join, they must move together, or they come apart in the wind:**
+
+- Where a branch leaves the trunk, its 1st number is `0`, as the trunk's is.
+- Where a leaf is attached to a branch, it has the branch's 1st and 2nd numbers,
+  and its 4th is `0`.
+
+The trunk's numbers are all `0`, or left out. The engine bends the whole model with its
+height: nothing at its foot, most at its top. So put the model's origin where it
+meets the ground.
+
+In a glTF file, `_WIND` holds four floats for each vertex (type `VEC4`). Blender
+exports an attribute whose name starts with an underscore when **Attributes** is
+ticked under **Data → Mesh** in its glTF export settings. Give every detail level
+of the model the numbers too.
+
+If the attribute has another shape, such as three numbers, the log says so and it
+is ignored.
+
+### Step 2: Put it in a level with wind
+
+Put the model in a level, on a `MeshRenderer` or in a
+[forest](rendering-placed-meshes.md), and add a `Wind` with a `speed` of `10`. It
+leans the way the wind blows and swings about that. Two of them side by side don't
+move together.
+
+### Step 3: Choose how far it moves
+
+Set `sway` on its `MeshRenderer`, or on its model in the `PlacedMeshes`:
+
+- `1` moves it as far as the engine thinks a tree would move. In a wind of 10
+  metres per second, the top of a 20 m tree leans about 1 m.
+- More than `1`, up to `4`, suits grass and thin stems.
+- `0` keeps it still. Use it for a felled tree: lying on the ground, it would
+  otherwise still bend as if it stood.
+
+### How far off models sway
+
+Only models near the camera sway. Toward the edge they move less and less, so you
+don't see one stop. The distance is the player's choice:
+[`sway.radius`](rendering-settings.md#sway).
+
+### Their shadows stand still
+
+A swaying tree's shadow doesn't move. Redrawing the shadows of a whole forest
+every frame would cost more than drawing the forest.
 
 ## Who reads the wind
 
@@ -65,6 +131,8 @@ gust is strong enough to raise them. The clouds keep to the steady wind.
   way the wind blows, and grow with its speed and with how far it has blown
   over the water. Ripples come and go with the gusts. An ocean's swell, and a
   lake's gentle swell, are their own. See [Water](rendering-water.md).
+- **Models** whose files say how bend in it, harder where a gust passes. See
+  [Make a model sway](#make-a-model-sway).
 
 ## Limits
 
@@ -76,4 +144,7 @@ gust is strong enough to raise them. The clouds keep to the steady wind.
 - **Changing the wind during play makes the sea's waves jump.** How big the
   wave patterns are depends on the wind, so a new speed lays them out again.
   Set the wind when the level loads.
-- **Only the clouds and the water read it so far.**
+- **Flat pictures don't sway.** A tree far enough off to be drawn as its
+  [picture](rendering-placed-meshes.md#far-copies-are-flat-pictures) stands still.
+- **It's only what you see.** A tree's collision stays where the tree stands in
+  still air.

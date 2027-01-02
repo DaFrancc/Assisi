@@ -435,6 +435,46 @@ bool AppendPrimitive(const fastgltf::Asset &asset, const fastgltf::Primitive &pr
     return true;
 }
 
+/* The vertex attribute a model's wind is read from: how far the vertex bends,
+   its branch's and its leaf's place in their cycles, and how far it flutters,
+   each from 0 to 1. */
+constexpr std::string_view kWindAttribute = "_WIND";
+
+std::uint8_t ToWindByte(float value)
+{
+    constexpr float kFull = std::numeric_limits<std::uint8_t>::max();
+    constexpr float kRounding = 0.5f;
+    return static_cast<std::uint8_t>(std::clamp(value, 0.f, 1.f) * kFull + kRounding);
+}
+
+/* Reads the wind of the primitive AppendPrimitive just appended, whose vertices
+   start at @p firstVertex. One without any moves only as the whole model does. Returns
+   false when the attribute is there but is not four numbers for each vertex. */
+bool AppendPrimitiveWind(const fastgltf::Asset &asset, const fastgltf::Primitive &primitive, size_t firstVertex,
+                         MeshData &mesh)
+{
+    const fastgltf::Attribute *attribute = primitive.findAttribute(kWindAttribute);
+    if (attribute == primitive.attributes.end())
+    {
+        return true;
+    }
+    const fastgltf::Accessor &accessor = asset.accessors[attribute->accessorIndex];
+    if (accessor.type != fastgltf::AccessorType::Vec4 || accessor.count != mesh.Vertices.size() - firstVertex)
+    {
+        return false;
+    }
+    mesh.Wind.resize(mesh.Vertices.size());
+    fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(
+        asset, accessor, [&](fastgltf::math::fvec4 wind, size_t index)
+            {
+                mesh.Wind[firstVertex + index] = VertexWind{.Bend = ToWindByte(wind[0]),
+                                                            .Branch = ToWindByte(wind[1]),
+                                                            .Leaf = ToWindByte(wind[2]),
+                                                            .Flutter = ToWindByte(wind[3])};
+            });
+    return true;
+}
+
 /* One primitive occurrence in the scene: which primitive, with what baked
    transform, in which LOD, using which material. Collected in traversal order
    (phase 1), then bucketed by (lod, material slot) into submeshes (phase 2). */
@@ -1142,11 +1182,18 @@ std::expected<MeshData, MeshImportError> ImportMesh(std::string_view virtualPath
             const PrimitiveRecord &record = records[i];
             WarnDroppedAttributes(*record.primitive, virtualPath, warnings);
             const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(record.model)));
+            const size_t firstVertex = merged.Vertices.size();
             if (!AppendPrimitive(asset, *record.primitive, record.model, normalMatrix, merged, allHaveTangents,
                                  allHaveUv))
             {
                 Core::Log::Error("MeshImporter: '{}': {}.", virtualPath, ToString(MeshImportError::IndexOutOfRange));
                 return std::unexpected(MeshImportError::IndexOutOfRange);
+            }
+            if (!AppendPrimitiveWind(asset, *record.primitive, firstVertex, merged))
+            {
+                Core::Log::Warn("MeshImporter: '{}' has a {} attribute that is not four numbers for each vertex; it "
+                                "is ignored.",
+                                virtualPath, kWindAttribute);
             }
             if (record.skinned)
             {
@@ -1193,6 +1240,11 @@ std::expected<MeshData, MeshImportError> ImportMesh(std::string_view virtualPath
     if (merged.Vertices.empty() || merged.Indices.empty())
     {
         return std::unexpected(MeshImportError::NoGeometry);
+    }
+
+    if (!merged.Wind.empty())
+    {
+        merged.Wind.resize(merged.Vertices.size()); // the parts read after the last that moves
     }
 
     if (!BuildCollision(scene.collisionNodes, virtualPath, merged.Collision))

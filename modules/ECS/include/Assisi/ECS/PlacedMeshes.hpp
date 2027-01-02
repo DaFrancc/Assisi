@@ -42,6 +42,9 @@ struct PlacedModel
     /// Collider of the Placed shape. The mesh itself, or a simpler model. None
     /// leaves the kind not solid.
     AFIELD() Assisi::Core::AssetId collisionAsset{};
+    /// How far the wind moves the copies, if the model says how its vertices
+    /// move: 1 as far as its author meant, 0 not at all.
+    AFIELD(min = 0, max = 4) float sway = 1.f;
     AFIELD()
     Assisi::Core::Bitmask<PlacedModelOption, std::uint8_t> options =
         Assisi::Core::Bitmask<PlacedModelOption, std::uint8_t>::All();

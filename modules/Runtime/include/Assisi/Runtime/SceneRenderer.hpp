@@ -304,9 +304,14 @@ public:
     void SetWaterEnabled(bool enabled) { _settings.waterEnabled = enabled; }
     [[nodiscard]] bool WaterEnabled() const { return _settings.waterEnabled; }
 
-    /// @brief The time the next Render's waves are drawn at, in seconds on the
-    /// shared clock: every machine that gives the same time draws the same
-    /// waves.
+    /// @brief How much of the level is seen moving in the wind: the player's
+    /// choice. Applied on the next Render().
+    void SetSwaySettings(const Render::SwaySettings &settings) { _settings.sway = Render::Sanitized(settings); }
+    [[nodiscard]] const Render::SwaySettings &SwaySettings() const { return _settings.sway; }
+
+    /// @brief The time the next Render's waves and gusts are drawn at, in seconds
+    /// on the shared clock: every machine that gives the same time draws the same
+    /// waves, and the same trees bending.
     void SetWaterSeconds(double seconds) { _waterSeconds = seconds; }
 
     /// @brief The water the last Render() drew: each body in view and its

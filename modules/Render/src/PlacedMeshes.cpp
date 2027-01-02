@@ -138,7 +138,9 @@ GpuPlacedView PackView(const PlacedView &view, uint32_t firstCommand)
                          .firstCommand = firstCommand,
                          .namedLevel = view.namedLevel,
                          .castersOnly = view.castersOnly ? 1u : 0u,
-                         .kept = glm::vec4(view.cameraMoves, view.readFrom, 0.f, 0.f)};
+                         .kept = glm::vec4(view.cameraMoves, view.readFrom, 0.f, 0.f),
+                         .gusts = view.sway != nullptr ? view.sway->gusts : GustConstants{},
+                         .sway = glm::vec4(view.sway != nullptr ? view.sway->radius : 0.f, 0.f, 0.f, 0.f)};
 }
 
 /// Adds the runs of @p square, whose corner is at @p corner from the view.
@@ -164,6 +166,8 @@ PlacedTables::ModelKey PlacedTables::KeyOf(const PlacedModel &model)
         key.vertexBase = model.mesh->VertexBase();
         key.indexBase = model.mesh->IndexBase();
         key.impostor = model.impostor != nullptr ? model.impostor->card.Id() : 0u;
+        key.windBase = model.mesh->WindBase();
+        key.sway = model.sway;
     }
     return key;
 }
@@ -224,7 +228,8 @@ void PlacedTables::AddKind(const PlacedModel &model)
         const std::vector<Geometry::SubMesh> &submeshes = mesh.SubMeshes();
         kind.sphere = glm::vec4(mesh.LocalBounds().center, mesh.LocalBounds().radius);
         kind.aabbMin = glm::vec4(mesh.LocalAabb().min, 0.f);
-        kind.aabbMax = glm::vec4(mesh.LocalAabb().max, 0.f);
+        kind.aabbMax = glm::vec4(mesh.LocalAabb().max, mesh.HasWind() ? model.sway : 0.f);
+        kind.windOffset = mesh.WindBase() - mesh.VertexBase();
         kind.firstLevel = static_cast<uint32_t>(_levels.size());
         kind.traits.Set(PlacedKindTrait::CastsShadows, model.castsShadows);
 
@@ -333,8 +338,10 @@ void PlacedTables::AddSquare(const Body &body, uint32_t bodyIndex, const Geometr
             continue;
         }
         const Geometry::BoundingSphere sphere = BoundsAt(placement, _kinds[kind]);
-        const glm::vec3 low = sphere.center - corner - sphere.radius;
-        const glm::vec3 high = sphere.center - corner + sphere.radius;
+        const float around =
+            sphere.radius + MaxSwayReach(_kinds[kind].aabbMax.y * placement.size, _kinds[kind].aabbMax.w);
+        const glm::vec3 low = sphere.center - corner - around;
+        const glm::vec3 high = sphere.center - corner + around;
         added.box.min = draws ? glm::min(added.box.min, low) : low;
         added.box.max = draws ? glm::max(added.box.max, high) : high;
         draws = true;

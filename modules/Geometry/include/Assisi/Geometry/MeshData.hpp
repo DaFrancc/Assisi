@@ -60,6 +60,18 @@ struct VertexSkin
 };
 static_assert(sizeof(VertexSkin) == 32, "VertexSkin is read by the GPU at this size");
 
+/// @brief How one vertex moves in the wind, each part from 0 to 255 for 0 to 1.
+struct VertexWind
+{
+    std::uint8_t Bend = 0;    ///< How far its branch carries it: 0 on the trunk, full at the tips.
+    std::uint8_t Branch = 0;  ///< Which branch it is on, as a place in the sway's cycle, so branches move apart.
+    std::uint8_t Leaf = 0;    ///< Which leaf it is on, as a place in the flutter's cycle.
+    std::uint8_t Flutter = 0; ///< How far it flutters: 0 for wood and where a leaf is held, full at its free edge.
+
+    friend bool operator==(const VertexWind &, const VertexWind &) = default;
+};
+static_assert(sizeof(VertexWind) == sizeof(std::uint32_t), "VertexWind is read by the GPU as one word");
+
 /// @brief A joint's transform relative to its parent.
 struct JointTransform
 {
@@ -171,6 +183,9 @@ struct MeshData
     /// the vertices are in bind space rather than baked into the scene.
     std::vector<VertexSkin> Skin;
     Geometry::Skeleton Skeleton; ///< Empty exactly when Skin is.
+
+    /// Empty for a model the wind does not move. Otherwise one entry per vertex.
+    std::vector<VertexWind> Wind;
 
     /// The collision the model authored as prefixed nodes, which are not part
     /// of the geometry above.

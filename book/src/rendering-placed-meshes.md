@@ -286,7 +286,7 @@ must not reach into the stump.
 | Field | What it does |
 |---|---|
 | `list` | The placement list. |
-| `models` | For each kind: its name, its `mesh`, the `collisionAsset` that makes it solid, the `blueprint` it can be swapped for, and its `options`: `CastsShadows` and `Impostor`, both on to begin with. |
+| `models` | For each kind: its name, its `mesh`, the `collisionAsset` that makes it solid, the `blueprint` it can be swapped for, `sway` for [how far the wind moves it](rendering-wind.md#make-a-model-sway), and its `options`: `CastsShadows` and `Impostor`, both on to begin with. |
 | `hidden` | The numbers of the copies that are not there, in any order. |
 
 ## Limits

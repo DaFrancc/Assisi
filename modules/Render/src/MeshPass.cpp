@@ -57,6 +57,7 @@ enum class ResourceSlot : std::uint8_t
     BrdfTable = 11,
     ScreenOcclusion = 12,
     CloudShadow = 16,
+    Wind = 17,
     FogVolumes = std::to_underlying(FogVolumeBuffers::Slot::Volumes),
     FogEdges = std::to_underlying(FogVolumeBuffers::Slot::Edges),
     FogTiles = std::to_underlying(FogVolumeBuffers::Slot::Tiles),
@@ -220,6 +221,7 @@ bool MeshPass::Initialize(const InitParams &params)
     bindingLayoutDesc.addItem(BindingLayoutItem::Sampler(std::to_underlying(SamplerSlot::Clamp)));
     bindingLayoutDesc.addItem(BindingLayoutItem::Texture_SRV(std::to_underlying(ResourceSlot::ScreenOcclusion)));
     bindingLayoutDesc.addItem(BindingLayoutItem::Texture_SRV(std::to_underlying(ResourceSlot::CloudShadow)));
+    bindingLayoutDesc.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(ResourceSlot::Wind)));
     bindingLayoutDesc.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(ResourceSlot::FogVolumes)));
     bindingLayoutDesc.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(ResourceSlot::FogEdges)));
     bindingLayoutDesc.addItem(BindingLayoutItem::StructuredBuffer_SRV(std::to_underlying(ResourceSlot::FogTiles)));
@@ -526,6 +528,11 @@ void MeshPass::SetCloudShadow(nvrhi::ITexture *shadow)
     _cloudShadow = shadow;
 }
 
+void MeshPass::SetWindData(nvrhi::IBuffer *wind)
+{
+    _windData = wind;
+}
+
 bool MeshPass::CreateBrdfTable()
 {
     nvrhi::TextureDesc tableDesc;
@@ -569,7 +576,7 @@ nvrhi::IBindingSet *MeshPass::GetOrCreateGlobalBindingSet(CachedBindingSet &cach
     if (cache.set != nullptr && cache.instanceBuffer == instanceBuffer && cache.shadowMap == _shadowMap &&
         cache.shadowAtlas == _shadowAtlas && cache.shadowViewTable == _shadowViewTable &&
         cache.environmentCube == _environmentCube && cache.ambientOcclusion == _ambientOcclusion &&
-        cache.cloudShadow == _cloudShadow)
+        cache.cloudShadow == _cloudShadow && cache.windData == _windData)
     {
         return cache.set;
     }
@@ -590,6 +597,8 @@ nvrhi::IBindingSet *MeshPass::GetOrCreateGlobalBindingSet(CachedBindingSet &cach
     // The empty occlusion texture stands in for the clouds' shadow too: on a
     // frame with no clouds the shader reads neither.
     nvrhi::ITexture *const cloudShadow = _cloudShadow != nullptr ? _cloudShadow : _noAmbientOcclusion.Get();
+    // And the empty view table for the wind: no instance moves without any.
+    nvrhi::IBuffer *const wind = _windData != nullptr ? _windData : _noShadowViews.NativeBuffer();
     nvrhi::ITexture *const cascades = _shadowMap != nullptr ? _shadowMap : _noShadowCascades.Get();
     nvrhi::ITexture *const atlas = _shadowAtlas != nullptr ? _shadowAtlas : _noShadowAtlas.Get();
     bindingSetDesc.addItem(
@@ -619,6 +628,7 @@ nvrhi::IBindingSet *MeshPass::GetOrCreateGlobalBindingSet(CachedBindingSet &cach
     bindingSetDesc.addItem(BindingSetItem::Sampler(std::to_underlying(SamplerSlot::Clamp), _clampSampler));
     bindingSetDesc.addItem(BindingSetItem::Texture_SRV(std::to_underlying(ResourceSlot::ScreenOcclusion), occlusion));
     bindingSetDesc.addItem(BindingSetItem::Texture_SRV(std::to_underlying(ResourceSlot::CloudShadow), cloudShadow));
+    bindingSetDesc.addItem(BindingSetItem::StructuredBuffer_SRV(std::to_underlying(ResourceSlot::Wind), wind));
     bindingSetDesc.addItem(BindingSetItem::StructuredBuffer_SRV(std::to_underlying(ResourceSlot::FogVolumes),
                                                                 _fogVolumes->Volumes().NativeBuffer()));
     bindingSetDesc.addItem(BindingSetItem::StructuredBuffer_SRV(std::to_underlying(ResourceSlot::FogEdges),
@@ -632,7 +642,8 @@ nvrhi::IBindingSet *MeshPass::GetOrCreateGlobalBindingSet(CachedBindingSet &cach
                              .shadowViewTable = _shadowViewTable,
                              .environmentCube = _environmentCube,
                              .ambientOcclusion = _ambientOcclusion,
-                             .cloudShadow = _cloudShadow};
+                             .cloudShadow = _cloudShadow,
+                             .windData = _windData};
     return cache.set;
 }
 
@@ -713,7 +724,7 @@ MeshPass::SubmitStats MeshPass::Submit(const RenderFrame &frame, std::span<const
         // to the GPU where it would be silent.
         ASSISI_ASSERT(item.material->Id() < AssetCache::kMaxMaterials,
                       "material id indexes past the material table - the shader read would be out of bounds");
-        instances.push_back(InstanceData{item.model, item.material->Id(), item.fade});
+        instances.push_back(InstanceData{item.model, item.material->Id(), item.fade, item.sway});
 
         const MeshPipeline pipeline = SortKeyPipeline(item.sortKey);
         // The key's pipeline field is 8 bits wide but names only kMeshPipelineCount
@@ -961,7 +972,7 @@ MeshPass::SubmitStats MeshPass::SubmitBlended(const RenderFrame &frame, std::spa
                       "a blended draw needs a mesh and a see-through material");
         ASSISI_ASSERT(item.material->Id() < AssetCache::kMaxMaterials,
                       "material id indexes past the material table - the shader read would be out of bounds");
-        _blendedInstances.push_back(InstanceData{item.model, item.material->Id()});
+        _blendedInstances.push_back(InstanceData{item.model, item.material->Id(), 0.f, item.sway});
     }
     PlanBlendedDraws(items, _blendedDraws);
 

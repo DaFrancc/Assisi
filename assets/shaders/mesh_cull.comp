@@ -1,6 +1,8 @@
 #version 460 core
 #extension GL_GOOGLE_include_directive : require
 
+#include "wind/sway_reach.glsl"
+
 /// mesh_cull.comp
 /// GPU-driven draw-list build. One thread per scene object: whole-mesh frustum
 /// cull (bounding-sphere reject, then AABB refine — the same two-level test the
@@ -39,6 +41,9 @@ struct Object
     uint materialBase;  // into objectMaterials[]
     uint materialCount; // == the mesh's material-slot count
     uint lodLevel;      // named by the CPU and already clamped, or MEASURE_LOD
+    uint swing;         // Render::InstanceSway's two
+    uint windOffset;
+    uint _pad0, _pad1;
 };
 
 struct MeshDesc
@@ -73,7 +78,8 @@ struct InstanceData
     mat4 model;
     uint materialIndex;
     float fade; // see mesh/fade.glsl
-    uint _pad0, _pad1;
+    uint swing;
+    uint windOffset;
 };
 
 // Matches VkDrawIndexedIndirectCommand / nvrhi::DrawIndexedIndirectArguments.
@@ -195,6 +201,8 @@ bool draw(Object obj, Lod level, float fade)
         outInstances[slot].model         = obj.model;
         outInstances[slot].materialIndex = packed & MATERIAL_ID_MASK;
         outInstances[slot].fade          = fade;
+        outInstances[slot].swing         = obj.swing;
+        outInstances[slot].windOffset    = obj.windOffset;
 
         drewAny = true;
         atomicAdd(statsInstances, 1u);
@@ -221,7 +229,8 @@ void main()
     float maxScale = max(length(model[0].xyz), max(length(model[1].xyz), length(model[2].xyz)));
     float radius   = mesh.sphere.w * maxScale;
 
-    if (pc.counts.y != 0u && meshCulled(model, center, radius, mesh.aabbMin.xyz, mesh.aabbMax.xyz))
+    float reach = SwayReach(unpackHalf2x16(obj.swing).x);
+    if (pc.counts.y != 0u && meshCulled(model, vec4(center, radius), mesh.aabbMin.xyz, mesh.aabbMax.xyz, reach))
     {
         atomicAdd(statsCulled, 1u);
         return;

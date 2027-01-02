@@ -713,25 +713,26 @@ void FrameConstantsPass::Record(
     meshPass.SetEnvironment(reflections.specularCube);
     meshPass.SetAmbientOcclusion(frame.occlusion.texture);
     meshPass.SetCloudShadow(clouds.shadow);
-    meshPass.UpdateFrameConstants(
-        rec.CommandList(),
-        Render::MeshPass::FrameConstantsParams{.viewProjection = view.projection * view.view,
-                                               .view = view.view,
-                                               .screenWidth = frame.width,
-                                               .screenHeight = frame.height,
-                                               .nearZ = frame.camera.nearZ,
-                                               .farZ = frame.camera.farZ,
-                                               .dirLightCount = in.Get<LightingSystem>().DirLightCount(),
-                                               .debugView = frame.settings.debugView,
-                                               .shadowDebugView = frame.settings.shadowDebugView,
-                                               .indirect = ResolveIndirect(frame.sky, frame.settings.ambient,
-                                                                           reflections.probe),
-                                               .sunShadows = sun.frame,
-                                               .localShadows = local.frame,
-                                               .fog = frame.fog,
-                                               .fogVolumes = frame.fogVolumeLanes,
-                                               .screenOcclusion = frame.occlusion.texture != nullptr,
-                                               .cloudShadow = clouds.shadowConstants});
+    meshPass.SetWindData(frame.windData);
+    meshPass.UpdateFrameConstants(rec.CommandList(),
+                                  Render::MeshPass::FrameConstantsParams{
+                                      .viewProjection = view.projection * view.view,
+                                      .view = view.view,
+                                      .screenWidth = frame.width,
+                                      .screenHeight = frame.height,
+                                      .nearZ = frame.camera.nearZ,
+                                      .farZ = frame.camera.farZ,
+                                      .dirLightCount = in.Get<LightingSystem>().DirLightCount(),
+                                      .debugView = frame.settings.debugView,
+                                      .shadowDebugView = frame.settings.shadowDebugView,
+                                      .indirect = ResolveIndirect(frame.sky, frame.settings.ambient, reflections.probe),
+                                      .sunShadows = sun.frame,
+                                      .localShadows = local.frame,
+                                      .fog = frame.fog,
+                                      .fogVolumes = frame.fogVolumeLanes,
+                                      .screenOcclusion = frame.occlusion.texture != nullptr,
+                                      .sway = frame.sway.constants,
+                                      .cloudShadow = clouds.shadowConstants});
 }
 
 // --- depth-prepass ----------------------------------------------------------
@@ -758,7 +759,8 @@ void DepthPrepassPass::Record(Recorder &rec, const SceneFrame &frame, const View
                                                      .cullBuilder = &cullTables,
                                                      .lodSelector = &out.Get<LodSelector>(),
                                                      .viewerInstance = view.viewerInstance,
-                                                     .blendedItems = &out.Get<BlendedDraws>().items});
+                                                     .blendedItems = &out.Get<BlendedDraws>().items,
+                                                     .sway = &frame.sway});
 }
 
 // --- placed-depth and draw-placed -------------------------------------------

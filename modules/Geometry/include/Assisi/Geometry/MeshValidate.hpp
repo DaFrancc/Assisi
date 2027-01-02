@@ -39,6 +39,7 @@ enum class MeshValidationError : std::uint8_t
     EmptyLod,             ///< A LOD covers no submeshes, so that level draws nothing.
     LodsNotContiguous,    ///< The LOD ranges do not tile the submesh array in order.
     LodThresholdNotDescending, ///< An authored screen-size threshold does not fall across the chain.
+    WindSizeMismatch,     ///< The wind array is neither empty nor one entry per vertex.
     SkinSizeMismatch,     ///< The skin array is neither empty nor one entry per vertex.
     SkinWithoutSkeleton,  ///< Vertices carry skin data but there are no joints.
     SkeletonWithoutSkin,  ///< There are joints but no vertex is bound to them.

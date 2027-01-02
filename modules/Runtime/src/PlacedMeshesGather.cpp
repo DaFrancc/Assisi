@@ -33,6 +33,7 @@ Render::PlacedModel ModelOf(const ECS::PlacedModel &source, const PlacedAssets &
     Render::PlacedModel model{.materials = {},
                               .mesh = cache.ResolveMesh(source.mesh),
                               .impostor = nullptr,
+                              .sway = source.sway,
                               .castsShadows = source.options.Has(ECS::PlacedModelOption::CastsShadows)};
     if (model.mesh == nullptr)
     {

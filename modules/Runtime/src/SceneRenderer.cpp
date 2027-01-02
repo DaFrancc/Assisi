@@ -14,6 +14,7 @@
 #include <Assisi/ECS/BlueprintMember.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
 #include <Assisi/Math/Matrix.hpp>
+#include <Assisi/Render/AssetCache.hpp>
 #include <Assisi/Render/Frustum.hpp>
 #include <Assisi/Render/GpuMarker.hpp>
 #include <Assisi/Runtime/Camera.hpp>
@@ -506,7 +507,10 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
     _shadowDepthRenderer.BeginFrame(Math::TranslationOf(cameraInShadow));
 
     PrepareTerrain(frame.commandList, scene, projection * view, camera);
+    const Render::SwayView sway =
+        Render::MakeSwayView(GustsOf(ResolveWind(scene).wind), _settings.sway, _viewOrigin, _waterSeconds);
     PreparePlaced(frame.commandList, scene, camera);
+    _placedFrame.sway = sway;
 
     // The water in view, before the scene's distance is prepared, which it reads.
     _waterFrame.Clear();
@@ -545,32 +549,35 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
                                  .sceneColor = _sceneColor,
                                  .sceneDepth = _sceneDepth,
                                  .drawStats = _lastDrawStats};
-    const Passes::SceneFrame sceneFrame{.scene = scene,
-                                        .sky = sky,
-                                        .settings = _settings,
-                                        .viewOrigin = _viewOrigin,
-                                        .shadowOrigin = _shadowOrigin,
-                                        .shadowSpots = _lighting.ShadowCastingSpotLights(),
-                                        .shadowPoints = _lighting.ShadowCastingPointLights(),
-                                        .dynamicCasters = _dynamicCasters,
-                                        .casterInvalidations = _casterInvalidations,
-                                        .water = &_waterFrame,
-                                        .waterSeconds = _waterSeconds,
-                                        .terrain = &_terrainFrame,
-                                        .placed = &_placedFrame,
-                                        .occlusion = occlusion,
-                                        .fog = fogConstants,
-                                        .cameraInShadow = cameraInShadow,
-                                        .shadowSun = _lighting.ShadowCastingSun(),
-                                        .camera = camera,
-                                        .fogVolumeLanes = fogVolumeLanes,
-                                        .fogColor = fog.settings.color,
-                                        .width = frame.width,
-                                        .height = frame.height,
-                                        .shadowFrameIndex = _shadowFrameIndex,
-                                        .fogged = fogged,
-                                        .skyAvailable = _skyPass.IsValid(),
-                                        .waterReadsDistance = waterReadsDistance && _sceneDistancePass.DistanceTexture() != nullptr};
+    const Passes::SceneFrame sceneFrame{
+        .scene = scene,
+        .sky = sky,
+        .settings = _settings,
+        .viewOrigin = _viewOrigin,
+        .shadowOrigin = _shadowOrigin,
+        .shadowSpots = _lighting.ShadowCastingSpotLights(),
+        .shadowPoints = _lighting.ShadowCastingPointLights(),
+        .dynamicCasters = _dynamicCasters,
+        .casterInvalidations = _casterInvalidations,
+        .water = &_waterFrame,
+        .waterSeconds = _waterSeconds,
+        .terrain = &_terrainFrame,
+        .placed = &_placedFrame,
+        .windData = _placedAssets.models != nullptr ? _placedAssets.models->WindBuffer() : nullptr,
+        .sway = sway,
+        .occlusion = occlusion,
+        .fog = fogConstants,
+        .cameraInShadow = cameraInShadow,
+        .shadowSun = _lighting.ShadowCastingSun(),
+        .camera = camera,
+        .fogVolumeLanes = fogVolumeLanes,
+        .fogColor = fog.settings.color,
+        .width = frame.width,
+        .height = frame.height,
+        .shadowFrameIndex = _shadowFrameIndex,
+        .fogged = fogged,
+        .skyAvailable = _skyPass.IsValid(),
+        .waterReadsDistance = waterReadsDistance && _sceneDistancePass.DistanceTexture() != nullptr};
     const Passes::ViewFrame viewFrame{.projection = projection,
                                       .view = view,
                                       .cameraInView = cameraInView,

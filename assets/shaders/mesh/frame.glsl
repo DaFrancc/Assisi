@@ -36,6 +36,10 @@ layout(binding = 256) uniform FrameConstants
     // x = how many zoom maps follow the cascades in the two arrays below, y = the
     // cascades a surface may be outside of, a bit each.
     uvec4 sunMaps;
+    // The wind models move in, which only mesh.vert reads.
+    vec4  swayTrunkAndBranch;
+    vec4  swayLeafAndPlace;
+    vec4  swayToward;
     // Per map: x = distance from the camera it ends at, y = depth bias, z = normal
     // offset in world units, w = the map's width in world units.
     vec4  shadowCascade[10];

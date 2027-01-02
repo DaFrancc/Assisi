@@ -1041,6 +1041,7 @@ void EditorApp::SetupScene()
     // is where fog is compared on and off.
     _sceneRenderer->SetFogEnabled(GetOptions().fogEnabled.value_or(true));
     _sceneRenderer->SetImpostorSettings(GetOptions().impostors);
+    _sceneRenderer->SetSwaySettings(GetOptions().sway);
     // The same for clouds.
     _sceneRenderer->SetCloudQuality(GetOptions().clouds);
     _sceneRenderer->SetCloudsEnabled(GetOptions().cloudsEnabled.value_or(true));

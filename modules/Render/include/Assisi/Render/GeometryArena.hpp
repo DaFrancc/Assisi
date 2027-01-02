@@ -33,7 +33,8 @@
 namespace Assisi::Render
 {
 /// A skinned mesh's joint weights live in a third buffer beside the vertices,
-/// one VertexSkin per vertex, read by the skinning pass. The vertex buffer is
+/// one VertexSkin per vertex, read by the skinning pass, and how a mesh moves in
+/// the wind in a fourth, one VertexWind per vertex. The vertex buffer is
 /// also a raw UAV: that pass writes posed vertices into ranges of it, so posed
 /// and static geometry bind as one buffer.
 class GeometryArena
@@ -51,15 +52,18 @@ public:
         uint32_t indexCount  = 0;
         uint32_t skinBase    = 0; ///< In VertexSkins; meaningless when skinCount is 0.
         uint32_t skinCount   = 0; ///< 0 for a static mesh, vertexCount for a skinned one.
+        uint32_t windBase    = 0; ///< In VertexWinds; meaningless when windCount is 0.
+        uint32_t windCount   = 0; ///< 0 for a mesh the wind does not move, or vertexCount.
     };
 
-    /// @brief Where a staging buffer's three parts sit, as MeshBuffer::StageMeshGeometry
-    ///        writes them: vertices at 0, then indices, then skins.
+    /// @brief Where a staging buffer's four parts sit, as MeshBuffer::StageMeshGeometry
+    ///        writes them: vertices at 0, then indices, then skins, then winds.
     struct StagedLayout
     {
         uint32_t vertexCount = 0;
         uint32_t indexCount  = 0;
         uint32_t skinCount   = 0;
+        uint32_t windCount   = 0;
     };
 
     GeometryArena() = default;
@@ -75,44 +79,35 @@ public:
         _vertexBuffer = nullptr;
         _indexBuffer = nullptr;
         _skinBuffer = nullptr;
+        _windBuffer = nullptr;
         _vertexCapacity = 0;
         _indexCapacity = 0;
         _skinCapacity = 0;
+        _windCapacity = 0;
         _vertexUsed = 0;
         _indexUsed = 0;
         _skinUsed = 0;
+        _windUsed = 0;
         EnsureVertexCapacity(initialVertexBytes);
         EnsureIndexCapacity(initialIndexBytes);
         EnsureSkinCapacity(kInitialSkinBytes);
+        EnsureWindCapacity(kInitialWindBytes);
     }
 
     /// @brief Appends one mesh's joint weights, one per vertex, returning the
     /// first one's index. Recorded into @p sharedList when non-null, as Allocate.
     uint32_t AllocateSkin(std::span<const Geometry::VertexSkin> skins, nvrhi::ICommandList *sharedList = nullptr)
     {
-        const uint64_t skinBytes = skins.size_bytes();
-        EnsureSkinCapacity(_skinUsed + skinBytes, sharedList);
-        const uint32_t skinBase = static_cast<uint32_t>(_skinUsed / sizeof(Geometry::VertexSkin));
+        EnsureSkinCapacity(_skinUsed + skins.size_bytes(), sharedList);
+        return Append(skins, _skinBuffer, _skinUsed, sharedList);
+    }
 
-        nvrhi::CommandListHandle ownList;
-        nvrhi::ICommandList *commandList = sharedList;
-        if (commandList == nullptr)
-        {
-            ownList = _device->createCommandList();
-            commandList = ownList;
-            commandList->open();
-        }
-        if (skinBytes > 0)
-        {
-            commandList->writeBuffer(_skinBuffer, skins.data(), skinBytes, _skinUsed);
-        }
-        if (ownList != nullptr)
-        {
-            ownList->close();
-            _device->executeCommandList(ownList);
-        }
-        _skinUsed += skinBytes;
-        return skinBase;
+    /// @brief Appends how one mesh moves in the wind, one entry per vertex,
+    /// returning the first one's index. Recorded as AllocateSkin.
+    uint32_t AllocateWind(std::span<const Geometry::VertexWind> winds, nvrhi::ICommandList *sharedList = nullptr)
+    {
+        EnsureWindCapacity(_windUsed + winds.size_bytes(), sharedList);
+        return Append(winds, _windBuffer, _windUsed, sharedList);
     }
 
     /// @brief Reserves @p vertexCount vertices nothing is written to yet — a
@@ -186,7 +181,7 @@ public:
     /// commands, O(1) in mesh size, rather than O(bytes).
     ///
     /// @p staging holds the vertices at byte offset 0, the indices immediately
-    /// after, then the skins (the layout StageMeshGeometry writes, described by
+    /// after, then the skins and the winds (the layout StageMeshGeometry writes, described by
     /// @p layout). It must outlive the submit; the command list's
     /// referenced-resource tracking handles that once recorded, so the caller may
     /// drop its handle right after this returns.
@@ -199,10 +194,12 @@ public:
         const uint64_t vertexBytes = static_cast<uint64_t>(layout.vertexCount) * _vertexStride;
         const uint64_t indexBytes = static_cast<uint64_t>(layout.indexCount) * sizeof(uint32_t);
         const uint64_t skinBytes = static_cast<uint64_t>(layout.skinCount) * sizeof(Geometry::VertexSkin);
+        const uint64_t windBytes = static_cast<uint64_t>(layout.windCount) * sizeof(Geometry::VertexWind);
 
         EnsureVertexCapacity(_vertexUsed + vertexBytes, commandList);
         EnsureIndexCapacity(_indexUsed + indexBytes, commandList);
         EnsureSkinCapacity(_skinUsed + skinBytes, commandList);
+        EnsureWindCapacity(_windUsed + windBytes, commandList);
 
         Range range;
         range.vertexBase = static_cast<uint32_t>(_vertexUsed / _vertexStride);
@@ -211,6 +208,8 @@ public:
         range.indexCount = layout.indexCount;
         range.skinBase = static_cast<uint32_t>(_skinUsed / sizeof(Geometry::VertexSkin));
         range.skinCount = layout.skinCount;
+        range.windBase = static_cast<uint32_t>(_windUsed / sizeof(Geometry::VertexWind));
+        range.windCount = layout.windCount;
 
         // Recorded after the grow copy above, so the destination is the grown
         // buffer and nvrhi's auto-barriers order the two.
@@ -222,10 +221,15 @@ public:
         {
             commandList->copyBuffer(_skinBuffer, _skinUsed, staging, vertexBytes + indexBytes, skinBytes);
         }
+        if (windBytes > 0)
+        {
+            commandList->copyBuffer(_windBuffer, _windUsed, staging, vertexBytes + indexBytes + skinBytes, windBytes);
+        }
 
         _vertexUsed += vertexBytes;
         _indexUsed += indexBytes;
         _skinUsed += skinBytes;
+        _windUsed += windBytes;
         return range;
     }
 
@@ -238,11 +242,13 @@ public:
         _vertexUsed = 0;
         _indexUsed = 0;
         _skinUsed = 0;
+        _windUsed = 0;
     }
 
     nvrhi::IBuffer *VertexBuffer() const { return _vertexBuffer; }
     nvrhi::IBuffer *IndexBuffer() const { return _indexBuffer; }
     nvrhi::IBuffer *SkinBuffer() const { return _skinBuffer; }
+    nvrhi::IBuffer *WindBuffer() const { return _windBuffer; }
     uint32_t VertexStride() const { return _vertexStride; }
 
     /// Occupancy, for the capture's memory counters. Used against capacity says
@@ -260,10 +266,41 @@ private:
         Vertices,
         Indices,
         Skins,
+        Winds,
     };
 
     /// What the skin buffer starts at: a few characters' worth of joint weights.
     static constexpr uint64_t kInitialSkinBytes = 1u << 20;
+    /// What the wind buffer starts at: some thirty trees' worth.
+    static constexpr uint64_t kInitialWindBytes = 1u << 18;
+
+    /// Writes @p entries into @p buffer after the @p used bytes it holds, which
+    /// has room for them, and returns the first one's index.
+    template <typename Entry>
+    uint32_t Append(std::span<const Entry> entries, nvrhi::IBuffer *buffer, uint64_t &used,
+                    nvrhi::ICommandList *sharedList)
+    {
+        const uint32_t first = static_cast<uint32_t>(used / sizeof(Entry));
+        nvrhi::CommandListHandle ownList;
+        nvrhi::ICommandList *commandList = sharedList;
+        if (commandList == nullptr)
+        {
+            ownList = _device->createCommandList();
+            commandList = ownList;
+            commandList->open();
+        }
+        if (!entries.empty())
+        {
+            commandList->writeBuffer(buffer, entries.data(), entries.size_bytes(), used);
+        }
+        if (ownList != nullptr)
+        {
+            ownList->close();
+            _device->executeCommandList(ownList);
+        }
+        used += entries.size_bytes();
+        return first;
+    }
 
     void EnsureVertexCapacity(uint64_t needed, nvrhi::ICommandList *sharedList = nullptr)
     {
@@ -276,6 +313,10 @@ private:
     void EnsureSkinCapacity(uint64_t needed, nvrhi::ICommandList *sharedList = nullptr)
     {
         Grow(_skinBuffer, _skinCapacity, _skinUsed, needed, Part::Skins, sharedList);
+    }
+    void EnsureWindCapacity(uint64_t needed, nvrhi::ICommandList *sharedList = nullptr)
+    {
+        Grow(_windBuffer, _windCapacity, _windUsed, needed, Part::Winds, sharedList);
     }
 
     /// @brief The description of a @p part buffer of @p byteSize bytes.
@@ -302,6 +343,11 @@ private:
             desc.structStride = sizeof(Geometry::VertexSkin);
             desc.initialState = nvrhi::ResourceStates::ShaderResource;
             desc.debugName = "GeometryArena::Skin";
+            break;
+        case Part::Winds:
+            desc.structStride = sizeof(Geometry::VertexWind);
+            desc.initialState = nvrhi::ResourceStates::ShaderResource;
+            desc.debugName = "GeometryArena::Wind";
             break;
         }
         return desc;
@@ -348,11 +394,14 @@ private:
     nvrhi::BufferHandle _vertexBuffer;
     nvrhi::BufferHandle _indexBuffer;
     nvrhi::BufferHandle _skinBuffer;
+    nvrhi::BufferHandle _windBuffer;
     uint64_t _vertexCapacity = 0;
     uint64_t _indexCapacity = 0;
     uint64_t _skinCapacity = 0;
+    uint64_t _windCapacity = 0;
     uint64_t _vertexUsed = 0;
     uint64_t _indexUsed = 0;
     uint64_t _skinUsed = 0;
+    uint64_t _windUsed = 0;
 };
 } /* namespace Assisi::Render */

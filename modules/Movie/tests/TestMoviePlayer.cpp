@@ -29,6 +29,10 @@ namespace
 /// takes, for a machine running every other test at once.
 constexpr std::chrono::seconds kPatience{20};
 
+/// How long no new picture comes up before a player has caught up. Far longer
+/// than it takes to pass over a few late ones.
+constexpr std::chrono::milliseconds kSettled{250};
+
 constexpr std::uint8_t kSide = 2;
 
 std::shared_ptr<const Movie::MovieFile> Shared(const std::vector<std::byte> &bytes)
@@ -67,6 +71,27 @@ bool Shows(Movie::MoviePlayer &player, Clock::time_point now, const Rgba &color)
     return false;
 }
 
+/// Updates @p player at @p now, which does not move on, until it has caught up.
+/// On the way it shows a late picture now and then, of any color.
+bool Settles(Movie::MoviePlayer &player, Clock::time_point now)
+{
+    const Clock::time_point giveUp = Clock::now() + kPatience;
+    Clock::time_point lastNew = Clock::now();
+    while (Clock::now() < giveUp)
+    {
+        if (player.Update(now))
+        {
+            lastNew = Clock::now();
+        }
+        else if (Clock::now() - lastNew > kSettled)
+        {
+            return true;
+        }
+        std::this_thread::sleep_for(1ms);
+    }
+    return false;
+}
+
 } // namespace
 
 TEST_CASE("Player: each picture comes up at its time and the movie starts over")
@@ -89,9 +114,8 @@ TEST_CASE("Player: after a long wait it catches up with where the movie would be
     const Clock::time_point start = Clock::now();
     REQUIRE(Shows(player, start, kRed));
     // A hundred times through and one picture on.
-    CHECK(Shows(player, start + 60s + 210ms, kGreen));
+    CHECK(Settles(player, start + 60s + 210ms));
     // And no further, however often it is asked.
-    std::this_thread::sleep_for(20ms);
     CHECK_FALSE(player.Update(start + 60s + 220ms));
     CHECK(PixelAt(*player.Picture(), 0, 0) == kGreen);
 }
