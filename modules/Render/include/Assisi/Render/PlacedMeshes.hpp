@@ -164,7 +164,7 @@ struct GpuPlacedView
     GustConstants gusts;
     glm::vec4 sway{0.f}; ///< x = SwayView::radius.
 };
-static_assert(sizeof(GpuPlacedView) == 208, "GpuPlacedView must match placed_cull.comp's std430 View.");
+static_assert(sizeof(GpuPlacedView) == 224, "GpuPlacedView must match placed_cull.comp's std430 View.");
 
 /// @brief Up to kPlacedRunLength placements of one square, for one view: one
 /// workgroup's work. Must match placed_cull.comp's Run.

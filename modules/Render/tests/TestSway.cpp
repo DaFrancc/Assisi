@@ -4,6 +4,8 @@
 
 #include <Assisi/Render/Sway.hpp>
 
+#include "GustsTesting.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -27,7 +29,7 @@ Gusts Wind(float speed, float gustFactor = 1.0f)
 
 SwayView ViewAt(const Gusts &gusts, double seconds, glm::dvec3 camera = kCamera)
 {
-    return MakeSwayView(gusts, SwaySettings{.radius = kRadius}, camera, seconds);
+    return MakeSwayView(After(gusts, seconds), SwaySettings{.radius = kRadius}, camera, seconds);
 }
 
 /// Where the top of a tree standing at @p foot is carried at @p seconds.
@@ -101,7 +103,7 @@ TEST_CASE("A gust bends the trees it passes over more than the rest")
         const glm::vec3 foot(x, 0.0f, 10.0f);
         const float lean = SwingAt(view, foot, kTreeHeight, 1.0f).lean;
         const float gust =
-            GustSpeed(Wind(8.0f, 1.8f), glm::dvec2(kCamera.x + static_cast<double>(x), kCamera.z + 10.0), 40.0);
+            GustSpeed(After(Wind(8.0f, 1.8f), 40.0), glm::dvec2(kCamera.x + static_cast<double>(x), kCamera.z + 10.0));
         CHECK(lean == doctest::Approx(0.005f * gust * kTreeHeight).epsilon(1e-3));
     }
 }

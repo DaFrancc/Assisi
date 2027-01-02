@@ -1200,7 +1200,7 @@ void EditorApp::OnRender(Assisi::Render::RenderFrame &frame)
     }
     else
     {
-        _sceneRenderer->SetWaterSeconds(PresentedSimulatedSeconds());
+        _sceneRenderer->SetWaterSeconds(PresentedSeconds(_stepTick));
     }
     if (const std::optional<Assisi::App::SceneView> view = PlayView(); view.has_value())
     {

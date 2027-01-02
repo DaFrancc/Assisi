@@ -9,7 +9,7 @@
 #include <Assisi/Render/Frustum.hpp>
 #include <Assisi/Render/WaterFrame.hpp>
 #include <Assisi/Runtime/WaterComponents.hpp>
-#include <Assisi/Runtime/WindComponents.hpp>
+#include <Assisi/Runtime/WindResolve.hpp>
 
 namespace Assisi::Runtime
 {
@@ -17,6 +17,8 @@ namespace Assisi::Runtime
 /// @brief What the frame is drawn from.
 struct WaterGatherView
 {
+    /// The level's wind as it blows now.
+    WindNow wind{};
     glm::dvec3 camera{0.0};
     /// The frustum, measured from the camera; null keeps every patch in range.
     const Render::Frustum *frustum = nullptr;
@@ -37,7 +39,7 @@ struct WaterGatherView
 [[nodiscard]] Render::WaterWaves LakeWaves(const Lake &lake, const Wind &wind, glm::vec2 extent, glm::vec2 axisX);
 
 /// @brief Fills @p frame with every Ocean and Lake @p view sees, and the
-/// patches that draw each, under the scene's wind. A body none of whose
+/// patches that draw each, under the view's wind. A body none of whose
 /// patches is in view is left out.
 void GatherWater(const ECS::Scene &scene, const WaterGatherView &view, Render::WaterFrame &frame);
 

@@ -138,8 +138,6 @@ struct WaterDrawView
 {
     /// What the lit pass measures from.
     glm::dvec3 camera{0.0};
-    /// The shared clock the gusts move with, in seconds.
-    double seconds = 0.0;
     /// The mesh pass's frame bindings, set 0 of the surface pipeline.
     nvrhi::IBindingSet *frameBindings = nullptr;
     /// The scene's depth per pixel, as SceneDistancePass makes it.
@@ -147,11 +145,11 @@ struct WaterDrawView
 };
 
 /// @brief The constants water.vert and water.frag draw @p body with in
-/// @p gusts, seen from @p camera at @p seconds. @p shares is
+/// @p gusts, seen from @p camera. @p shares is
 /// ShareCascades of its waves and cascades, which change far less often than
 /// once a frame.
 [[nodiscard]] WaterDrawConstants MakeWaterDrawConstants(const WaterBody &body, const CascadeShares &shares,
-                                                        const Gusts &gusts, glm::dvec3 camera, double seconds);
+                                                        const Gusts &gusts, glm::dvec3 camera);
 
 /// @brief water_spectrum.comp's constants for @p body.
 [[nodiscard]] WaterSpectrumConstants MakeWaterSpectrumConstants(const WaterBody &body);

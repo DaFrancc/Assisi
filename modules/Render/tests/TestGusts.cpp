@@ -4,6 +4,8 @@
 
 #include <Assisi/Render/Gusts.hpp>
 
+#include "GustsTesting.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -45,11 +47,11 @@ TEST_CASE("The gusts around the camera are the gusts in the world, hours into pl
     {
         CAPTURE(seconds);
         const glm::dvec3 camera(250000.5, 12.0, -480000.25);
-        const GustConstants constants = MakeGustConstants(gusts, camera, seconds);
+        const GustConstants constants = MakeGustConstants(After(gusts, seconds), camera);
         for (const glm::vec2 offset : {glm::vec2(0.0f), glm::vec2(13.5f, -40.0f), glm::vec2(-900.0f, 600.0f)})
         {
             CAPTURE(offset.x);
-            const float world = GustSpeed(gusts, glm::dvec2(camera.x, camera.z) + glm::dvec2(offset), seconds);
+            const float world = GustSpeed(After(gusts, seconds), glm::dvec2(camera.x, camera.z) + glm::dvec2(offset));
             CHECK(GustSpeedNear(constants, offset) == doctest::Approx(world).epsilon(1e-3));
         }
     }
@@ -64,7 +66,7 @@ TEST_CASE("Gusts reach the gust factor and lulls the same below, around the stea
     const std::vector<glm::dvec2> points = Spread(20000u);
     for (const glm::dvec2 point : points)
     {
-        const float speed = GustSpeed(gusts, point, 100.0);
+        const float speed = GustSpeed(After(gusts, 100.0), point);
         lowest = std::min(lowest, speed);
         highest = std::max(highest, speed);
         sum += static_cast<double>(speed);
@@ -87,8 +89,8 @@ TEST_CASE("A steady wind has no gusts, and still air none at all")
     still.speed = 0.0f;
     for (const glm::dvec2 point : Spread(200u))
     {
-        CHECK(GustSpeed(steady, point, 50.0) == doctest::Approx(steady.speed));
-        CHECK(GustSpeed(still, point, 50.0) == 0.0f);
+        CHECK(GustSpeed(After(steady, 50.0), point) == doctest::Approx(steady.speed));
+        CHECK(GustSpeed(After(still, 50.0), point) == 0.0f);
     }
 }
 
@@ -98,7 +100,7 @@ TEST_CASE("A wind gustier than twice its speed lulls to still air, never to a wi
     wild.gustFactor = 3.0f;
     for (const glm::dvec2 point : Spread(2000u))
     {
-        CHECK(GustSpeed(wild, point, 10.0) >= 0.0f);
+        CHECK(GustSpeed(After(wild, 10.0), point) >= 0.0f);
     }
 }
 
@@ -113,9 +115,9 @@ TEST_CASE("The gusts drift downwind with the wind")
     double held = 0.0;
     for (const glm::dvec2 point : Spread(4000u))
     {
-        const float now = GustSpeed(gusts, point, 200.0);
-        followed += std::abs(static_cast<double>(GustSpeed(gusts, point + carried, 200.0 + kStep) - now));
-        held += std::abs(static_cast<double>(GustSpeed(gusts, point, 200.0 + kStep) - now));
+        const float now = GustSpeed(After(gusts, 200.0), point);
+        followed += std::abs(static_cast<double>(GustSpeed(After(gusts, 200.0 + kStep), point + carried) - now));
+        held += std::abs(static_cast<double>(GustSpeed(After(gusts, 200.0 + kStep), point) - now));
     }
     CHECK(followed < 0.8 * held);
 }
@@ -126,7 +128,29 @@ TEST_CASE("The pattern repeats only after its period, kilometres downwind")
     const glm::dvec2 point(812.5, -37.0);
     const glm::dvec2 period =
         glm::dvec2(gusts.toward) * (static_cast<double>(kGustPeriod) * static_cast<double>(kGustLengthAlong));
-    CHECK(GustSpeed(gusts, point + period, 60.0) == doctest::Approx(GustSpeed(gusts, point, 60.0)).epsilon(1e-3));
+    CHECK(GustSpeed(After(gusts, 60.0), point + period) ==
+          doctest::Approx(GustSpeed(After(gusts, 60.0), point)).epsilon(1e-3));
     CHECK(GustNoise(glm::vec3(3.25f, 7.5f, 1.125f)) ==
           doctest::Approx(GustNoise(glm::vec3(3.25f + static_cast<float>(kGustPeriod), 7.5f, 1.125f))));
+}
+
+TEST_CASE("Gusts stay where they are when the wind turns or freshens, however far from the origin")
+{
+    // Two hours of wind, then the same moment with the wind just changed: only
+    // how hard it blows differs, not where the gusts are.
+    const Gusts before = After(Breeze(), 7200.0);
+    Gusts turned = before;
+    turned.toward = glm::normalize(glm::vec2(1.0f, 1.0f));
+    Gusts freshened = before;
+    freshened.speed = 2.0f * before.speed;
+    for (const glm::dvec2 point : Spread(200u))
+    {
+        const glm::dvec2 away = point + glm::dvec2(250000.0, -480000.0);
+        CHECK(GustSpeed(turned, away) == GustSpeed(before, away));
+        CHECK(GustSpeed(freshened, away) == doctest::Approx(2.0f * GustSpeed(before, away)));
+        const glm::dvec3 camera(away.x, 2.0, away.y);
+        const glm::vec2 beside(20.0f, -35.0f);
+        CHECK(GustSpeedNear(MakeGustConstants(turned, camera), beside) ==
+              GustSpeedNear(MakeGustConstants(before, camera), beside));
+    }
 }

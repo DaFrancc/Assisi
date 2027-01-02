@@ -46,10 +46,10 @@
 #include <Assisi/Runtime/SceneResources.hpp>
 #include <Assisi/Runtime/ShadowCasterGather.hpp>
 #include <Assisi/Runtime/SkyResolve.hpp>
+#include <Assisi/Runtime/WindResolve.hpp>
 
 #include <nvrhi/nvrhi.h>
 
-#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -112,6 +112,8 @@ struct SceneFrame
     /// clock.
     const Render::WaterFrame *water = nullptr;
     double waterSeconds = 0.0;
+    /// The level's wind at that time.
+    WindNow wind{};
     /// The level's ground, already uploaded.
     const Render::TerrainFrame *terrain = nullptr;
     /// The level's placement lists, already uploaded.
@@ -214,13 +216,17 @@ struct CloudMapPass
     bool Initialize(const ScenePassInit &init);
     bool Wanted(const SceneFrame &frame) const;
     void Release();
+    /// Starts the clouds from time zero again, for a level of its own.
+    void ForgetMotion();
     bool Record(Recorder &rec, const SceneFrame &frame, Writes<CloudMap> out);
 
     Render::CloudPass maps;
-    /// What time has done to the clouds, and when it last did: it adds up a
-    /// little each frame, so a speed sets how fast they move rather than where.
+    /// What time has done to the clouds, and up to when on the shared clock. It
+    /// adds up, so a game that changes the wind changes how fast they move and
+    /// not where they are; and from time zero, so they are where they are on
+    /// every other machine.
     Render::CloudMotion motion;
-    std::optional<std::chrono::steady_clock::time_point> motionTime;
+    double motionSeconds = 0.0;
     /// Set when the textures failed to allocate; cleared by a new setting.
     bool failed = false;
 };

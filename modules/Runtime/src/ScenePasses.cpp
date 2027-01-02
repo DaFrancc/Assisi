@@ -235,8 +235,14 @@ bool CloudMapPass::Wanted(const SceneFrame &frame) const
 
 void CloudMapPass::Release()
 {
-    motionTime.reset();
+    ForgetMotion();
     maps.Release();
+}
+
+void CloudMapPass::ForgetMotion()
+{
+    motion = Render::CloudMotion{};
+    motionSeconds = 0.0;
 }
 
 bool CloudMapPass::Record(Recorder &rec, const SceneFrame &frame, Writes<CloudMap> out)
@@ -249,12 +255,9 @@ bool CloudMapPass::Record(Recorder &rec, const SceneFrame &frame, Writes<CloudMa
     }
 
     const Render::CloudSettings &settings = frame.sky.clouds.settings;
-    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-    if (motionTime)
-    {
-        motion = Render::AdvanceClouds(motion, settings, std::chrono::duration<double>(now - *motionTime).count());
-    }
-    motionTime = now;
+    motion = Render::AdvanceClouds(motion, settings, CarriedSince(frame.wind, motionSeconds),
+                                   frame.waterSeconds - motionSeconds);
+    motionSeconds = frame.waterSeconds;
 
     // The fog's constants carry the sky's scatter whenever there is a sky,
     // with or without a Fog, and the clouds are seen against that sky.
@@ -970,7 +973,6 @@ void WaterPass::Record(Recorder &rec, const SceneFrame &frame, const ViewFrame &
     }
     renderer->Draw(rec.Frame(out.Get<SceneColor>()), *frame.water,
                    Render::WaterDrawView{.camera = frame.viewOrigin,
-                                         .seconds = frame.waterSeconds,
                                          .frameBindings = out.Get<MeshPass>().FrameBindingSet(),
                                          .sceneDistance = distance});
 }

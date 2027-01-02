@@ -68,9 +68,7 @@ TEST_CASE("cloud settings are brought into range")
                        .thickness = 1.0f,
                        .density = -1.0f,
                        .puffiness = 2.0f,
-                       .changeRate = 50.0f,
-                       .windSpeed = 1000.0f,
-                       .windBearingDegrees = 450.0f};
+                       .changeRate = 50.0f};
     const CloudSettings tamed = Sanitized(wild);
     CHECK(tamed.coverage == kMaxCloudCoverage);
     CHECK(tamed.baseHeight == kDefaultCloudBaseHeight);
@@ -78,24 +76,6 @@ TEST_CASE("cloud settings are brought into range")
     CHECK(tamed.density == kMinCloudDensity);
     CHECK(tamed.puffiness == kMaxCloudPuffiness);
     CHECK(tamed.changeRate == kMaxCloudChangeRate);
-    CHECK(tamed.windSpeed == kMaxCloudWindSpeed);
-    CHECK(tamed.windBearingDegrees == doctest::Approx(90.0f));
-}
-
-TEST_CASE("the clouds move toward the wind's bearing, faster than the wind near the ground")
-{
-    // Up where the clouds are, the wind outruns the wind 10 m up.
-    const double aloft = 5.0 * kCloudWindScale;
-    const glm::dvec2 north = CloudWindVelocity(CloudSettings{.windSpeed = 5.0f, .windBearingDegrees = 0.0f});
-    CHECK(north.x == doctest::Approx(0.0));
-    CHECK(north.y == doctest::Approx(-aloft));
-    const glm::dvec2 east = CloudWindVelocity(CloudSettings{.windSpeed = 5.0f, .windBearingDegrees = 90.0f});
-    CHECK(east.x == doctest::Approx(aloft));
-    CHECK(east.y == doctest::Approx(0.0).epsilon(1e-9));
-    CHECK(kCloudWindScale > 1.0);
-
-    // Still air by default.
-    CHECK(glm::length(CloudWindVelocity(CloudSettings{})) == 0.0);
 }
 
 TEST_CASE("the clouds stay put in the world as the camera moves, and move with the wind")
@@ -180,17 +160,15 @@ TEST_CASE("each seed reads the clouds from somewhere else, and the same seed fro
     }
 }
 
-TEST_CASE("the clouds change shape at their change rate, and not at all at zero")
+TEST_CASE("the clouds drift faster than the wind near the ground, and change shape at their change rate")
 {
-    const CloudSettings settings{.changeRate = 1.0f, .windSpeed = 10.0f, .windBearingDegrees = 90.0f};
-    CloudMotion motion;
-    for (int i = 0; i < 10; ++i)
-    {
-        motion = AdvanceClouds(motion, settings, 0.1);
-    }
-    // A second at the clouds' own speed.
+    const CloudSettings settings{.changeRate = 1.0f};
+    // A wind of 10 m/s toward the east for a second.
+    const CloudMotion motion = AdvanceClouds(CloudMotion{}, settings, glm::dvec2(10.0, 0.0), 1.0);
     const double carried = 10.0 * kCloudWindScale;
+    CHECK(kCloudWindScale > 1.0);
     CHECK(motion.drift.x == doctest::Approx(carried));
+    CHECK(motion.drift.y == 0.0);
     CHECK(motion.churn.x == doctest::Approx(carried));
     CHECK(motion.rise == doctest::Approx(1.0));
 
@@ -201,15 +179,31 @@ TEST_CASE("the clouds change shape at their change rate, and not at all at zero"
     CHECK(after.low.shape.z != doctest::Approx(before.low.shape.z).epsilon(kTolerance));
     CHECK(after.low.detail.z != doctest::Approx(before.low.detail.z).epsilon(kTolerance));
 
-    CloudMotion frozen;
-    frozen = AdvanceClouds(frozen, CloudSettings{.changeRate = 0.0f, .windSpeed = 10.0f}, 0.2);
+    const CloudMotion frozen =
+        AdvanceClouds(CloudMotion{}, CloudSettings{.changeRate = 0.0f}, glm::dvec2(2.0, 0.0), 0.2);
     CHECK(frozen.rise == 0.0);
     CHECK(glm::length(frozen.churn) == 0.0);
     CHECK(glm::length(frozen.drift) > 0.0);
+}
 
-    // A stall moves the clouds no further than the longest step.
-    const CloudMotion stalled = AdvanceClouds(CloudMotion{}, settings, 30.0);
-    CHECK(stalled.drift.x == doctest::Approx(carried * kMaxCloudDriftStep));
+TEST_CASE("the clouds are where they are however the time was cut into frames")
+{
+    // One machine drew every frame of an hour; another joined at its end.
+    const CloudSettings settings{.changeRate = 2.0f};
+    constexpr int32_t kFrames = 3600 * 60;
+    constexpr double kFrameSeconds = 1.0 / 60.0;
+    const glm::dvec2 velocity(7.0, -4.0);
+    CloudMotion watched;
+    for (int32_t i = 0; i < kFrames; ++i)
+    {
+        watched = AdvanceClouds(watched, settings, velocity * kFrameSeconds, kFrameSeconds);
+    }
+    const double seconds = kFrames * kFrameSeconds;
+    const CloudMotion joined = AdvanceClouds(CloudMotion{}, settings, velocity * seconds, seconds);
+    constexpr double kClose = 1.0e-3;
+    CHECK(glm::length(watched.drift - joined.drift) < kClose);
+    CHECK(glm::length(watched.churn - joined.churn) < kClose);
+    CHECK(std::abs(watched.rise - joined.rise) < kClose);
 }
 
 TEST_CASE("a noise offset keeps its precision however far out the camera is")

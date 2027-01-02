@@ -413,14 +413,18 @@ protected:
         return _config.physicsHz > 0.0 ? static_cast<double>(_simTick) / _config.physicsHz : 0.0;
     }
 
-    /// @brief The simulated time this frame is drawn at: SimulatedSeconds, and
-    /// the share of the next step the render blend draws. What continuous motion
-    /// that every machine must agree on, such as waves, is drawn from: smooth at
-    /// any frame rate, and the same on every machine sharing the tick.
-    [[nodiscard]] double PresentedSimulatedSeconds() const
+    /// @brief The time this frame is drawn at when the last step was @p stepTick,
+    /// in seconds: that tick's, and the share of the next step the render blend
+    /// draws. What continuous motion that every machine must agree on, such as
+    /// waves, is drawn from, smooth at any frame rate.
+    ///
+    /// @p stepTick is the session's tick in a networked game
+    /// (SessionDriver::BeginStep), not GetSimTick(): a client's own count starts
+    /// when its process does, so no two machines share it.
+    [[nodiscard]] double PresentedSeconds(std::uint64_t stepTick) const
     {
         return _config.physicsHz > 0.0
-                   ? (static_cast<double>(_simTick) + static_cast<double>(_interpolationAlpha)) / _config.physicsHz
+                   ? (static_cast<double>(stepTick) + static_cast<double>(_interpolationAlpha)) / _config.physicsHz
                    : 0.0;
     }
 

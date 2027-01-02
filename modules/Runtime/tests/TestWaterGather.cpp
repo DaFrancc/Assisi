@@ -19,7 +19,10 @@
 #include <Assisi/Runtime/WindComponents.hpp>
 #include <Assisi/Runtime/WindResolve.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <vector>
 
 using namespace Assisi;
 using Assisi::ECS::Transform;
@@ -37,10 +40,11 @@ ECS::Entity Place(ECS::Scene &scene, const Transform &transform)
     return entity;
 }
 
-Render::WaterFrame Gather(ECS::Scene &scene, const Runtime::WaterGatherView &view)
+Render::WaterFrame Gather(ECS::Scene &scene, Runtime::WaterGatherView view, double seconds = 0.0)
 {
     (void)ECS::PropagateTransforms(scene, 0u);
     Render::WaterFrame frame;
+    view.wind = Runtime::WindAt(Runtime::ResolveWind(scene).wind, seconds);
     Runtime::GatherWater(scene, view, frame);
     return frame;
 }
@@ -48,6 +52,29 @@ Render::WaterFrame Gather(ECS::Scene &scene, const Runtime::WaterGatherView &vie
 Runtime::WaterGatherView From(glm::dvec3 camera)
 {
     return Runtime::WaterGatherView{.camera = camera, .drawDistance = 5000.0f};
+}
+
+/// The farthest any point of the largest tile of @p scene's first body rises or
+/// falls in one frame at @p seconds, in metres.
+float FastestRise(ECS::Scene &scene, double seconds)
+{
+    constexpr double kFrameSeconds = 1.0 / 60.0;
+    constexpr uint32_t kGrid = 64u;
+    std::array<std::vector<Render::WaterTexel>, 2> surfaces;
+    for (std::size_t i = 0; i < surfaces.size(); ++i)
+    {
+        const double at = seconds + static_cast<double>(i) * kFrameSeconds;
+        const Render::WaterFrame frame = Gather(scene, From(glm::dvec3(0.0, 8.0, 0.0)), at);
+        REQUIRE(!frame.bodies.empty());
+        const Render::WaterBody &body = frame.bodies.front();
+        surfaces[i] = Render::EvaluateCascade(body.waves, body.cascades, 0u, at, kGrid);
+    }
+    float most = 0.0f;
+    for (std::size_t point = 0; point < surfaces[0].size(); ++point)
+    {
+        most = std::max(most, std::abs(surfaces[1][point].height - surfaces[0][point].height));
+    }
+    return most;
 }
 
 float WindHeight(const Render::WaterWaves &waves)
@@ -83,7 +110,7 @@ TEST_CASE("An Ocean is endless water at its entity's height, with the level's wi
     CHECK(body.waveReach > body.significantHeight);
     // The frame carries the level's gusts, and the sea knows which way the wind
     // blows across it.
-    CHECK(frame.gusts == Runtime::GustsOf(Wind{.speed = 11.0f, .bearingDegrees = 200.0f}));
+    CHECK(frame.gusts == Runtime::GustsOf(Runtime::WindAt(Wind{.speed = 11.0f, .bearingDegrees = 200.0f}, 0.0)));
     CHECK(body.windInBody.x == doctest::Approx(frame.gusts.toward.x));
     CHECK(body.windInBody.y == doctest::Approx(frame.gusts.toward.y));
 
@@ -91,6 +118,77 @@ TEST_CASE("An Ocean is endless water at its entity's height, with the level's wi
     const Render::WaterFrame again = Gather(scene, From(glm::dvec3(10.0, 3.0, 0.0)));
     REQUIRE(again.bodies.size() == 1u);
     CHECK(again.bodies.front().key == body.key);
+}
+
+TEST_CASE("As the wind wanders the waves grow and turn, on tiles that stay as they are")
+{
+    ECS::Scene scene;
+    const ECS::Entity sea = Place(scene, Transform{});
+    // No swell, whose long waves would set the tiles' size whatever the wind.
+    REQUIRE(scene.Add(sea, Ocean{.swellHeight = 0.0f}) != nullptr);
+    const ECS::Entity pond = Place(scene, Transform{.position = glm::dvec3(0.0, 1.0, 0.0)});
+    REQUIRE(scene.Add(pond, Lake{.preset = Runtime::LakePreset::Custom,
+                                 .swellHeight = 0.0f,
+                                 .size = glm::vec2(60.0f, 30.0f)}) != nullptr);
+    const Wind set{
+        .speed = 30.0f, .wanders = true, .wanderDegrees = 60.0f, .wanderMinSpeed = 5.0f, .wanderMaxSpeed = 17.0f};
+    const ECS::Entity air = scene.Create();
+    REQUIRE(scene.Add(air, set) != nullptr);
+
+    const Runtime::WaterGatherView view = From(glm::dvec3(0.0, 8.0, 0.0));
+    const Render::WaterFrame first = Gather(scene, view, 0.0);
+    REQUIRE(first.bodies.size() == 2u);
+    float lowest = first.bodies.front().significantHeight;
+    float highest = lowest;
+    for (double seconds = 30.0; seconds < 3600.0; seconds += 30.0)
+    {
+        const Render::WaterFrame frame = Gather(scene, view, seconds);
+        REQUIRE(frame.bodies.size() == 2u);
+        for (std::size_t body = 0; body < frame.bodies.size(); ++body)
+        {
+            CHECK(frame.bodies[body].cascades == first.bodies[body].cascades);
+        }
+        const Wind now = Runtime::WindAt(set, seconds).now;
+        CHECK(frame.bodies.front().waves.wind.windSpeed == doctest::Approx(now.speed));
+        CHECK(frame.bodies.front().waves.wind.bearingDegrees == doctest::Approx(now.bearingDegrees));
+        lowest = std::min(lowest, frame.bodies.front().significantHeight);
+        highest = std::max(highest, frame.bodies.front().significantHeight);
+    }
+    CHECK(highest > 1.5f * lowest);
+
+    // They are the tiles of a steady wind halfway between its two speeds.
+    *scene.GetMut<Wind>(air) = Wind{.speed = 11.0f};
+    const Render::WaterFrame steady = Gather(scene, view, 1000.0);
+    REQUIRE(steady.bodies.size() == 2u);
+    for (std::size_t body = 0; body < steady.bodies.size(); ++body)
+    {
+        CHECK(steady.bodies[body].cascades == first.bodies[body].cascades);
+        CHECK(steady.bodies[body].cascades == Render::LayoutCascades(steady.bodies[body].waves));
+    }
+}
+
+TEST_CASE("As the wind wanders the sea's surface moves no faster than its waves do")
+{
+    ECS::Scene scene;
+    const ECS::Entity sea = Place(scene, Transform{});
+    REQUIRE(scene.Add(sea, Ocean{.swellHeight = 0.0f}) != nullptr);
+    const ECS::Entity air = scene.Create();
+    const Wind set{
+        .speed = 11.0f, .wanders = true, .wanderDegrees = 60.0f, .wanderMinSpeed = 5.0f, .wanderMaxSpeed = 17.0f};
+    REQUIRE(scene.Add(air, set) != nullptr);
+    for (const double seconds : {95.0, 1000.0, 7230.0})
+    {
+        CAPTURE(seconds);
+        *scene.GetMut<Wind>(air) = set;
+        const float wandering = FastestRise(scene, seconds);
+        // The same sea in the wind of that moment, blowing steadily.
+        Wind steady = Runtime::WindAt(set, seconds).now;
+        steady.wanders = false;
+        *scene.GetMut<Wind>(air) = steady;
+        constexpr float kMargin = 1.5f;
+        CHECK(wandering < kMargin * FastestRise(scene, seconds));
+        CHECK(wandering > 0.0f);
+    }
 }
 
 TEST_CASE("Without a Wind the air is still, so only swell moves the water")

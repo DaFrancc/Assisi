@@ -4,7 +4,6 @@
 
 #include <Assisi/ECS/Scene.hpp>
 #include <Assisi/ECS/WorldMatrix.hpp>
-#include <Assisi/Runtime/WindResolve.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +29,7 @@ glm::vec2 WindInBody(const Wind &wind, glm::vec2 axisX)
     {
         return glm::vec2(0.0f);
     }
-    const glm::vec2 toward = GustsOf(wind).toward;
+    const glm::vec2 toward = TowardOf(wind);
     return glm::vec2(glm::dot(toward, axisX), glm::dot(toward, glm::vec2(-axisX.y, axisX.x)));
 }
 
@@ -47,12 +46,10 @@ uint64_t KeyOf(ECS::Entity entity)
     return static_cast<uint64_t>(entity.index) | (static_cast<uint64_t>(entity.generation) << 32u);
 }
 
-/// Sizes @p body's cascades and reach, picks its patches, and keeps it if any
-/// is in view.
+/// Sizes @p body's reach, picks its patches, and keeps it if any is in view.
 void AddBody(Render::WaterBody body, const WaterGatherView &view, Render::WaterFrame &frame)
 {
     ++frame.placed;
-    body.cascades = Render::LayoutCascades(body.waves);
     const float windHeight = Render::SignificantWaveHeight(Render::SpectrumOf(body.waves.wind));
     const float swellHeight = Render::SignificantWaveHeight(Render::SpectrumOf(body.waves.swell));
     body.significantHeight = std::sqrt(windHeight * windHeight + swellHeight * swellHeight);
@@ -94,7 +91,7 @@ float LakeCrossing(const Wind &wind, glm::vec2 extent, glm::vec2 axisX)
 {
     // Corner to corner along the wind, or the whole width where it blows
     // straight across.
-    const glm::vec2 toward = GustsOf(wind).toward;
+    const glm::vec2 toward = TowardOf(wind);
     const glm::vec2 inBody(std::abs(glm::dot(toward, axisX)), std::abs(glm::dot(toward, glm::vec2(-axisX.y, axisX.x))));
     float crossing = std::numeric_limits<float>::max();
     for (glm::length_t axis = 0; axis < glm::vec2::length(); ++axis)
@@ -126,8 +123,12 @@ Render::WaterWaves LakeWaves(const Lake &lake, const Wind &wind, glm::vec2 exten
 void GatherWater(const ECS::Scene &scene, const WaterGatherView &view, Render::WaterFrame &frame)
 {
     frame.Clear();
-    const Wind wind = ResolveWind(scene).wind;
-    frame.gusts = GustsOf(wind);
+    // The tiles that hold the waves are laid out for the wind as it is set. Laid
+    // out for the wind as it blows, they would change size as it freshens, and
+    // every wave with them; on tiles that stay, each wave only grows or shrinks.
+    const Wind &wind = view.wind.now;
+    const Wind &set = view.wind.set;
+    frame.gusts = GustsOf(view.wind);
     for (auto [entity, world, ocean] : scene.Query<ECS::WorldMatrix, Ocean>())
     {
         Render::WaterBody body;
@@ -136,6 +137,7 @@ void GatherWater(const ECS::Scene &scene, const WaterGatherView &view, Render::W
         body.region.origin = glm::dvec3(0.0, ECS::WorldPositionOf(world).y, 0.0);
         body.key = KeyOf(entity);
         body.waves = OceanWaves(ocean, wind);
+        body.cascades = Render::LayoutCascades(OceanWaves(ocean, set));
         body.windInBody = WindInBody(wind, body.region.axisX);
         body.look = LookOf(ocean.color, ocean.crestColor, ocean.clarity);
         AddBody(body, view, frame);
@@ -161,6 +163,7 @@ void GatherWater(const ECS::Scene &scene, const WaterGatherView &view, Render::W
         body.key = KeyOf(entity);
         const Render::LakeSettings settings = ToLakeSettings(lake);
         body.waves = LakeWaves(lake, wind, extent, axisX);
+        body.cascades = Render::LayoutCascades(LakeWaves(lake, set, extent, axisX));
         body.windInBody = WindInBody(wind, axisX);
         body.crossing = LakeCrossing(wind, extent, axisX);
         body.windShare = 1.0f - settings.shelter;

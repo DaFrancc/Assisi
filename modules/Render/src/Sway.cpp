@@ -103,7 +103,7 @@ SwayView MakeSwayView(const Gusts &gusts, const SwaySettings &settings, glm::dve
     const glm::dvec2 leaf = glm::fract(seconds * kLeafRates);
     const double place = glm::fract(glm::dot(glm::dvec2(origin.x, origin.z), kPhasePerMetre));
     const float flutter = kFlutter * std::min(1.0f, kFlutterFullSpeed / std::max(gusts.speed, kFlutterFullSpeed));
-    return SwayView{.gusts = MakeGustConstants(gusts, origin, seconds),
+    return SwayView{.gusts = MakeGustConstants(gusts, origin),
                     .constants = {.trunkAndBranch = glm::vec4(glm::dvec4(trunk, branch)),
                                   .leafAndPlace = glm::vec4(glm::vec3(glm::dvec3(leaf, place)), flutter),
                                   .toward = glm::vec4(gusts.toward, 0.0f, 0.0f)},
