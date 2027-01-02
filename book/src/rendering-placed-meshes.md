@@ -181,6 +181,10 @@ the tree.
   trees hidden. See [Multiplayer](multiplayer.md).
 - **Adding a line in the middle of the file changes the numbers after it.** Once
   players have saved games, add new copies at the end.
+- **Deleting a line changes the numbers after it too.** To take a copy out for
+  good once players have saved games, keep its line and change its `kind` to a
+  name with no entry in `models`, such as `removed`. Nothing is drawn or solid
+  there, and every other copy keeps its number.
 
 ## `PlacedMeshes` fields
 
