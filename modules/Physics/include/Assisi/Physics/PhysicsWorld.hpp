@@ -16,6 +16,7 @@
 /// Update() inside an ECS::FixedStepScope, so the ECS draws those Transforms
 /// blended between steps.
 
+#include <Assisi/Core/InternedString.hpp>
 #include <Assisi/ECS/SceneFwd.hpp>
 #include <Assisi/ECS/Transform.hpp>
 #include <Assisi/Math/GLM.hpp>
@@ -214,6 +215,19 @@ struct QueryHit
     /// Which copy was struck, by its number in the placement list, when
     /// @ref entity has a Placed collider. Nothing for anything else.
     std::optional<uint32_t> placed;
+};
+
+/// @brief Where one copy of a Placed collider stands, in world space.
+struct PlacedCopy
+{
+    glm::dvec3 position{0.0};
+    glm::quat rotation{1.f, 0.f, 0.f, 0.f};
+
+    /// As the placement list spells it.
+    Core::InternedString kind;
+
+    /// How large it is; 1 is the size of its model.
+    float size = 1.f;
 };
 
 /// @brief Where a pair of bodies is in the life of their contact.
@@ -715,6 +729,11 @@ public:
     /// entity. Only the copies nearby, since a forest has tens of thousands;
     /// none when @p entity has no such collider. For drawing them.
     void PlacedEdges(ECS::Entity entity, const glm::dvec3 &centre, std::vector<glm::vec3> &out) const;
+
+    /// @brief Copy @p number of @p entity's Placed collider, hidden or not.
+    /// @return nothing when there is none, it is not solid, or no reconcile has
+    ///         built it yet.
+    [[nodiscard]] std::optional<PlacedCopy> PlacedCopyOf(ECS::Entity entity, uint32_t number) const;
 
     /// @brief How many shapes this world has built from models.
     [[nodiscard]] uint32_t CookedShapeCount() const;

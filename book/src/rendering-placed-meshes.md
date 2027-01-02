@@ -172,9 +172,6 @@ Assisi::ECS::ShowPlaced(placed, treeNumber);
 The copy and its shadow are gone in the next frame. A solid copy stops being solid
 too, and what rested on it falls. Showing it makes it solid again.
 
-To drop a falling trunk where the tree stood, spawn an entity there as you hide
-the tree.
-
 - **Saving:** `hidden` is saved with the entity, so a saved game remembers which
   trees are gone.
 - **Multiplayer:** add `Replicated` to the entity, and every player sees the same
@@ -186,12 +183,110 @@ the tree.
   name with no entry in `models`, such as `removed`. Nothing is drawn or solid
   there, and every other copy keeps its number.
 
+## Swap a copy for a real object
+
+A copy can't take damage, fall over or be picked up. When something should happen
+to one, swap it for an object that can. A tree that can be chopped down goes
+through three stages:
+
+1. **A copy in the forest**, until someone hits it.
+2. **A standing tree**, a real object in the same place, which counts the hits.
+3. **A cut tree**: a stump that stays, and a log that falls.
+
+Here is how to make one:
+
+1. Make a [blueprint](levels-and-blueprints.md#blueprints) for the standing tree,
+   such as `blueprints/StandingPine.abp`. Give it one entity named `Tree`, at the
+   origin, with:
+   - a `MeshRenderer` with the same model as the copy
+   - a `Collider` with the `Convex` shape, and the same `collisionAsset` as the copy
+   - a component of your own that counts the hits, like `Choppable` below
+
+   Don't add a `RigidBody`: this tree doesn't move.
+2. In your modelling program, cut the tree in two a little above the ground, and
+   make a collision model for each half. Then make a blueprint for the cut tree,
+   such as `blueprints/CutPine.abp`, with two entities at the origin:
+   - `Stump`, with the lower half and a `Collider`
+   - `Log`, with the upper half, a `Collider` and a `RigidBody` with a `mass`
+3. Set the standing tree's `cutBlueprint` to `blueprints/CutPine.abp`.
+4. In the forest's `PlacedMeshes`, find the tree's entry in `models` and set its
+   `blueprint` to `blueprints/StandingPine.abp`. Each kind has its own, so an oak
+   can turn into an oak.
+
+`SwapPlaced` hides a copy and spawns its kind's blueprint in the same place,
+turned the same way and the same size. Call this from an `Update` system when the
+axe hits something:
+
+```cpp
+ACOMP()
+struct Choppable
+{
+    AFIELD() Assisi::Core::AssetPath cutBlueprint;
+    AFIELD() int32_t hitsLeft = 5;
+};
+```
+
+```cpp
+#include <Assisi/App/BlueprintVerbs.hpp>
+
+using namespace Assisi;
+
+void HitTree(App::World &world, const Physics::QueryHit &hit, glm::vec3 direction)
+{
+    ECS::Entity tree = hit.entity;
+    if (hit.placed.has_value())
+    {
+        // The first hit: this copy becomes a real tree.
+        const std::optional<ECS::InstanceId> standing = App::SwapPlaced(world, hit.entity, *hit.placed);
+        if (!standing.has_value())
+        {
+            return; // The log says why.
+        }
+        tree = App::FindMember(world, *standing, "Tree");
+    }
+
+    Choppable *choppable = world.scene.GetMut<Choppable>(tree);
+    if (choppable == nullptr || --choppable->hitsLeft > 0)
+    {
+        return;
+    }
+
+    // The last hit: the standing tree becomes a stump and a log.
+    const ECS::Transform place = *world.scene.Get<ECS::Transform>(tree);
+    const Core::AssetPath cutBlueprint = choppable->cutBlueprint;
+    world.scene.Destroy(tree);
+    const std::optional<ECS::InstanceId> cut = App::SpawnBlueprint(world, cutBlueprint.View(), place);
+    if (cut.has_value())
+    {
+        const ECS::Entity log = App::FindMember(world, *cut, "Log");
+        world.scene.GetMut<Physics::BodyState>(log)->angularVelocity =
+            glm::cross(glm::vec3(0.f, 1.f, 0.f), direction) * kTipSpeed;
+    }
+}
+```
+
+A `kTipSpeed` of 1 (radians per second) tips a log 6 metres tall and 1 metre
+across, and it is down in about two seconds. A wider log needs more.
+
+**Don't make the whole tree fall.** Its foot is partly in the ground, and physics
+pushes apart things that start inside each other, so it shakes, jumps or drops
+through the ground. The log must start above the ground, and its collision model
+must not reach into the stump.
+
+- **If the swap can't be made, nothing changes.** That happens when the copy is
+  already hidden or isn't solid, or when its kind has no `blueprint`.
+- **To put the tree back**, remove the stump and the log, and call `ShowPlaced`
+  with the tree's number.
+- **In multiplayer**, only the host swaps copies. Add `Replicated` to the
+  entities in both blueprints, as well as to the forest, so every player sees the
+  tree fall.
+
 ## `PlacedMeshes` fields
 
 | Field | What it does |
 |---|---|
 | `list` | The placement list. |
-| `models` | For each kind: its name, its `mesh`, the `collisionAsset` that makes it solid, and its `options`: `CastsShadows` and `Impostor`, both on to begin with. |
+| `models` | For each kind: its name, its `mesh`, the `collisionAsset` that makes it solid, the `blueprint` it can be swapped for, and its `options`: `CastsShadows` and `Impostor`, both on to begin with. |
 | `hidden` | The numbers of the copies that are not there, in any order. |
 
 ## Limits

@@ -8,6 +8,7 @@
 /// makes them solid links ECS and not Runtime.
 
 #include <Assisi/Core/AssetId.hpp>
+#include <Assisi/Core/AssetPath.hpp>
 #include <Assisi/Core/Bitmask.hpp>
 #include <Assisi/Core/InternedString.hpp>
 #include <Assisi/Core/Reflect/Annotations.hpp>
@@ -31,6 +32,9 @@ enum class PlacedModelOption : std::uint8_t
 ASTRUCT()
 struct PlacedModel
 {
+    /// The blueprint App::SwapPlaced puts in a copy's place. Empty for a kind
+    /// that only ever stands there.
+    AFIELD() Assisi::Core::AssetPath blueprint{};
     /// As the placement list spells it.
     AFIELD() Assisi::Core::InternedString kind{};
     AFIELD() Assisi::Core::AssetId mesh{};

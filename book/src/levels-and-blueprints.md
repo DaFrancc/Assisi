@@ -168,6 +168,7 @@ All in `<Assisi/App/BlueprintVerbs.hpp>`:
 | Function | What it does |
 |---|---|
 | `SpawnBlueprint(world, path, transform)` | Creates an instance. |
+| `SwapPlaced(world, forest, number)` | Puts a blueprint where one copy in a [forest](rendering-placed-meshes.md#swap-a-copy-for-a-real-object) stands. |
 | `DestroyInstance(world, id)` | Removes an instance and all of its entities. |
 | `FindMember(world, id, name)` | One entity of an instance, by name. |
 | `FindInstance(world, id)` | The instance's record: which blueprint it came from, and more. |

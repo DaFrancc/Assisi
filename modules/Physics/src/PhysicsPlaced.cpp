@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -66,6 +67,14 @@ JPH::ShapeRefC Sized(const JPH::ShapeRefC &shape, float size)
 {
     return Math::Identical(size, 1.f) ? shape
                                       : JPH::ShapeRefC(new JPH::ScaledShape(shape, JPH::Vec3::sReplicate(size)));
+}
+
+/// The size Sized gave @p shape.
+float SizeOf(const JPH::Shape &shape)
+{
+    return shape.GetSubType() == JPH::EShapeSubType::Scaled
+               ? static_cast<const JPH::ScaledShape &>(shape).GetScale().GetX()
+               : 1.f;
 }
 
 /// Puts @p bodies in the simulation together. One at a time, each would hang off
@@ -160,8 +169,13 @@ void PhysicsWorld::Impl::SyncPlaced(ECS::Entity entity, const Collider &collider
     slot.filter = CollisionFilter{collider.collidesWith, collider.channel};
 
     PlacedBodies &built = forests[entity.index];
-    built = PlacedBodies{
-        .models = meshes.models, .hidden = std::move(hidden), .bodies = {}, .origin = origin, .list = meshes.list};
+    built = PlacedBodies{.models = meshes.models,
+                         .hidden = std::move(hidden),
+                         .bodies = {},
+                         .kindNames = {},
+                         .kinds = {},
+                         .origin = origin,
+                         .list = meshes.list};
     BuildPlaced(entity, collider, built);
     StampTransform(entity);
 }
@@ -210,10 +224,17 @@ void PhysicsWorld::Impl::BuildPlaced(ECS::Entity entity, const Collider &collide
     std::vector<JPH::BodyID> standing;
     JPH::AABox bounds;
     forest.bodies.resize(list->places.size());
+    forest.kinds.resize(list->places.size());
+    for (const std::string &kind : list->kinds)
+    {
+        forest.kindNames.emplace_back(kind);
+    }
     // By number, so every machine makes the same bodies in the same order.
     for (uint32_t number = 0u; number < list->places.size(); ++number)
     {
         const Geometry::Placement &placement = list->placements[list->places[number]];
+        static_assert(Geometry::kMaxPlacementKinds <= std::numeric_limits<uint16_t>::max());
+        forest.kinds[number] = static_cast<uint16_t>(placement.kind);
         const JPH::ShapeRefC &shape = shapes[placement.kind];
         if (shape == nullptr)
         {
@@ -332,6 +353,31 @@ void PhysicsWorld::Impl::DestroyBodies(std::span<const JPH::BodyID> bodies)
     }
 }
 
+std::optional<PlacedCopy> PhysicsWorld::PlacedCopyOf(ECS::Entity entity, uint32_t number) const
+{
+    const std::unordered_map<std::uint32_t, Impl::PlacedBodies>::const_iterator found =
+        _impl->forests.find(entity.index);
+    if (_impl->SlotFor(entity) == nullptr || found == _impl->forests.end())
+    {
+        return std::nullopt;
+    }
+    const Impl::PlacedBodies &forest = found->second;
+    if (number >= forest.bodies.size() || forest.bodies[number].IsInvalid())
+    {
+        return std::nullopt;
+    }
+    const JPH::BodyLockRead lock(_impl->physicsSystem.GetBodyLockInterface(), forest.bodies[number]);
+    if (!lock.Succeeded())
+    {
+        return std::nullopt;
+    }
+    const JPH::Body &body = lock.GetBody();
+    return PlacedCopy{.position = ToGlm(body.GetPosition()),
+                      .rotation = ToGlm(body.GetRotation()),
+                      .kind = forest.kindNames[forest.kinds[number]],
+                      .size = SizeOf(*body.GetShape())};
+}
+
 void PhysicsWorld::PlacedEdges(ECS::Entity entity, const glm::dvec3 &centre, std::vector<glm::vec3> &out) const
 {
     out.clear();
@@ -356,12 +402,10 @@ void PhysicsWorld::PlacedEdges(ECS::Entity entity, const glm::dvec3 &centre, std
         }
         const JPH::Body &body = lock.GetBody();
         const JPH::Shape *shape = body.GetShape();
-        float size = 1.f;
+        const float size = SizeOf(*shape);
         if (shape->GetSubType() == JPH::EShapeSubType::Scaled)
         {
-            const JPH::ScaledShape *scaled = static_cast<const JPH::ScaledShape *>(shape);
-            size = scaled->GetScale().GetX();
-            shape = scaled->GetInnerShape();
+            shape = static_cast<const JPH::ScaledShape *>(shape)->GetInnerShape();
         }
         const glm::quat rotation = ToGlm(body.GetRotation());
         const glm::vec3 position{ToGlm(body.GetPosition()) - forest->second.origin};

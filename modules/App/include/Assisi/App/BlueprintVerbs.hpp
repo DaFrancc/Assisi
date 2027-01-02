@@ -65,6 +65,19 @@ namespace Assisi::App
 [[nodiscard]] std::optional<ECS::InstanceId> SpawnBlueprint(World &world, std::string_view source,
                                                             const ECS::Transform &placement);
 
+/// @brief Puts a real object where copy @p number of @p forest stands: hides the
+/// copy and spawns the blueprint its kind names, in the same place, turned the
+/// same way and as large.
+///
+/// @p forest has PlacedMeshes and a Placed Collider, which is what says where the
+/// copy is on a machine that draws nothing. The copy is solid until the world's
+/// next reconcile, which takes it away and builds the object together.
+///
+/// @return the object, or nothing, with the reason logged and @p forest as it
+///         was: the copy is hidden or not solid, its kind names no blueprint, or
+///         the blueprint cannot be spawned.
+[[nodiscard]] std::optional<ECS::InstanceId> SwapPlaced(World &world, ECS::Entity forest, uint32_t number);
+
 /// @brief Destroys every live member of @p instanceId and drops its table row.
 ///
 /// Scans the tag pool for the id; a member already destroyed simply is not found,

@@ -520,6 +520,28 @@ TEST_CASE("Building every body again keeps the forest")
     CHECK(forest.test.collision.listLoads == 2u);
 }
 
+TEST_CASE("A solid copy says where it stands, hidden or not, and any other number says nothing")
+{
+    ForestScene forest;
+    const std::optional<Physics::PlacedCopy> oak = forest.test.world.PlacedCopyOf(forest.forest, Number(Copy::BigOak));
+    REQUIRE(oak.has_value());
+    CHECK(oak->kind.View() == "oak");
+    CHECK(oak->size == doctest::Approx(kBigOak));
+    CHECK(glm::distance(oak->position, glm::dvec3(kPlaces[Number(Copy::BigOak)])) < 1e-5);
+    const std::optional<Physics::PlacedCopy> far = forest.test.world.PlacedCopyOf(forest.forest, Number(Copy::FarPine));
+    REQUIRE(far.has_value());
+    CHECK(far->kind.View() == "pine");
+    CHECK(far->size == doctest::Approx(1.f));
+
+    REQUIRE(ECS::HidePlaced(forest.Edit(), Number(Copy::BigOak)));
+    forest.test.world.Reconcile();
+    CHECK(forest.test.world.PlacedCopyOf(forest.forest, Number(Copy::BigOak)).has_value());
+
+    CHECK_FALSE(forest.test.world.PlacedCopyOf(forest.forest, Number(Copy::Bush)).has_value());
+    CHECK_FALSE(forest.test.world.PlacedCopyOf(forest.forest, Number(Copy::Count_)).has_value());
+    CHECK_FALSE(forest.test.world.PlacedCopyOf(AddFloor(forest.test.scene), 0u).has_value());
+}
+
 TEST_CASE("A list that changed is read again, and nothing else is built again")
 {
     ForestScene forest;
