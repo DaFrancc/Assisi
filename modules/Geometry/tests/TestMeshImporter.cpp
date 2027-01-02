@@ -994,3 +994,59 @@ TEST_CASE("ImportMesh: a negative ior is refused and named")
 
     fs::remove_all(root);
 }
+
+namespace
+{
+
+/// Imports three triangles in one mesh: two without wind around one whose _WIND
+/// attribute holds @p wind as @p type.
+std::expected<MeshData, MeshImportError> ImportWindy(const std::vector<float> &wind, std::string_view type)
+{
+    GltfFixture::GltfBuffer buffer;
+    const uint32_t position = buffer.Add(std::vector<float>{0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f},
+                                         GltfFixture::kFloat, "VEC3", R"(,"min":[0,0,0],"max":[1,1,0])");
+    const uint32_t index = buffer.Add(std::vector<uint16_t>{0, 1, 2}, GltfFixture::kUnsignedShort, "SCALAR");
+    const uint32_t windy = buffer.Add(wind, GltfFixture::kFloat, type);
+    const std::string still =
+        Assisi::Core::Format(R"({{"attributes":{{"POSITION":{}}},"indices":{}}})", position, index);
+    const fs::path root = buffer.Write(
+        "assisi_geometry_test_wind", "plant",
+        Assisi::Core::Format(R"("scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],"meshes":[{{"primitives":[{},)"
+                             R"({{"attributes":{{"POSITION":{},"_WIND":{}}},"indices":{}}},{}]}}])",
+                             still, position, windy, index, still));
+    std::expected<MeshData, MeshImportError> imported = ImportMesh("plant.gltf");
+    fs::remove_all(root);
+    return imported;
+}
+
+} // namespace
+
+TEST_CASE("ImportMesh: a _WIND attribute says how each vertex moves, and a part without one stands still")
+{
+    const std::expected<MeshData, MeshImportError> plant =
+        ImportWindy({0.f, 0.2f, 0.4f, 0.f, 1.f, 0.6f, 0.8f, 1.f, 2.f, -1.f, 0.f, 0.5f}, "VEC4");
+    REQUIRE(plant.has_value());
+    REQUIRE(plant->Vertices.size() == 9u);
+    REQUIRE(plant->Wind.size() == plant->Vertices.size());
+
+    const Assisi::Geometry::VertexWind still;
+    for (const std::size_t vertex : {0u, 1u, 2u, 6u, 7u, 8u})
+    {
+        CHECK(plant->Wind[vertex] == still);
+    }
+    CHECK(plant->Wind[3] == Assisi::Geometry::VertexWind{.Bend = 0, .Branch = 51, .Leaf = 102, .Flutter = 0});
+    CHECK(plant->Wind[4] == Assisi::Geometry::VertexWind{.Bend = 255, .Branch = 153, .Leaf = 204, .Flutter = 255});
+    // Out of range is held to the range rather than wrapped.
+    CHECK(plant->Wind[5] == Assisi::Geometry::VertexWind{.Bend = 255, .Branch = 0, .Leaf = 0, .Flutter = 128});
+}
+
+TEST_CASE("ImportMesh: a _WIND attribute of another shape is warned about and leaves the model still")
+{
+    const Assisi::Tests::LogCapture log;
+    const std::expected<MeshData, MeshImportError> plant =
+        ImportWindy({0.f, 1.f, 1.f, 0.f, 1.f, 1.f, 0.f, 1.f, 1.f}, "VEC3");
+    REQUIRE(plant.has_value());
+    CHECK(plant->Wind.empty());
+    CHECK(log.Mentions("plant.gltf"));
+    CHECK(log.Mentions("_WIND"));
+}

@@ -30,7 +30,7 @@ namespace Assisi::Geometry
 /// it, separate from the blob envelope's.
 ///
 /// Part of the mesh cooker's cache key, so bumping it re-cooks every mesh.
-inline constexpr std::uint8_t kMeshPayloadVersion = 5;
+inline constexpr std::uint8_t kMeshPayloadVersion = 6;
 
 /// @brief A cooked mesh, read back.
 struct CookedMesh

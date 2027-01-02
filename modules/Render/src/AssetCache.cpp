@@ -831,6 +831,8 @@ AssetCache::LoadAndStageMesh(AssetCache &cache, Core::AssetId id, std::uint64_t 
         imported->Indices.shrink_to_fit();
         imported->Skin.clear();
         imported->Skin.shrink_to_fit();
+        imported->Wind.clear();
+        imported->Wind.shrink_to_fit();
     }
     bundle.data = std::move(*imported);
     return bundle;
@@ -876,7 +878,8 @@ void AssetCache::OnMeshLoaded(Core::AssetId id, std::uint64_t epoch,
     // makes it resident, so HasPendingLoads / re-resolve keep treating it as pending.
     const std::size_t bytes = static_cast<std::size_t>(imported->layout.vertexCount) * sizeof(Geometry::Vertex) +
                               static_cast<std::size_t>(imported->layout.indexCount) * sizeof(uint32_t) +
-                              static_cast<std::size_t>(imported->layout.skinCount) * sizeof(Geometry::VertexSkin);
+                              static_cast<std::size_t>(imported->layout.skinCount) * sizeof(Geometry::VertexSkin) +
+                              static_cast<std::size_t>(imported->layout.windCount) * sizeof(Geometry::VertexWind);
     _pendingPublishes.push_back(PendingPublish{.isMaterial = false,
                                                .id         = id,
                                                .epoch      = epoch,

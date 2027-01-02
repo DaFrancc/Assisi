@@ -72,6 +72,11 @@ public:
         {
             _skinBase = arena.AllocateSkin(meshData.Skin, sharedList);
         }
+        _windCount = static_cast<uint32_t>(meshData.Wind.size());
+        if (_windCount > 0)
+        {
+            _windBase = arena.AllocateWind(meshData.Wind, sharedList);
+        }
 
         // Read the bounds the import worker already fit (EnsureMeshBounds) rather
         // than re-walking the vertex array here — three passes over a large mesh is
@@ -119,7 +124,7 @@ public:
     /// main-thread publish O(mesh bytes). Free-threaded — `mapBuffer` on a buffer
     /// whose previous submit has retired takes no GPU wait.
     ///
-    /// Layout: vertices at offset 0, then indices, then skins — what
+    /// Layout: vertices at offset 0, then indices, then skins, then winds — what
     /// GeometryArena::AllocateStaged expects, and what StagedLayoutOf describes.
     /// nvrhi rejects `writeBuffer` on a mappable buffer, so the fill goes through
     /// map + memcpy + unmap by necessity.
@@ -129,6 +134,7 @@ public:
         const uint64_t vertexBytes = MeshVertexBytes(meshData);
         const uint64_t indexBytes = MeshIndexBytes(meshData);
         const uint64_t skinBytes = MeshSkinBytes(meshData);
+        const uint64_t windBytes = MeshWindBytes(meshData);
         if (staging == nullptr || vertexBytes + indexBytes == 0)
         {
             return false;
@@ -152,6 +158,11 @@ public:
             std::memcpy(static_cast<std::byte *>(mapped) + vertexBytes + indexBytes, meshData.Skin.data(),
                         skinBytes);
         }
+        if (windBytes > 0)
+        {
+            std::memcpy(static_cast<std::byte *>(mapped) + vertexBytes + indexBytes + skinBytes, meshData.Wind.data(),
+                        windBytes);
+        }
         device->unmapBuffer(staging);
         return true;
     }
@@ -168,10 +179,15 @@ public:
     {
         return meshData.Skin.size() * sizeof(Geometry::VertexSkin);
     }
+    static uint64_t MeshWindBytes(const Geometry::MeshData &meshData)
+    {
+        return meshData.Wind.size() * sizeof(Geometry::VertexWind);
+    }
     /// @brief Staging-buffer size a staged upload of @p meshData needs.
     static uint64_t MeshStagingBytes(const Geometry::MeshData &meshData)
     {
-        return MeshVertexBytes(meshData) + MeshIndexBytes(meshData) + MeshSkinBytes(meshData);
+        return MeshVertexBytes(meshData) + MeshIndexBytes(meshData) + MeshSkinBytes(meshData) +
+               MeshWindBytes(meshData);
     }
     /// @brief The parts StageMeshGeometry writes for @p meshData, for the upload
     ///        that copies them out again.
@@ -179,7 +195,8 @@ public:
     {
         return GeometryArena::StagedLayout{.vertexCount = static_cast<uint32_t>(meshData.Vertices.size()),
                                            .indexCount = static_cast<uint32_t>(meshData.Indices.size()),
-                                           .skinCount = static_cast<uint32_t>(meshData.Skin.size())};
+                                           .skinCount = static_cast<uint32_t>(meshData.Skin.size()),
+                                           .windCount = static_cast<uint32_t>(meshData.Wind.size())};
     }
 
     /// @brief Upload from a staging buffer the worker already filled (see
@@ -202,6 +219,8 @@ public:
         _indexBase = range.indexBase;
         _skinBase = range.skinBase;
         _skinCount = range.skinCount;
+        _windBase = range.windBase;
+        _windCount = range.windCount;
 
         // Bounds were fit on the import worker (EnsureMeshBounds); the vertex data
         // may be gone by now, so they must already be present — unlike Upload(),
@@ -256,6 +275,11 @@ public:
     bool HasSkin() const { return _skinCount > 0 && _skinCount == _vertexCount; }
     /// @brief The mesh's first VertexSkin in the arena's skin buffer.
     uint32_t SkinBase() const { return _skinBase; }
+    /// @brief Whether the mesh says for every vertex how the wind moves it.
+    bool HasWind() const { return _windCount > 0 && _windCount == _vertexCount; }
+    /// @brief The mesh's first VertexWind in the arena's wind buffer.
+    uint32_t WindBase() const { return _windBase; }
+    nvrhi::IBuffer *WindBuffer() const { return _arena != nullptr ? _arena->WindBuffer() : nullptr; }
     nvrhi::IBuffer *SkinBuffer() const { return _arena != nullptr ? _arena->SkinBuffer() : nullptr; }
 
     /// @brief Stable, process-unique id assigned by AssetCache at upload (never
@@ -311,6 +335,8 @@ private:
     uint32_t _vertexCount = 0;
     uint32_t _skinBase = 0;               ///< Into the arena's skin buffer, in VertexSkins.
     uint32_t _skinCount = 0;
+    uint32_t _windBase = 0;               ///< Into the arena's wind buffer, in VertexWinds.
+    uint32_t _windCount = 0;
     uint32_t _id = 0;             ///< Assigned by AssetCache; 0 until then.
     Geometry::BoundingSphere _localBounds;
     Geometry::Aabb _localAabb;

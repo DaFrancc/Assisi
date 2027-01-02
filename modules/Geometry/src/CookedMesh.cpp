@@ -200,6 +200,38 @@ bool ReadSkin(Core::BitReader &reader, MeshData &mesh)
     return !reader.Failed();
 }
 
+void WriteWind(Core::BitWriter &writer, const MeshData &mesh)
+{
+    writer.WriteVarUInt32(static_cast<std::uint32_t>(mesh.Wind.size()));
+    for (const VertexWind &wind : mesh.Wind)
+    {
+        writer.WriteUInt8(wind.Bend);
+        writer.WriteUInt8(wind.Branch);
+        writer.WriteUInt8(wind.Leaf);
+        writer.WriteUInt8(wind.Flutter);
+    }
+}
+
+/// Reads what WriteWind wrote. Whether there is one for each vertex is
+/// ValidateMesh's to decide.
+bool ReadWind(Core::BitReader &reader, MeshData &mesh)
+{
+    std::uint32_t count = 0;
+    if (!ReadCount(reader, sizeof(VertexWind), count))
+    {
+        return false;
+    }
+    mesh.Wind.resize(count);
+    for (VertexWind &wind : mesh.Wind)
+    {
+        wind.Bend    = reader.ReadUInt8();
+        wind.Branch  = reader.ReadUInt8();
+        wind.Leaf    = reader.ReadUInt8();
+        wind.Flutter = reader.ReadUInt8();
+    }
+    return !reader.Failed();
+}
+
 void WriteCollision(Core::BitWriter &writer, const CollisionData &collision)
 {
     writer.WriteVarUInt32(static_cast<std::uint32_t>(collision.points.size()));
@@ -305,6 +337,7 @@ void WriteCookedMesh(Core::BitWriter &writer, const MeshData &mesh, std::span<co
         writer.WriteFloat(vertex.Tangent.w);
     }
     WriteSkin(writer, mesh);
+    WriteWind(writer, mesh);
 
     writer.WriteVarUInt32(static_cast<std::uint32_t>(mesh.Indices.size()));
     for (const std::uint32_t index : mesh.Indices)
@@ -384,7 +417,7 @@ std::expected<CookedMesh, CookedMeshError> ReadCookedMesh(std::span<const std::b
         vertex.Tangent.z            = reader.ReadFloat();
         vertex.Tangent.w            = reader.ReadFloat();
     }
-    if (reader.Failed() || !ReadSkin(reader, mesh))
+    if (reader.Failed() || !ReadSkin(reader, mesh) || !ReadWind(reader, mesh))
     {
         return std::unexpected(CookedMeshError::Truncated);
     }

@@ -136,6 +136,8 @@ std::string_view ToString(MeshValidationError error) noexcept
         return "has LODs that do not tile the submesh array in order";
     case MeshValidationError::LodThresholdNotDescending:
         return "has authored LOD screen sizes that do not fall across the chain";
+    case MeshValidationError::WindSizeMismatch:
+        return "has a wind array that is not one entry per vertex";
     case MeshValidationError::SkinSizeMismatch:
         return "has a skin array that is not one entry per vertex";
     case MeshValidationError::SkinWithoutSkeleton:
@@ -262,6 +264,10 @@ std::expected<void, MeshValidationError> ValidateMesh(const MeshData &mesh)
         haveAuthored      = true;
     }
 
+    if (!mesh.Wind.empty() && mesh.Wind.size() != mesh.Vertices.size())
+    {
+        return std::unexpected(MeshValidationError::WindSizeMismatch);
+    }
     return ValidateSkin(mesh);
 }
 

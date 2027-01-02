@@ -203,6 +203,37 @@ TEST_CASE("A cooked skinned mesh reads back with its skin and skeleton")
     }
 }
 
+TEST_CASE("A cooked mesh reads back with its wind")
+{
+    Geometry::MeshData source = TwoLodQuad();
+    for (std::uint8_t i = 0; i < source.Vertices.size(); ++i)
+    {
+        source.Wind.push_back(Geometry::VertexWind{.Bend = i,
+                                                   .Branch = static_cast<std::uint8_t>(i + 50u),
+                                                   .Leaf = static_cast<std::uint8_t>(i + 100u),
+                                                   .Flutter = static_cast<std::uint8_t>(255u - i)});
+    }
+
+    const std::vector<std::byte> bytes = Cook(source);
+    const std::expected<Geometry::CookedMesh, Geometry::CookedMeshError> read = Geometry::ReadCookedMesh(bytes);
+    REQUIRE(read.has_value());
+    CHECK(read->mesh.Wind == source.Wind);
+
+    for (std::size_t length = 0; length < bytes.size(); ++length)
+    {
+        CAPTURE(length);
+        CHECK_FALSE(Geometry::ReadCookedMesh(std::span(bytes.data(), length)).has_value());
+    }
+}
+
+TEST_CASE("A mesh the wind does not move reads back with no wind")
+{
+    const std::expected<Geometry::CookedMesh, Geometry::CookedMeshError> read =
+        Geometry::ReadCookedMesh(Cook(TwoLodQuad()));
+    REQUIRE(read.has_value());
+    CHECK(read->mesh.Wind.empty());
+}
+
 TEST_CASE("A static mesh reads back with no skin and no skeleton")
 {
     const std::expected<Geometry::CookedMesh, Geometry::CookedMeshError> read =

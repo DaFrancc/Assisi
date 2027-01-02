@@ -318,19 +318,23 @@ TEST_CASE("SplitSharpSmoothing gives a split vertex the joints of the one it cam
 {
     MeshData cone = AveragedCone();
     cone.Skin.resize(cone.Vertices.size());
+    cone.Wind.resize(cone.Vertices.size());
     for (std::size_t vertex = 0; vertex < cone.Skin.size(); ++vertex)
     {
         cone.Skin[vertex].Joints = glm::uvec4(static_cast<uint32_t>(vertex), 0u, 0u, 0u);
+        cone.Wind[vertex].Bend = static_cast<std::uint8_t>(vertex);
     }
     const std::vector<glm::vec3> before = CornerPositions(cone);
     const MeshData original = cone;
 
     SplitSharpSmoothing(cone);
     REQUIRE(cone.Skin.size() == cone.Vertices.size());
+    REQUIRE(cone.Wind.size() == cone.Vertices.size());
     for (std::size_t index = 0; index < cone.Indices.size(); ++index)
     {
         // The corner's joint is still the one its original vertex was bound to.
         CHECK(cone.Skin[cone.Indices[index]].Joints[0] == original.Skin[original.Indices[index]].Joints[0]);
+        CHECK(cone.Wind[cone.Indices[index]] == original.Wind[original.Indices[index]]);
     }
     CHECK(CornerPositions(cone) == before);
 }

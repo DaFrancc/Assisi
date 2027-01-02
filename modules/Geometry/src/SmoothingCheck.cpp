@@ -267,6 +267,10 @@ std::size_t SplitSharpSmoothing(MeshData &mesh)
                 {
                     mesh.Skin.push_back(mesh.Skin[original]);
                 }
+                if (!mesh.Wind.empty())
+                {
+                    mesh.Wind.push_back(mesh.Wind[original]);
+                }
                 found = given.emplace(key, static_cast<std::uint32_t>(mesh.Vertices.size() - 1)).first;
             }
             mesh.Indices[triangle * kCorners + corner] = found->second;
