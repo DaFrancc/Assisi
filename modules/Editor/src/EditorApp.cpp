@@ -29,7 +29,6 @@
 #include <Assisi/Editor/TextureFile.hpp>
 #include <Assisi/Geometry/AssetImport.hpp>
 #include <Assisi/Geometry/DefaultMeshes.hpp>
-#include <Assisi/Geometry/Heightmap.hpp>
 #include <Assisi/Render/GpuMarker.hpp>
 #include <Assisi/Render/RenderSystem.hpp>
 #include <Assisi/Render/Vulkan/VulkanContext.hpp>
@@ -1099,7 +1098,8 @@ void EditorApp::OnRender(Assisi::Render::RenderFrame &frame)
         ASSISI_PROFILE_SCOPE("physics-reconcile");
         if (!IsEditingGround())
         {
-            _physics->Reconcile();
+            // Ground is built on a worker, so the editor does not stop for it.
+            _physics->Reconcile(&Jobs());
         }
     }
 
@@ -1338,14 +1338,15 @@ void EditorApp::ReloadEditedSources(float dt)
         const std::optional<std::string> path = _assetDatabase.PathFor(id);
         Assisi::Core::Log::Info("Editor: '{}' changed; loading it again.", path.value_or(id.ToString()));
         GetAssets().Forget(id);
-        const std::optional<std::string> kind = _assetDatabase.KindNameOf(id);
-        _isCollisionOutdated = _isCollisionOutdated || kind == Assisi::Geometry::kHeightmapKindName ||
-                               kind == Assisi::Geometry::kPlacementListKindName;
+        _editedSources.push_back(id);
     }
-    if (_isCollisionOutdated && _physics != nullptr && _playState == PlayState::Editing)
+    if (_physics != nullptr && _playState == PlayState::Editing)
     {
-        _physics->InvalidateCollisionAssets();
-        _isCollisionOutdated = false;
+        for (const Assisi::Core::AssetId id : _editedSources)
+        {
+            _physics->ReloadCollisionAsset(id);
+        }
+        _editedSources.clear();
     }
 }
 

@@ -33,6 +33,11 @@
 #include <utility>
 #include <vector>
 
+namespace Assisi::Core
+{
+class JobSystem;
+}
+
 namespace Assisi::Physics
 {
 
@@ -342,7 +347,12 @@ public:
     /// Update() calls this first. Call it yourself when the scene changed and no
     /// step is coming: a loader that wants bodies in place before the world is
     /// handed over, or an editor that is not simulating but still casts rays.
-    void Reconcile();
+    ///
+    /// Building large ground takes most of a second. Given @p groundJobs, that
+    /// happens on a worker: ground that changed stays as it was, and new ground
+    /// is missing, until a later reconcile finds it built. Any reconcile without
+    /// it, and so every Update(), waits for ground still being built.
+    void Reconcile(Core::JobSystem *groundJobs = nullptr);
 
     /// @brief Drops every body and character and builds them again from the scene.
     ///
@@ -714,6 +724,11 @@ public:
     /// after a model's file changed; not for use while simulating, since it is
     /// a Rebuild().
     void InvalidateCollisionAssets();
+
+    /// @brief Has the next reconcile read the heightmap or placement list @p id
+    /// again and build what is made of it, leaving every other body alone. For
+    /// the editor, after that file changed. Nothing here uses it: no effect.
+    void ReloadCollisionAsset(Core::AssetId id);
 
     // --- Characters -----------------------------------------------------------
     //

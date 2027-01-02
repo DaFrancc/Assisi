@@ -344,6 +344,9 @@ PhysicsWorld::~PhysicsWorld()
     // before the PhysicsSystem those bodies live in. Impl's members are then
     // destroyed in reverse declaration order, releasing the shared runtime last.
     _impl->DestroyAll();
+    // A worker building ground reads through the collision source, which may go
+    // as soon as this world has.
+    _impl->CollectBuiltGround();
     _impl.reset();
 }
 
@@ -461,10 +464,12 @@ void PhysicsWorld::Impl::Follow(std::uint32_t index)
 // Stepping
 // ---------------------------------------------------------------------------
 
-void PhysicsWorld::Reconcile()
+void PhysicsWorld::Reconcile(Core::JobSystem *groundJobs)
 {
     ASSISI_ASSERT(!_impl->stepping, "PhysicsWorld::Reconcile called while the world is stepping");
+    _impl->groundJobs = groundJobs;
     _impl->ReconcileScene(0.f);
+    _impl->groundJobs = nullptr;
 }
 
 void PhysicsWorld::Rebuild()

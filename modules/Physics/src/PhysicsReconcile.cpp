@@ -164,6 +164,8 @@ void PhysicsWorld::Impl::ReconcileScene(float stepTime)
     // gained, edited or lost retune it in place.
     scratchChanged.clear();
     scratchChanged.insert(scratchChanged.end(), scratchRemoved.begin(), scratchRemoved.end());
+    CollectBuiltGround();
+    AppendOutdated(scratchChanged);
     scene.ChangedSince<Collider>(changeCursor, scratchChanged);
     scene.ChangedSince<ECS::Terrain>(changeCursor, scratchChanged);
     scene.ChangedSince<ECS::PlacedMeshes>(changeCursor, scratchChanged);

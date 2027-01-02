@@ -516,8 +516,31 @@ void PhysicsWorld::InvalidateCollisionAssets()
     _impl->models.clear();
     _impl->cooked.clear();
     _impl->outlines.clear();
+    _impl->CollectBuiltGround();
     _impl->terrains.clear();
     Rebuild();
+}
+
+void PhysicsWorld::ReloadCollisionAsset(Core::AssetId id)
+{
+    ASSISI_ASSERT(!_impl->stepping, "PhysicsWorld::ReloadCollisionAsset called while the world is stepping");
+    for (TerrainShape &terrain : _impl->terrains)
+    {
+        if (terrain.key.heightmap == id)
+        {
+            terrain.isOutdated = true;
+            _impl->groundChanged = true;
+        }
+    }
+    for (std::pair<const std::uint32_t, Impl::PlacedBodies> &forest : _impl->forests)
+    {
+        if (forest.second.list == id)
+        {
+            // Names no list, so it matches none and is built again.
+            forest.second.list = Core::AssetId{};
+            _impl->outdatedForests.push_back(ECS::Entity{forest.first, _impl->slots[forest.first].generation});
+        }
+    }
 }
 
 } // namespace Assisi::Physics

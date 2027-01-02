@@ -6,6 +6,7 @@
 
 #include "PhysicsInternal.hpp"
 
+#include <Assisi/Core/JobSystem.hpp>
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/ECS/Scene.hpp>
 #include <Assisi/ECS/Terrain.hpp>
@@ -18,10 +19,14 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <future>
+#include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace Assisi::Physics
@@ -101,6 +106,33 @@ JPH::ShapeSettings::ShapeResult BuildGround(const Geometry::Heightmap &heightmap
     return tiles.Create();
 }
 
+/// The ground of @p key, with the heights @p collision reads for it.
+BuiltGround GroundOf(const CollisionSource &collision, const TerrainShapeKey &key)
+{
+    const std::optional<Geometry::Heightmap> heightmap = collision.LoadHeightmap(key.heightmap);
+    if (!heightmap.has_value())
+    {
+        return BuiltGround{};
+    }
+    const JPH::ShapeSettings::ShapeResult built = BuildGround(*heightmap, key.extent);
+    if (built.HasError())
+    {
+        Core::Log::Warn("PhysicsWorld: heightmap {} cannot be built ({}); ground made of it is left out.",
+                        key.heightmap.ToString(), built.GetError().c_str());
+        return BuiltGround{};
+    }
+    return BuiltGround{.shape = built.Get(), .spacing = key.extent.width / static_cast<float>(heightmap->size - 1u)};
+}
+
+/// The same, on a worker of @p jobs. @p collision must outlive the build.
+std::future<BuiltGround> BuildInBackground(Core::JobSystem &jobs, const CollisionSource &collision,
+                                           const TerrainShapeKey &key)
+{
+    const std::shared_ptr<std::promise<BuiltGround>> promise = std::make_shared<std::promise<BuiltGround>>();
+    jobs.Run(Core::Pool::Worker, [promise, &collision, key]() { promise->set_value(GroundOf(collision, key)); });
+    return promise->get_future();
+}
+
 /// Whether the edge from @p from to @p to is one to draw. The two triangles that
 /// share an edge run along it opposite ways, so one way is every edge once.
 bool RunsForward(const JPH::Float3 &from, const JPH::Float3 &to)
@@ -155,37 +187,82 @@ JPH::ShapeRefC PhysicsWorld::Impl::TerrainShapeFor(ECS::Entity entity) const
     }
 
     const TerrainShapeKey key{.heightmap = terrain->heightmap, .extent = ECS::ExtentOf(*terrain)};
-    for (const TerrainShape &built : terrains)
+    const BodySlot *held = SlotFor(entity);
+    const JPH::ShapeRefC standing = held != nullptr && held->collider.shape == ColliderShape::Terrain
+                                        ? physicsSystem.GetBodyInterface().GetShape(held->body)
+                                        : JPH::ShapeRefC{};
+    for (const TerrainShape &known : terrains)
     {
-        // A heightmap that gave no ground gives none at any size.
-        if (built.key == key || (built.shape == nullptr && built.key.heightmap == key.heightmap))
+        if (known.isOutdated)
         {
-            return built.shape;
+            continue;
+        }
+        if (known.building.valid())
+        {
+            if (known.key == key)
+            {
+                return standing;
+            }
+            continue;
+        }
+        // A heightmap that gave no ground gives none at any size.
+        if (known.key == key || (known.ground.shape == nullptr && known.key.heightmap == key.heightmap))
+        {
+            return known.ground.shape;
         }
     }
 
     // A large map's shape takes tens of megabytes, and dragging a Terrain's
     // width makes one after another, so those nothing stands on are let go.
     std::erase_if(terrains,
-                  [](const TerrainShape &built) { return built.shape != nullptr && built.shape->GetRefCount() == 1u; });
+                  [](const TerrainShape &known)
+                  {
+                      const JPH::ShapeRefC &shape = known.ground.shape;
+                      const bool unused = shape == nullptr ? known.isOutdated : shape->GetRefCount() == 1u;
+                      return unused && !known.building.valid();
+                  });
 
-    TerrainShape &ground = terrains.emplace_back(key, JPH::ShapeRefC{});
-    if (const std::optional<Geometry::Heightmap> heightmap = collision.LoadHeightmap(key.heightmap);
-        heightmap.has_value())
+    TerrainShape &added = terrains.emplace_back();
+    added.key = key;
+    if (groundJobs != nullptr)
     {
-        const JPH::ShapeSettings::ShapeResult built = BuildGround(*heightmap, key.extent);
-        if (built.HasError())
+        added.building = BuildInBackground(*groundJobs, collision, key);
+        return standing;
+    }
+    added.ground = GroundOf(collision, key);
+    return added.ground.shape;
+}
+
+void PhysicsWorld::Impl::CollectBuiltGround()
+{
+    for (TerrainShape &terrain : terrains)
+    {
+        if (!terrain.building.valid() ||
+            (groundJobs != nullptr && terrain.building.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
         {
-            Core::Log::Warn("PhysicsWorld: heightmap {} cannot be built ({}); ground made of it is left out.",
-                            key.heightmap.ToString(), built.GetError().c_str());
+            continue;
         }
-        else
+        terrain.ground = terrain.building.get();
+        groundChanged = true;
+    }
+}
+
+void PhysicsWorld::Impl::AppendOutdated(std::vector<ECS::Entity> &out)
+{
+    out.insert(out.end(), outdatedForests.begin(), outdatedForests.end());
+    outdatedForests.clear();
+    if (!groundChanged)
+    {
+        return;
+    }
+    groundChanged = false;
+    for (const auto &[entity, terrain, collider] : std::as_const(scene).Query<ECS::Terrain, Collider>())
+    {
+        if (collider.shape == ColliderShape::Terrain)
         {
-            ground.shape = built.Get();
-            ground.spacing = key.extent.width / static_cast<float>(heightmap->size - 1u);
+            out.push_back(entity);
         }
     }
-    return ground.shape;
 }
 
 void PhysicsWorld::TerrainEdges(ECS::Entity entity, const glm::dvec3 &centre, std::vector<glm::vec3> &out) const
@@ -200,8 +277,8 @@ void PhysicsWorld::TerrainEdges(ECS::Entity entity, const glm::dvec3 &centre, st
     // for a reconcile.
     const JPH::BodyInterface &bodies = _impl->physicsSystem.GetBodyInterface();
     const JPH::ShapeRefC shape = bodies.GetShape(slot->body);
-    const std::vector<TerrainShape>::const_iterator ground =
-        std::ranges::find_if(_impl->terrains, [&shape](const TerrainShape &built) { return built.shape == shape; });
+    const std::vector<TerrainShape>::const_iterator ground = std::ranges::find_if(
+        _impl->terrains, [&shape](const TerrainShape &built) { return built.ground.shape == shape; });
     if (shape == nullptr || ground == _impl->terrains.end())
     {
         return;
@@ -209,15 +286,15 @@ void PhysicsWorld::TerrainEdges(ECS::Entity entity, const glm::dvec3 &centre, st
 
     // The shape's origin is the entity's place, so everything is measured from
     // there.
-    const float reach = kOutlineReach * ground->spacing;
+    const float reach = kOutlineReach * ground->ground.spacing;
     const glm::vec3 place{centre - ToGlm(bodies.GetPosition(slot->body))};
-    const JPH::AABox bounds = ground->shape->GetLocalBounds();
+    const JPH::AABox bounds = shape->GetLocalBounds();
     const JPH::AABox near(JPH::Vec3(place.x - reach, bounds.mMin.GetY(), place.z - reach),
                           JPH::Vec3(place.x + reach, bounds.mMax.GetY(), place.z + reach));
 
     JPH::AllHitCollisionCollector<JPH::TransformedShapeCollector> tiles;
-    ground->shape->CollectTransformedShapes(near, JPH::Vec3::sZero(), JPH::Quat::sIdentity(),
-                                            JPH::Vec3::sReplicate(1.f), {}, tiles, {});
+    shape->CollectTransformedShapes(near, JPH::Vec3::sZero(), JPH::Quat::sIdentity(), JPH::Vec3::sReplicate(1.f), {},
+                                    tiles, {});
     for (const JPH::TransformedShape &tile : tiles.mHits)
     {
         AppendEdges(tile, near, out);

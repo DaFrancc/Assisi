@@ -520,6 +520,35 @@ TEST_CASE("Building every body again keeps the forest")
     CHECK(forest.test.collision.listLoads == 2u);
 }
 
+TEST_CASE("A list that changed is read again, and nothing else is built again")
+{
+    ForestScene forest;
+    TestScene &test = forest.test;
+    (void)AddFloor(test.scene);
+    const ECS::Entity box = AddBody(test.scene, {-5.0, 0.5, 0.0}, Box(glm::vec3(0.4f), false));
+    Step(test.world, kSettleSteps);
+    REQUIRE_FALSE(test.world.IsBodyActive(box));
+    REQUIRE(ECS::HidePlaced(forest.Edit(), Number(Copy::BigOak)));
+
+    test.collision.AddList(
+        kList, *Geometry::MakePlacementList({"pine"}, {At(Copy::BigOak, Kind::Pine), At(Copy::Pine, Kind::Pine)}));
+    test.world.Reconcile();
+    CHECK(RayAt(test.world, Copy::FarPine).has_value());
+    test.world.ReloadCollisionAsset(kList);
+    test.world.Reconcile();
+    CHECK_FALSE(RayAt(test.world, Copy::FarPine).has_value());
+    const std::optional<Physics::QueryHit> hit = RayAt(test.world, Copy::Pine);
+    REQUIRE(hit.has_value());
+    CHECK(hit->placed == 1u);
+    CHECK(test.collision.listLoads == 2u);
+    CHECK(test.collision.loads == 2u);
+    CHECK_FALSE(test.world.IsBodyActive(box));
+
+    test.world.ReloadCollisionAsset(kOtherList);
+    test.world.Reconcile();
+    CHECK(test.collision.listLoads == 2u);
+}
+
 TEST_CASE("A forest on the Trigger channel reports what enters a copy and stops nothing")
 {
     Physics::Collider collider = PlacedCollider();

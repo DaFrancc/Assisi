@@ -58,6 +58,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <future>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -596,15 +597,27 @@ struct TerrainShapeKey
     friend bool operator==(const TerrainShapeKey &, const TerrainShapeKey &) = default;
 };
 
-struct TerrainShape
+/// Ground built from a heightmap.
+struct BuiltGround
 {
-    TerrainShapeKey key;
-
     /// Null when the heightmap could not be read or built from.
     JPH::ShapeRefC shape;
 
     /// Metres from one height to the next.
     float spacing = 0.f;
+};
+
+struct TerrainShape
+{
+    TerrainShapeKey key;
+    BuiltGround ground;
+
+    /// Valid while a worker builds `ground`.
+    std::future<BuiltGround> building;
+
+    /// Whether its heightmap changed since. Kept for the bodies that still have
+    /// it, and given to no other.
+    bool isOutdated = false;
 };
 
 /// A point and two perpendicular directions: one end of a joint. The point is a
@@ -724,10 +737,29 @@ struct PhysicsWorld::Impl
     /// its own copy of them.
     mutable std::vector<TerrainShape> terrains;
 
+    /// What builds ground during this reconcile. Null builds it on the spot.
+    Core::JobSystem *groundJobs = nullptr;
+
+    /// Whether ground was finished or outdated since the last reconcile, so each
+    /// Terrain has to be looked at again.
+    bool groundChanged = false;
+
+    /// Forests whose list changed since the last reconcile.
+    std::vector<ECS::Entity> outdatedForests;
+
     /// The ground of @p entity's Terrain, built on first use and shared by every
     /// Terrain of the same heightmap and size. Null when it has no Terrain, or
     /// that names no heightmap or one that cannot be read; the reason is logged.
+    /// While a worker builds it, the ground @p entity has now, if any.
     JPH::ShapeRefC TerrainShapeFor(ECS::Entity entity) const;
+
+    /// Takes the ground workers have finished, waiting for the rest when this
+    /// reconcile has no `groundJobs`.
+    void CollectBuiltGround();
+
+    /// Appends to @p out each entity whose ground or list has to be looked at
+    /// again though none of its components changed.
+    void AppendOutdated(std::vector<ECS::Entity> &out);
 
     /// Whether @p entity stands still, as a Terrain or a Placed collider must.
     /// Logs an error when it does not.

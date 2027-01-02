@@ -1738,10 +1738,9 @@ class EditorApp : public Assisi::App::Application
     static constexpr float kSourcePollSeconds = 0.5f;
     float _sinceSourcePoll = 0.f;
 
-    // Whether a file that says what is solid was edited since the bodies were
-    // built. Building them again undoes a simulation in progress, so it waits for
-    // play to stop.
-    bool _isCollisionOutdated = false;
+    // Files physics has still to read again. They wait while playing: ground and
+    // trees that changed under a game would spoil it.
+    std::vector<Assisi::Core::AssetId> _editedSources;
 
     // Mesh assets (by virtual path) the last reconcile left stale: their glTF
     // source changed in a way the conservative classifier couldn't auto-resolve.
