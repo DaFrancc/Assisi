@@ -40,11 +40,47 @@ Open `levels/WaterCheck.alvl`. Select the `Wind` entity: `speed` is 10.
 | `speed` | The wind's speed in metres per second, from `0` to `40`. A breeze is about 5, a gale about 20. |
 | `bearingDegrees` | The compass bearing the wind blows **toward**: `0` is north, `90` east. |
 | `gustFactor` | How much stronger the strongest gusts are than `speed`, from `1` to `3`. The default `1.5` gusts to half as fast again and lulls to half as fast; `1` is a steady wind. |
+| `wanders` | Turn it on for a wind that slowly turns and changes in strength by itself. See [Let the wind change by itself](#let-the-wind-change-by-itself). |
+| `wanderDegrees` | How far it may turn to either side of `bearingDegrees`, from `0` to `180`. The default is `30`. |
+| `wanderMinSpeed`, `wanderMaxSpeed` | The slowest and the fastest it may blow, in metres per second, from `0` to `40`. The defaults are `5` and `11`. While `wanders` is on, they replace `speed`. |
+| `wanderSeed` | Any whole number. Two levels with the same settings and different seeds turn and change at different moments. |
 
 `speed` means the same thing as a weather forecast's wind speed: the average
 over ten minutes, 10 metres above the ground. A forecast gives the bearing the
 wind blows **from**, so add or take away 180 to use one: a wind "from the
 west" blows toward `90`.
+
+## Let the wind change by itself
+
+By default, the wind blows as you set it for as long as the level runs. Real
+wind turns, freshens and drops over minutes. To get that:
+
+1. Open `levels/WaterCheck.alvl` and select the `Wind` entity.
+2. Tick `wanders`. The fields below it stop being grey, and `speed` turns grey:
+   the wind now blows between `wanderMinSpeed` and `wanderMaxSpeed`.
+3. Watch the sea for a few minutes. Its waves turn with the wind, and grow and
+   shrink as it freshens and drops. The clouds turn too.
+
+It changes slowly and never jumps: it takes about two minutes to go from one
+direction to the next. Its changes repeat after about an hour.
+
+Pick the two speeds to suit the weather:
+
+| Weather | `wanderMinSpeed` | `wanderMaxSpeed` |
+|---|---|---|
+| A calm, sunny day | `1` | `4` |
+| A breezy day | `5` | `11` |
+| A storm | `15` | `25` |
+
+Gusts come on top: with the default `gustFactor` of `1.5`, a wind of `4` gusts to
+`6`. Lower `gustFactor` for a calmer day.
+
+Set `wanderDegrees` to `0` for a wind that only changes in strength, or give both
+speeds the same number for one that only turns.
+
+In a multiplayer session, every player has the same wind at the same moment,
+even one who joined late. Its changes aren't sent over the network: each machine
+works them out from the time.
 
 ## Gusts
 
@@ -141,9 +177,11 @@ every frame would cost more than drawing the forest.
   log says so.
 - **The gusts are the same size everywhere.** They don't change behind a hill
   or a wood.
-- **Changing the wind during play makes the sea's waves jump.** How big the
-  wave patterns are depends on the wind, so a new speed lays them out again.
-  Set the wind when the level loads.
+- **Setting the wind during play makes the waves and the gusts jump.** Both are
+  laid out for the speeds and the bearing you set, so new ones lay them out
+  again. Set the wind when the level loads, and let it change with `wanders`,
+  which doesn't make them jump. The clouds never jump, but a player who joins
+  after you set the wind sees them in another place.
 - **Flat pictures don't sway.** A tree far enough off to be drawn as its
   [picture](rendering-placed-meshes.md#far-copies-are-flat-pictures) stands still.
 - **It's only what you see.** A tree's collision stays where the tree stands in

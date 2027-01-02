@@ -411,7 +411,9 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
         Core::Log::Warn("SceneRenderer: more than one Fog in the scene; the first found is used.");
     }
     _severalFogsWarned = fog.several;
-    const bool severalWinds = ResolveWind(scene).count > 1;
+    const WindResolution resolvedWind = ResolveWind(scene);
+    const WindNow wind = WindAt(resolvedWind.wind, _waterSeconds);
+    const bool severalWinds = resolvedWind.count > 1;
     if (severalWinds && !_severalWindsWarned)
     {
         Core::Log::Warn("SceneRenderer: more than one Wind in the scene; the first found is used.");
@@ -507,8 +509,7 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
     _shadowDepthRenderer.BeginFrame(Math::TranslationOf(cameraInShadow));
 
     PrepareTerrain(frame.commandList, scene, projection * view, camera);
-    const Render::SwayView sway =
-        Render::MakeSwayView(GustsOf(ResolveWind(scene).wind), _settings.sway, _viewOrigin, _waterSeconds);
+    const Render::SwayView sway = Render::MakeSwayView(GustsOf(wind), _settings.sway, _viewOrigin, _waterSeconds);
     PreparePlaced(frame.commandList, scene, camera);
     _placedFrame.sway = sway;
 
@@ -518,8 +519,10 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
     {
         ASSISI_PROFILE_SCOPE("water-gather");
         const Render::Frustum frustum = Render::Frustum::FromViewProjection(projection * view);
-        GatherWater(scene, WaterGatherView{.camera = _viewOrigin, .frustum = &frustum, .drawDistance = camera.farZ},
-                    _waterFrame);
+        GatherWater(
+            scene,
+            WaterGatherView{.wind = wind, .camera = _viewOrigin, .frustum = &frustum, .drawDistance = camera.farZ},
+            _waterFrame);
     }
     const bool waterReadsDistance = _settings.waterEnabled && !_waterFrame.bodies.empty();
 
@@ -561,6 +564,7 @@ void SceneRenderer::Render(const Render::RenderFrame &frame, ECS::Scene &scene, 
         .casterInvalidations = _casterInvalidations,
         .water = &_waterFrame,
         .waterSeconds = _waterSeconds,
+        .wind = wind,
         .terrain = &_terrainFrame,
         .placed = &_placedFrame,
         .windData = _placedAssets.models != nullptr ? _placedAssets.models->WindBuffer() : nullptr,
@@ -795,6 +799,9 @@ void SceneRenderer::OnSceneReplaced()
 
     // The water's wave textures are kept by entity too.
     _graph->passes.waterWaves.renderer.Release();
+
+    // The new level's wind never blew the old one's clouds.
+    _graph->passes.cloudMap.ForgetMotion();
 
     // Reset rather than carried, because the incoming scene's clock starts its own
     // count and a serial that happened to match would skip the very Forget the

@@ -35,7 +35,7 @@ constexpr size_t kMinNodeCapacity = 256u;
 static_assert(sizeof(WaterSpectrumConstants) == 128u,
               "Must match water_spectrum.comp's push constants, and stay within the 128 bytes Vulkan guarantees.");
 static_assert(sizeof(WaterRowConstants) == 24u, "Must match water_fft_rows.comp's push constants.");
-static_assert(sizeof(WaterDrawConstants) == 288u, "Must match water/surface.glsl's WaterConstants.");
+static_assert(sizeof(WaterDrawConstants) == 304u, "Must match water/surface.glsl's WaterConstants.");
 static_assert(sizeof(WaterNode) == 16u, "Must match water/surface.glsl's WaterNode.");
 
 nvrhi::TextureHandle MakeWaveTexture(nvrhi::IDevice *device, nvrhi::Format format, uint32_t mips, const char *name)
@@ -72,7 +72,7 @@ glm::vec4 ShapeOf(const WaveSpectrum &spectrum)
 } // namespace
 
 WaterDrawConstants MakeWaterDrawConstants(const WaterBody &body, const CascadeShares &shares, const Gusts &gusts,
-                                          glm::dvec3 camera, double seconds)
+                                          glm::dvec3 camera)
 {
     WaterDrawConstants constants;
     const glm::dvec2 cameraAcross(camera.x, camera.z);
@@ -139,7 +139,7 @@ WaterDrawConstants MakeWaterDrawConstants(const WaterBody &body, const CascadeSh
         shown[c] = visibleSlopes || visibleHeight ? 1.0f : 0.0f;
     }
     constants.shown = PerCascade(shown);
-    constants.gusts = MakeGustConstants(gusts, camera, seconds);
+    constants.gusts = MakeGustConstants(gusts, camera);
     return constants;
 }
 
@@ -519,8 +519,7 @@ void WaterRenderer::Draw(const RenderFrame &target, const WaterFrame &frame, con
             continue;
         }
 
-        const WaterDrawConstants constants =
-            MakeWaterDrawConstants(body, field.shares, frame.gusts, view.camera, view.seconds);
+        const WaterDrawConstants constants = MakeWaterDrawConstants(body, field.shares, frame.gusts, view.camera);
         commandList->writeBuffer(_constants, &constants, sizeof(constants));
 
         nvrhi::GraphicsState state;

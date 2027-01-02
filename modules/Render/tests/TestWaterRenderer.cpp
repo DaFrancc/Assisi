@@ -6,6 +6,8 @@
 #include <Assisi/Render/WaterFrame.hpp>
 #include <Assisi/Render/WaterRenderer.hpp>
 
+#include "GustsTesting.hpp"
+
 #include <cmath>
 
 using namespace Assisi::Render;
@@ -31,7 +33,7 @@ WaterBody Sea()
 /// caches them.
 WaterDrawConstants DrawConstants(const WaterBody &body, const Gusts &gusts, glm::dvec3 camera, double seconds)
 {
-    return MakeWaterDrawConstants(body, ShareCascades(body.waves, body.cascades), gusts, camera, seconds);
+    return MakeWaterDrawConstants(body, ShareCascades(body.waves, body.cascades), After(gusts, seconds), camera);
 }
 
 } // namespace
@@ -87,9 +89,10 @@ TEST_CASE("The surface's constants place the waves and the body as the camera se
     CHECK(constants.wind.w == doctest::Approx(1.0f));
     CHECK(constants.ripples.x == doctest::Approx(1.0f));
     // The gusts are found around the camera.
-    const GustConstants expected = MakeGustConstants(gusts, camera, 1234.5);
+    const GustConstants expected = MakeGustConstants(After(gusts, 1234.5), camera);
     CHECK(constants.gusts.cell == expected.cell);
     CHECK(constants.gusts.wind == expected.wind);
+    CHECK(constants.gusts.lengthwise == expected.lengthwise);
 
     // A lake's rectangle is measured from the camera in its own frame.
     WaterBody lake = Sea();

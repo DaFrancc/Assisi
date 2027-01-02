@@ -26,7 +26,6 @@
 #include <Assisi/Render/Clouds.hpp>
 #include <Assisi/Render/Fog.hpp>
 #include <Assisi/Render/Sky.hpp>
-#include <Assisi/Runtime/WindComponents.hpp>
 
 #include <array>
 #include <cstddef>
@@ -273,8 +272,9 @@ enum class CloudPreset : std::uint8_t
 /// this component a level has no clouds and pays nothing for them.
 ///
 /// The level's Wind carries them as time passes, in the editor as in the game,
-/// whether or not the scene's clock runs. Each machine moves its own: clouds
-/// are scenery, and nothing in play depends on where they are.
+/// whether or not the scene's clock runs. Every machine in a session has them in
+/// the same place, unless a game changed the wind or these fields before one
+/// joined: clouds are scenery, and nothing in play depends on where they are.
 ACOMP()
 struct Clouds
 {
@@ -474,7 +474,7 @@ inline void SettleSkyPreset(Skybox &skybox, SkyPreset previous)
 
 /// @brief Every cloud preset, in the order @ref CloudPreset declares them. The
 /// change rate, the wind and the seed are left at their defaults: the
-/// component's own and the level's wind always replace them.
+/// component's own always replace them.
 inline constexpr std::array<Assisi::Render::CloudSettings, static_cast<std::size_t>(CloudPreset::Custom) + 1>
 kCloudPresets{{
     // Fair: a third of the sky, in heaped clouds shorter than they are wide.
@@ -500,9 +500,8 @@ kCloudPresets{{
 static_assert(kCloudPresets.size() == static_cast<std::size_t>(CloudPreset::Custom) + 1,
               "Every CloudPreset needs a row in kCloudPresets, and Custom has to stay last.");
 
-/// @brief The component's clouds, carried by @p wind, as the render side wants
-/// them.
-[[nodiscard]] inline Assisi::Render::CloudSettings ToCloudSettings(const Clouds &clouds, const Wind &wind)
+/// @brief The component's clouds, as the render side wants them.
+[[nodiscard]] inline Assisi::Render::CloudSettings ToCloudSettings(const Clouds &clouds)
 {
     Assisi::Render::CloudSettings settings = kCloudPresets[static_cast<std::size_t>(clouds.preset)];
     if (clouds.preset == CloudPreset::Custom)
@@ -514,8 +513,6 @@ static_assert(kCloudPresets.size() == static_cast<std::size_t>(CloudPreset::Cust
         settings.puffiness = clouds.puffiness;
     }
     settings.changeRate = clouds.changeRate;
-    settings.windSpeed = wind.speed;
-    settings.windBearingDegrees = wind.bearingDegrees;
     settings.seed = clouds.seed;
     return Assisi::Render::Sanitized(settings);
 }

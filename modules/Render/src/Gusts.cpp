@@ -87,15 +87,19 @@ float SpeedWithGust(float speed, float gustFactor, float noise)
 
 } // namespace
 
-glm::vec3 GustCell(const Gusts &gusts, glm::dvec2 position, double seconds)
+double GustLifetimesPerSecond(float speed)
 {
-    const glm::dvec2 toward(gusts.toward);
-    const glm::dvec2 across(-toward.y, toward.x);
-    const double speed = static_cast<double>(gusts.speed);
-    const double lifetime = static_cast<double>(kGustLengthAlong) / std::max(speed, static_cast<double>(kMinGustDrift));
-    const double along = (glm::dot(position, toward) - speed * seconds) / static_cast<double>(kGustLengthAlong);
-    const double side = glm::dot(position, across) / static_cast<double>(kGustLengthAcross);
-    return glm::vec3(glm::dvec3(WrapCell(along), WrapCell(side), WrapCell(seconds / lifetime)));
+    return static_cast<double>(std::max(speed, kMinGustDrift)) / static_cast<double>(kGustLengthAlong);
+}
+
+glm::vec3 GustCell(const Gusts &gusts, glm::dvec2 position)
+{
+    const glm::dvec2 lengthwise(gusts.lengthwise);
+    const glm::dvec2 across(-lengthwise.y, lengthwise.x);
+    const glm::dvec2 inPattern = position - gusts.carried;
+    const double along = glm::dot(inPattern, lengthwise) / static_cast<double>(kGustLengthAlong);
+    const double side = glm::dot(inPattern, across) / static_cast<double>(kGustLengthAcross);
+    return glm::vec3(glm::dvec3(WrapCell(along), WrapCell(side), WrapCell(gusts.lifetimes)));
 }
 
 float GustNoise(glm::vec3 cell)
@@ -106,23 +110,25 @@ float GustNoise(glm::vec3 cell)
     return std::clamp(kGustNoiseScale * (coarse + kGustDetailWeight * fine) / (1.0f + kGustDetailWeight), -1.0f, 1.0f);
 }
 
-float GustSpeed(const Gusts &gusts, glm::dvec2 position, double seconds)
+float GustSpeed(const Gusts &gusts, glm::dvec2 position)
 {
-    return SpeedWithGust(gusts.speed, gusts.gustFactor, GustNoise(GustCell(gusts, position, seconds)));
+    return SpeedWithGust(gusts.speed, gusts.gustFactor, GustNoise(GustCell(gusts, position)));
 }
 
-GustConstants MakeGustConstants(const Gusts &gusts, glm::dvec3 camera, double seconds)
+GustConstants MakeGustConstants(const Gusts &gusts, glm::dvec3 camera)
 {
-    return GustConstants{.cell = glm::vec4(GustCell(gusts, glm::dvec2(camera.x, camera.z), seconds), gusts.gustFactor),
-                         .wind = glm::vec4(gusts.toward, gusts.speed, 0.0f)};
+    return GustConstants{.cell = glm::vec4(GustCell(gusts, glm::dvec2(camera.x, camera.z)), gusts.gustFactor),
+                         .wind = glm::vec4(gusts.toward, gusts.speed, 0.0f),
+                         .lengthwise = glm::vec4(gusts.lengthwise, 0.0f, 0.0f)};
 }
 
 float GustSpeedNear(const GustConstants &constants, glm::vec2 fromCamera)
 {
-    const glm::vec2 toward(constants.wind.x, constants.wind.y);
-    const glm::vec2 across(-toward.y, toward.x);
-    const glm::vec3 cell = glm::vec3(constants.cell) + glm::vec3(glm::dot(fromCamera, toward) / kGustLengthAlong,
-                                                                 glm::dot(fromCamera, across) / kGustLengthAcross, 0.0f);
+    const glm::vec2 lengthwise(constants.lengthwise);
+    const glm::vec2 across(-lengthwise.y, lengthwise.x);
+    const glm::vec3 cell =
+        glm::vec3(constants.cell) + glm::vec3(glm::dot(fromCamera, lengthwise) / kGustLengthAlong,
+                                              glm::dot(fromCamera, across) / kGustLengthAcross, 0.0f);
     return SpeedWithGust(constants.wind.z, constants.cell.w, GustNoise(cell));
 }
 

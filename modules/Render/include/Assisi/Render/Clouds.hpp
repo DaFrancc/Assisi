@@ -72,14 +72,6 @@ inline constexpr float kMinCloudChangeRate = 0.0f;
 inline constexpr float kMaxCloudChangeRate = 10.0f;
 inline constexpr float kDefaultCloudChangeRate = 1.0f;
 
-/// @brief The level's wind, 10 m above the ground, in metres per second. A
-/// gale is about twenty. Still air unless the level says otherwise.
-inline constexpr float kMinCloudWindSpeed = 0.0f;
-inline constexpr float kMaxCloudWindSpeed = 100.0f;
-inline constexpr float kDefaultCloudWindSpeed = kMinCloudWindSpeed;
-
-/// @brief The compass bearing the wind blows toward: 0 north, 90 east.
-inline constexpr float kDefaultCloudWindBearingDegrees = 0.0f;
 /// @}
 
 /// @brief How much faster the clouds move than the wind 10 m up. Friction
@@ -99,8 +91,6 @@ struct CloudSettings
     float density = kDefaultCloudDensity;
     float puffiness = kDefaultCloudPuffiness;
     float changeRate = kDefaultCloudChangeRate;
-    float windSpeed = kDefaultCloudWindSpeed;
-    float windBearingDegrees = kDefaultCloudWindBearingDegrees;
     /// Which sky of the kind the rest describes: each seed reads the noise from
     /// somewhere else, so the same settings give different clouds.
     uint32_t seed = 0;
@@ -122,11 +112,6 @@ struct CloudSettings
         ClampFiniteSky(settings.puffiness, kMinCloudPuffiness, kMaxCloudPuffiness, defaults.puffiness);
     settings.changeRate =
         ClampFiniteSky(settings.changeRate, kMinCloudChangeRate, kMaxCloudChangeRate, defaults.changeRate);
-    settings.windSpeed =
-        ClampFiniteSky(settings.windSpeed, kMinCloudWindSpeed, kMaxCloudWindSpeed, defaults.windSpeed);
-    settings.windBearingDegrees = std::isfinite(settings.windBearingDegrees)
-                                      ? std::fmod(settings.windBearingDegrees, 360.0f)
-                                      : defaults.windBearingDegrees;
     return settings;
 }
 
@@ -167,28 +152,16 @@ struct CloudSettings
 inline constexpr uint32_t kCloudMapAspect = 4;
 /// @}
 
-/// @brief How fast the clouds move, in metres per second along world x and z:
-/// the wind's velocity at their height. Double, because the drift it adds up to
-/// reaches tens of kilometres in a day and the noise it moves through repeats
-/// every few.
-[[nodiscard]] inline glm::dvec2 CloudWindVelocity(const CloudSettings &settings)
-{
-    const double bearing = glm::radians(static_cast<double>(settings.windBearingDegrees));
-    const double speed = static_cast<double>(settings.windSpeed) * kCloudWindScale;
-    // North is -z and east is +x, so a bearing turns from -z toward +x.
-    return glm::dvec2(std::sin(bearing) * speed, -std::cos(bearing) * speed);
-}
-
-/// @brief The longest frame the clouds are moved across in one step, in
-/// seconds. A stall, a breakpoint or a level load would otherwise throw them
-/// kilometres in one frame.
-inline constexpr double kMaxCloudDriftStep = 0.25;
-
-/// @brief What time has done to the clouds so far, added up a little each
-/// frame so that a change of speed changes how fast they go, not where they are.
+/// @brief What time has done to the clouds so far, added up step by step so
+/// that a change of speed changes how fast they go, not where they are.
+///
+/// Added up from time zero, it is the same however the time was cut into steps,
+/// so machines that share a clock and a wind have the same clouds.
 struct CloudMotion
 {
     /// How far the wind has carried the low clouds, in metres along x and z.
+    /// Double, because it reaches tens of kilometres in a day and the noise it
+    /// moves through repeats every few.
     glm::dvec2 drift{0.0};
     /// The same carry times the change rate, which moves the clouds' shapes
     /// against the weather that holds them.
@@ -198,17 +171,16 @@ struct CloudMotion
     double rise = 0.0;
 };
 
-/// @brief @p motion carried on by @p seconds of @p settings' wind and change.
+/// @brief @p motion carried on by @p seconds of @p settings' change, in which
+/// the level's wind, 10 m up, blew @p blown metres along x and z.
 [[nodiscard]] inline CloudMotion AdvanceClouds(const CloudMotion &motion, const CloudSettings &rawSettings,
-                                               double seconds)
+                                               glm::dvec2 blown, double seconds)
 {
-    const CloudSettings settings = Sanitized(rawSettings);
-    const double step = std::clamp(seconds, 0.0, kMaxCloudDriftStep);
-    const glm::dvec2 carried = CloudWindVelocity(settings) * step;
-    const double change = static_cast<double>(settings.changeRate);
+    const glm::dvec2 carried = blown * kCloudWindScale;
+    const double change = static_cast<double>(Sanitized(rawSettings).changeRate);
     return CloudMotion{.drift = motion.drift + carried,
                        .churn = motion.churn + carried * change,
-                       .rise = motion.rise + step * change};
+                       .rise = motion.rise + seconds * change};
 }
 
 /// @name How the clouds change shape

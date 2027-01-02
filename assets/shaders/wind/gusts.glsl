@@ -19,6 +19,8 @@ struct GustConstants
     vec4 cell;
     // xy = which way the steady wind blows; z = its speed.
     vec4 wind;
+    // xy = which way a gust is long.
+    vec4 lengthwise;
 };
 
 // The same PCG hash as Render::WaterHash.
@@ -75,9 +77,9 @@ float GustNoise(vec3 cell)
 // The wind's speed @p fromCamera metres from the camera along world x and z.
 float GustSpeedNear(GustConstants gusts, vec2 fromCamera)
 {
-    vec2 toward = gusts.wind.xy;
-    vec2 across = vec2(-toward.y, toward.x);
-    vec3 cell   = gusts.cell.xyz + vec3(dot(fromCamera, toward) / kGustLengthAlong,
-                                        dot(fromCamera, across) / kGustLengthAcross, 0.0);
+    vec2 lengthwise = gusts.lengthwise.xy;
+    vec2 across     = vec2(-lengthwise.y, lengthwise.x);
+    vec3 cell       = gusts.cell.xyz + vec3(dot(fromCamera, lengthwise) / kGustLengthAlong,
+                                            dot(fromCamera, across) / kGustLengthAcross, 0.0);
     return gusts.wind.z * max(1.0 + (gusts.cell.w - 1.0) * GustNoise(cell), 0.0);
 }
