@@ -618,17 +618,17 @@ void PhysicsWorld::Impl::CharacterCrowd::CollideCharacter(const JPH::CharacterVi
                                                           JPH::RMat44Arg centerOfMassTransform,
                                                           const JPH::CollideShapeSettings &collideShapeSettings,
                                                           JPH::RVec3Arg baseOffset,
-                                                          JPH::CollideShapeCollector &collector) const
+                                                          JPH::CollideShapeCollector &hits) const
 {
     const JPH::Mat44 transform1 = centerOfMassTransform.PostTranslated(-baseOffset).ToMat44();
     JPH::CollideShapeSettings settings = collideShapeSettings;
     for (const JPH::CharacterVirtual *other : _characters)
     {
-        if (other == character || collector.ShouldEarlyOut() || !Meet(*character, *other))
+        if (other == character || hits.ShouldEarlyOut() || !Meet(*character, *other))
         {
             continue;
         }
-        collector.SetUserData(reinterpret_cast<JPH::uint64>(other));
+        hits.SetUserData(reinterpret_cast<JPH::uint64>(other));
         const JPH::Mat44 transform2 = other->GetCenterOfMassTransform().PostTranslated(-baseOffset).ToMat44();
 
         // Against the other's outer shell, which its padding widens.
@@ -636,27 +636,27 @@ void PhysicsWorld::Impl::CharacterCrowd::CollideCharacter(const JPH::CharacterVi
         JPH::CollisionDispatch::sCollideShapeVsShape(character->GetShape(), other->GetShape(), JPH::Vec3::sReplicate(1.f),
                                                      JPH::Vec3::sReplicate(1.f), transform1, transform2,
                                                      JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(), settings,
-                                                     collector);
+                                                     hits);
     }
-    collector.SetUserData(0);
+    hits.SetUserData(0);
 }
 
 void PhysicsWorld::Impl::CharacterCrowd::CastCharacter(const JPH::CharacterVirtual *character,
                                                        JPH::RMat44Arg centerOfMassTransform, JPH::Vec3Arg direction,
                                                        const JPH::ShapeCastSettings &shapeCastSettings,
                                                        JPH::RVec3Arg baseOffset,
-                                                       JPH::CastShapeCollector &collector) const
+                                                       JPH::CastShapeCollector &hits) const
 {
     const JPH::Mat44 transform1 = centerOfMassTransform.PostTranslated(-baseOffset).ToMat44();
     const JPH::ShapeCast cast(character->GetShape(), JPH::Vec3::sReplicate(1.f), transform1, direction);
     JPH::ShapeCastSettings settings = shapeCastSettings;
     for (const JPH::CharacterVirtual *other : _characters)
     {
-        if (other == character || collector.ShouldEarlyOut() || !Meet(*character, *other))
+        if (other == character || hits.ShouldEarlyOut() || !Meet(*character, *other))
         {
             continue;
         }
-        collector.SetUserData(reinterpret_cast<JPH::uint64>(other));
+        hits.SetUserData(reinterpret_cast<JPH::uint64>(other));
         const JPH::Mat44 transform2 = other->GetCenterOfMassTransform().PostTranslated(-baseOffset).ToMat44();
 
         // Against the other's outer shell, as in CollideCharacter.
@@ -664,9 +664,9 @@ void PhysicsWorld::Impl::CharacterCrowd::CastCharacter(const JPH::CharacterVirtu
         JPH::CollisionDispatch::sCastShapeVsShapeWorldSpace(cast, settings, other->GetShape(),
                                                             JPH::Vec3::sReplicate(1.f), {}, transform2,
                                                             JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(),
-                                                            collector);
+                                                            hits);
     }
-    collector.SetUserData(0);
+    hits.SetUserData(0);
 }
 
 std::span<const ContactEvent> PhysicsWorld::ContactEvents() const

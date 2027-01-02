@@ -1931,12 +1931,12 @@ public:
         void Add(JPH::CharacterVirtual *character) { _characters.push_back(character); }
         void Remove(const JPH::CharacterVirtual *character) { std::erase(_characters, character); }
 
-        /// Replaces the registry with @p characters, in that order: the order a
+        /// Replaces the registry with @p ordered, in that order: the order a
         /// sweep meets the others in, which must not depend on when each was
         /// built.
-        void Assign(std::span<JPH::CharacterVirtual *const> characters)
+        void Assign(std::span<JPH::CharacterVirtual *const> ordered)
         {
-            _characters.assign(characters.begin(), characters.end());
+            _characters.assign(ordered.begin(), ordered.end());
         }
 
         void CollideCharacter(const JPH::CharacterVirtual *character, JPH::RMat44Arg centerOfMassTransform,
