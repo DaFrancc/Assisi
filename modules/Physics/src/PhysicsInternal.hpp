@@ -967,6 +967,10 @@ struct PhysicsWorld::Impl
         /// body is kept, out of the simulation.
         std::vector<JPH::BodyID> bodies;
 
+        /// The list's kinds, and which of them each copy is, by number.
+        std::vector<Core::InternedString> kindNames;
+        std::vector<uint16_t> kinds;
+
         /// What the list's positions are measured from, in world space.
         glm::dvec3 origin{0.0};
         Core::AssetId list;

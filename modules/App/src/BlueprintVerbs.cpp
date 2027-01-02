@@ -6,8 +6,10 @@
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/ECS/BlueprintMember.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
+#include <Assisi/ECS/PlacedMeshes.hpp>
 #include <Assisi/Runtime/SceneSerializer.hpp>
 
+#include <algorithm>
 #include <vector>
 
 namespace Assisi::App
@@ -42,6 +44,36 @@ std::optional<ECS::InstanceId> SpawnBlueprint(World &world, std::string_view sou
     world.propagationTick = ECS::PropagateTransforms(world.scene, world.propagationTick);
 
     return *id;
+}
+
+std::optional<ECS::InstanceId> SwapPlaced(World &world, ECS::Entity forest, uint32_t number)
+{
+    const ECS::PlacedMeshes *placed = world.scene.Get<ECS::PlacedMeshes>(forest);
+    const std::optional<Physics::PlacedCopy> copy = world.physics.PlacedCopyOf(forest, number);
+    if (placed == nullptr || !copy.has_value() || ECS::IsPlacedHidden(*placed, number))
+    {
+        Core::Log::Warn("SwapPlaced: entity {} (gen {}) has no solid copy {} standing; nothing was swapped.",
+                        forest.index, forest.generation, number);
+        return std::nullopt;
+    }
+    const std::vector<ECS::PlacedModel>::const_iterator model =
+        std::ranges::find(placed->models, copy->kind, &ECS::PlacedModel::kind);
+    if (model == placed->models.end() || model->blueprint.View().empty())
+    {
+        Core::Log::Warn("SwapPlaced: the kind '{}' names no blueprint in entity {} (gen {}); nothing was swapped.",
+                        copy->kind.View(), forest.index, forest.generation);
+        return std::nullopt;
+    }
+
+    const ECS::Transform place{.position = copy->position, .rotation = copy->rotation, .scale = glm::vec3(copy->size)};
+    const std::optional<ECS::InstanceId> object = SpawnBlueprint(world, model->blueprint.View(), place);
+    if (object.has_value())
+    {
+        // Looked up again: the blueprint may hold PlacedMeshes too, and adding
+        // one moves the rest.
+        (void)ECS::HidePlaced(*world.scene.GetMut<ECS::PlacedMeshes>(forest), number);
+    }
+    return object;
 }
 
 bool DestroyInstance(World &world, ECS::InstanceId instanceId)
