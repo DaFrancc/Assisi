@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // Three builds of one stage. The plain one draws see-through surfaces.
 //
@@ -18,6 +19,8 @@
 #if defined(ASSISI_DEPTH_ONLY) || defined(ASSISI_INVARIANT_POSITION)
 invariant gl_Position;
 #endif
+
+#include "wind/sway.glsl"
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
@@ -56,6 +59,8 @@ struct InstanceData
     mat4 model;
     uint materialIndex;
     float fade;
+    uint swing;      // Render::InstanceSway's two; swing 0 stands still
+    uint windOffset;
 };
 
 // StructuredBuffer_SRV shares the shaderResource (+0) register space with
@@ -63,6 +68,12 @@ struct InstanceData
 layout(std430, binding = 6) readonly buffer Instances
 {
     InstanceData instances[];
+};
+
+// How each vertex moves in the wind: a Geometry::VertexWind, packed.
+layout(std430, binding = 17) readonly buffer VertexWinds
+{
+    uint vertexWinds[];
 };
 
 // NVRHI's Vulkan backend offsets ConstantBuffer bindings by +256
@@ -88,10 +99,10 @@ layout(binding = 256) uniform FrameConstants
     vec4  shadowParams;
     vec4  shadowPcss;
     uvec4 sunMaps;
-    vec4  shadowCascade[10];
-    mat4  shadowViewProjection[10];
-    // mesh.frag's copy goes on to the fog, which this stage never reads. Left
-    // off rather than mirrored: it is last, so leaving it moves nothing above.
+    SwayConstants sway;
+    // mesh.frag's copy goes on to the cascades and the fog, which this stage
+    // never reads. Left off rather than mirrored: what is last moves nothing
+    // above it.
 } uFrame;
 
 void main()
@@ -99,6 +110,17 @@ void main()
     InstanceData inst = instances[gl_InstanceIndex];
     mat4 model = inst.model;
     vec4 worldPos = model * vec4(inPosition, 1.0);
+
+    // Only what is drawn moves. The rest keeps the place the vertex has in still
+    // air, which is where the shadow maps hold it: a leaf that looked its shadow
+    // up where it is drawn would flicker as it crossed its own tree's shadow.
+    vec4 drawnPos = worldPos;
+    if (inst.swing != 0u)
+    {
+        vec3 foot = model[3].xyz;
+        drawnPos.xyz += SwayOffset(uFrame.sway, inst.swing, vertexWinds[inst.windOffset + uint(gl_VertexIndex)], foot,
+                                   worldPos.xyz - foot);
+    }
 
 #ifndef ASSISI_DEPTH_ONLY
     vMaterialIndex = inst.materialIndex;
@@ -124,12 +146,12 @@ void main()
     vTangent     = mat3(model) * inTangent.xyz;
     vTangentSign = inTangent.w;
     vTexCoord = inTexCoord;
-    vViewZ    = (uFrame.view * worldPos).z;
+    vViewZ    = (uFrame.view * drawnPos).z;
 #elif defined(ASSISI_ALPHA_MASK)
     vMaterialIndex = inst.materialIndex;
     vTexCoord = inTexCoord;
     vFade     = inst.fade;
 #endif
 
-    gl_Position = uFrame.viewProjection * worldPos;
+    gl_Position = uFrame.viewProjection * drawnPos;
 }

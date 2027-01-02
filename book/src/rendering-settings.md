@@ -356,6 +356,35 @@ with `PlacedMeshes`.
 - **Changing it while playing** takes every photo again, with a short stutter for
   each model.
 
+## Sway
+
+How far from the camera [trees and plants move in the wind](rendering-wind.md#make-a-model-sway).
+It only matters in a level with a `Wind`.
+
+```json
+"sway": {
+    "radius": 150
+}
+```
+
+| Key | F11 name | Values | Default |
+|---|---|---|---|
+| `radius` | **Sway Distance** | 0 to 500 metres | `150` |
+
+- **`radius`** is where models stand still. They move in full up to about two
+  thirds of it, and less and less from there. `0` keeps every model still.
+- **It costs little**: about 0.02 ms a frame in a forest of 52,000 trees on an
+  RX 9070 XT, and about the same at 40 m as at 150 m.
+- **150 m is where a 20 m tree turns into a [flat picture](rendering-placed-meshes.md#far-copies-are-flat-pictures)**,
+  which never moves. A larger distance only helps taller trees.
+- **To put it in your own options menu**, change it while playing and it shows at
+  once:
+
+  ```cpp
+  ctx.settings->Options().sway.radius = 60.0f;
+  ctx.settings->Save();
+  ```
+
 ## Clouds
 
 How finely a level's [`Clouds`](rendering-sky.md#clouds) are drawn, and

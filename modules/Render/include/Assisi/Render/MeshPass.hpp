@@ -291,6 +291,8 @@ public:
         /// occlusion. False leaves the shader reading no texture and taking the
         /// indirect expressions it had before there was any.
         bool screenOcclusion = false;
+        /// The wind SetWindData's models move in.
+        SwayConstants sway;
         /// Where SetCloudShadow's map lies. A default one casts nothing, and the
         /// shader reads no map.
         CloudShadowConstants cloudShadow;
@@ -348,6 +350,11 @@ public:
     /// frame whose constants say clouds cast.
     void SetCloudShadow(nvrhi::ITexture *shadow);
 
+    /// @brief Point the vertex shader at how each vertex moves in the wind
+    /// (GeometryArena::WindBuffer), or at none. It is read only for an instance
+    /// whose InstanceSway says it moves.
+    void SetWindData(nvrhi::IBuffer *wind);
+
     /// @brief Submission counts from one Submit — the consumer half of the
     /// draw-stats (the producer counts drawn/culled). They describe the batching
     /// the frame collapsed to: @p instances is the per-instance records uploaded
@@ -378,7 +385,7 @@ public:
         uint32_t materialIndex;  // row into the material table (== Material::Id()).
         /// What mesh/fade.glsl reads; 0 for one drawn at a single detail level.
         float fade = 0.f;
-        uint32_t _pad0 = 0, _pad1 = 0;
+        InstanceSway sway{};
     };
     static_assert(sizeof(InstanceData) == 80, "InstanceData must match the shader's std430 array stride.");
 
@@ -506,6 +513,7 @@ private:
         const nvrhi::ITexture *environmentCube = nullptr;
         const nvrhi::ITexture *ambientOcclusion = nullptr;
         const nvrhi::ITexture *cloudShadow = nullptr;
+        const nvrhi::IBuffer *windData = nullptr;
     };
 
     /// @brief Builds (once, then caches in @p cache) the pass's binding set:
@@ -674,6 +682,8 @@ private:
     // its stand-in on the same terms as the environment's.
     nvrhi::ITexture *_ambientOcclusion = nullptr;
     nvrhi::ITexture *_cloudShadow = nullptr;
+    // The arena's, whose handle a growth swaps, or null for none.
+    nvrhi::IBuffer *_windData = nullptr;
     nvrhi::TextureHandle _noAmbientOcclusion;
     // The GGX lobe's integrals by (n.v, roughness): the split sum's scale and
     // bias, and the per-light lobe's directional albedo. Owned here because

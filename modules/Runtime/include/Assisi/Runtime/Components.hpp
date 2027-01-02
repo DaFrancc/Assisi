@@ -80,6 +80,11 @@ struct MeshRenderer
     AFIELD() Assisi::Core::AssetId mesh;
     AFIELD() std::vector<Assisi::Core::AssetId> materialOverrides;
 
+    /// How far the wind moves this mesh, if its model says how its vertices move
+    /// (Geometry::VertexWind): 1 as far as the model's author meant, 0 not at
+    /// all, as a felled tree should be.
+    AFIELD(min = 0, max = 4) float sway = 1.f;
+
     /// Whether this mesh is drawn into shadow maps. Defaults ON: a piece of
     /// geometry that lights the room through itself is a bug the author opts
     /// into, not out of. Turning it off is the cheap fix for a caster whose

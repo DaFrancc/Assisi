@@ -63,7 +63,7 @@ static_assert(sizeof(VertexSkin) == 32, "VertexSkin is read by the GPU at this s
 /// @brief How one vertex moves in the wind, each part from 0 to 255 for 0 to 1.
 struct VertexWind
 {
-    std::uint8_t Bend = 0;    ///< How far it is carried: 0 at the foot of a trunk, full at the tips.
+    std::uint8_t Bend = 0;    ///< How far its branch carries it: 0 on the trunk, full at the tips.
     std::uint8_t Branch = 0;  ///< Which branch it is on, as a place in the sway's cycle, so branches move apart.
     std::uint8_t Leaf = 0;    ///< Which leaf it is on, as a place in the flutter's cycle.
     std::uint8_t Flutter = 0; ///< How far it flutters: 0 for wood and where a leaf is held, full at its free edge.

@@ -2,7 +2,7 @@
 #pragma once
 
 /// @file WindComponents.hpp
-/// @brief The level's wind, which the clouds and the water move with.
+/// @brief The level's wind, which the clouds, the water and the trees move with.
 ///
 /// One Wind per level, on any entity; a level without one has still air.
 /// Replicable, so a game that changes the wind during play can send it.

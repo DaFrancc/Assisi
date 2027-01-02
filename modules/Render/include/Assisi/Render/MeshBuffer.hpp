@@ -97,8 +97,8 @@ public:
     ///        for a test or host with no renderer.
     ///
     /// Everything that reads a mesh's skeleton or bounds (binding a pose,
-    /// evaluating joints) works on the result. Its vertex, index and skin
-    /// counts stay 0, so anything that draws or skins treats it as the empty
+    /// evaluating joints) works on the result, and HasWind still says whether the
+    /// wind moves it. Its vertex, index and skin counts stay 0, so anything that draws or skins treats it as the empty
     /// mesh it is on the GPU. Without this a skeleton reaches a MeshBuffer only
     /// through an upload, which needs a device.
     void KeepWithoutGpu(Geometry::MeshData meshData)
@@ -110,6 +110,7 @@ public:
         _subMeshes = std::move(meshData.SubMeshes);
         _lods = std::move(meshData.Lods);
         _materials = std::move(meshData.Materials);
+        _windCount = static_cast<uint32_t>(meshData.Wind.size());
         KeepSkeleton(std::move(meshData.Skeleton));
     }
 
@@ -276,7 +277,7 @@ public:
     /// @brief The mesh's first VertexSkin in the arena's skin buffer.
     uint32_t SkinBase() const { return _skinBase; }
     /// @brief Whether the mesh says for every vertex how the wind moves it.
-    bool HasWind() const { return _windCount > 0 && _windCount == _vertexCount; }
+    bool HasWind() const { return _windCount > 0; }
     /// @brief The mesh's first VertexWind in the arena's wind buffer.
     uint32_t WindBase() const { return _windBase; }
     nvrhi::IBuffer *WindBuffer() const { return _arena != nullptr ? _arena->WindBuffer() : nullptr; }

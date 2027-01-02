@@ -18,6 +18,7 @@
 #include <cstdint>
 
 #include <Assisi/Math/GLM.hpp>
+#include <Assisi/Render/Sway.hpp>
 
 namespace Assisi::Render
 {
@@ -99,6 +100,7 @@ struct DrawItem
     /// as mesh/fade.glsl reads it, or 0 to keep them all. Only a masked pipeline
     /// can leave pixels out.
     float fade = 0.f;
+    InstanceSway sway{};
 };
 
 // --- Opaque sort key: [pipeline:8 | materialId:20 | meshId:20 | depth:16] ----

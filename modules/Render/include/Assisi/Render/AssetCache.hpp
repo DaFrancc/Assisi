@@ -313,6 +313,10 @@ public:
     /// MeshPass binds it once. Never null after Initialize().
     nvrhi::IBuffer *MaterialTableBuffer() const { return _materialTable.NativeBuffer(); }
 
+    /// @brief How every vertex of every mesh moves in the wind (see
+    ///        GeometryArena::WindBuffer). The handle changes as meshes load.
+    nvrhi::IBuffer *WindBuffer() const { return _arena.WindBuffer(); }
+
     /// @brief Row count of the material table. A material id IS its row, and the
     /// shaders use it as an unchecked index into an SSBO runtime array, so every
     /// id handed to a draw must be < this. See MintMaterialId.

@@ -1,6 +1,10 @@
 #version 460 core
 #extension GL_GOOGLE_include_directive : require
 
+#include "wind/gusts.glsl"
+#include "wind/swing.glsl"
+#include "wind/sway_reach.glsl"
+
 /// placed_cull.comp
 /// Draws the copies a placement list holds. One workgroup for each run of up to
 /// 64 placements the CPU found in a square a view reaches, and one thread for
@@ -28,11 +32,11 @@ struct Kind
 {
     vec4 sphere;
     vec4 aabbMin;
-    vec4 aabbMax;
+    vec4 aabbMax; // w = how much the wind moves it, or 0
     uint firstLevel;
     uint levelCount;
     uint traits; // KIND_ bits
-    uint _pad0;
+    uint windOffset;
 };
 
 struct Level
@@ -61,6 +65,8 @@ struct View
     uint castersOnly;
     uint _pad0;
     vec4 kept; // how a copy's level is measured for a map that is kept: x = metres nearer than it is, y = but no nearer
+    GustConstants gusts;
+    vec4 sway; // x = how far from the view's origin the wind moves copies, or 0
 };
 
 struct Run
@@ -77,7 +83,8 @@ struct InstanceData
     mat4 model;
     uint materialIndex;
     float fade; // see mesh/fade.glsl
-    uint _pad0, _pad1;
+    uint swing; // Render::InstanceSway's two
+    uint windOffset;
 };
 
 struct DrawArgs
@@ -202,7 +209,7 @@ uint fadingTo(Kind kind, uint level, float size, out float share)
 }
 
 // One more instance of each of @p level's draws. @p fade is mesh/fade.glsl's.
-void draw(Kind kind, uint levelIndex, mat4 model, float fade)
+void draw(Kind kind, uint levelIndex, mat4 model, uint swing, float fade)
 {
     Level level = levels[kind.firstLevel + levelIndex];
     for (uint i = 0u; i < level.batchCount; ++i)
@@ -213,6 +220,8 @@ void draw(Kind kind, uint levelIndex, mat4 model, float fade)
         outInstances[slot].model = model;
         outInstances[slot].materialIndex = batch.material;
         outInstances[slot].fade = fade;
+        outInstances[slot].swing = swing;
+        outInstances[slot].windOffset = kind.windOffset;
     }
 }
 
@@ -232,7 +241,9 @@ void main()
     mat4  model = placedModel(placed, run.corner);
     vec3  center = vec3(model * vec4(kind.sphere.xyz, 1.0));
     float radius = kind.sphere.w * placed.size;
-    if (meshCulled(model, center, radius, kind.aabbMin.xyz, kind.aabbMax.xyz))
+    vec2  swing = SwingAt(views[viewIndex].gusts, views[viewIndex].sway.x, model[3].xyz,
+                          vec2(kind.aabbMax.y * placed.size, kind.aabbMax.w));
+    if (meshCulled(model, vec4(center, radius), kind.aabbMin.xyz, kind.aabbMax.xyz, SwayReach(swing.x)))
         return;
 
     vec4  eye = views[viewIndex].eye;
@@ -241,7 +252,8 @@ void main()
     uint  level = selectLevel(kind, radius, size);
     float share;
     uint  next = fadingTo(kind, level, size, share);
-    draw(kind, level, model, next == NO_LEVEL ? 0.0 : share);
+    uint  packedSwing = PackSwing(swing);
+    draw(kind, level, model, packedSwing, next == NO_LEVEL ? 0.0 : share);
     if (next != NO_LEVEL)
-        draw(kind, next, model, -share);
+        draw(kind, next, model, packedSwing, -share);
 }

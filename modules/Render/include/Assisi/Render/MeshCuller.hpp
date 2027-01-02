@@ -36,6 +36,7 @@
 #include <Assisi/Render/Buffer.hpp>
 #include <Assisi/Render/ComputeShader.hpp>
 #include <Assisi/Render/DrawItem.hpp>
+#include <Assisi/Render/Sway.hpp>
 
 namespace Assisi::Render
 {
@@ -65,8 +66,11 @@ struct GpuObject
     /// The level the CPU named, already clamped to the mesh's chain, or
     /// kMeasureLod for the shader to pick from the object's size on screen.
     uint32_t lodLevel      = 0;
+    InstanceSway sway{};
+    uint32_t _pad0 = 0;
+    uint32_t _pad1 = 0;
 };
-static_assert(sizeof(GpuObject) == 80, "GpuObject must match mesh_cull.comp's std430 Object.");
+static_assert(sizeof(GpuObject) == 96, "GpuObject must match mesh_cull.comp's std430 Object.");
 
 /// @brief One mesh's geometry record: arena base offsets, its LOD chain (into
 /// CullTables::lods), and local-space bounds for culling.
@@ -285,9 +289,9 @@ public:
     /// mesh's material slots from @p slotMaterials (element i = slot i's Material,
     /// or null/short = unresolved → skipped). Extracts @p mesh's geometry and its
     /// materials' ids and delegates to AddInstanceRaw, @p level included. No-op if
-    /// @p mesh is null or has no submeshes.
-    void AddInstance(const MeshBuffer *mesh, const glm::mat4 &model,
-                     std::span<const Material *const> slotMaterials, uint32_t level = kMeasureLod);
+    /// @p mesh is null or has no submeshes. @p sway is how the wind moves it.
+    void AddInstance(const MeshBuffer *mesh, const glm::mat4 &model, std::span<const Material *const> slotMaterials,
+                     uint32_t level = kMeasureLod, InstanceSway sway = {});
 
     /// @brief Builds the draw-command templates from the gathered tables. Must be
     /// called once after all AddInstance* calls and before the tables are uploaded:

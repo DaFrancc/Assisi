@@ -471,6 +471,7 @@ void GameApp::ApplyBenchmarkSettings(const GameBenchmark &benchmark)
     options.ambientOcclusion = Render::SsaoSettings{};
     options.clouds = Render::CloudTierSettings(Render::CloudTier::Ultra);
     options.impostors = Render::ImpostorSettings{.photoSize = Render::kMaxImpostorPhotoSize};
+    options.sway = Render::SwaySettings{};
     _sceneRenderer->SetShadowSettings(options.shadows);
     _sceneRenderer->SetEnvironmentSettings(options.environment);
     _sceneRenderer->SetSsaoSettings(options.ambientOcclusion);
@@ -941,6 +942,8 @@ void GameApp::OnRender(Render::RenderFrame &frame)
 
     _sceneRenderer->SetSimulationSeconds(SimulatedSeconds());
     _sceneRenderer->SetWaterSeconds(PresentedSimulatedSeconds());
+    // Every frame, so a game's own options screen shows the change as it is made.
+    _sceneRenderer->SetSwaySettings(GetOptions().sway);
     _sceneRenderer->SetViewingCamera(view && !_benchmark ? view->entity : ECS::NullEntity);
     _sceneRenderer->Render(frame, _world->scene, cameraWorld, camera, _world->propagationTick);
     SetScenePostProcess(_sceneRenderer->ScenePostProcess());

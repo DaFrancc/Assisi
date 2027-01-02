@@ -502,6 +502,15 @@ TEST_CASE("What the player changed survives a restart")
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("How far off models sway survives a write and a read, and is brought into range on load")
+{
+    OptionsConfig written;
+    written.sway.radius = 35.f;
+    CHECK(OptionsConfig::FromJsonText(written.ToJsonText()).sway == written.sway);
+    CHECK(OptionsConfig::FromJsonText(R"({"sway": {"radius": -3}})").sway.radius == 0.f);
+    CHECK(OptionsConfig::FromJsonText("{}").sway == Assisi::Render::SwaySettings{});
+}
+
 TEST_CASE("The size of impostors' photos survives a write and a read, and is brought into range on load")
 {
     OptionsConfig written;

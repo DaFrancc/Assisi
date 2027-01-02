@@ -17,6 +17,7 @@ small bumps on it, comes from its **materials**: see
 |---|---|
 | `mesh` | The mesh to draw: a model file, or a built-in shape. Empty draws a 1 m cube. |
 | `materialOverrides` | Materials to use instead of the ones the model came with, one entry per material slot. See [Material slots](#material-slots). |
+| `sway` | How far the wind moves the mesh, from `0` for not at all to `4`. `1` by default. Only matters for a model made to bend: see [Make a model sway](rendering-wind.md#make-a-model-sway). |
 | `castsShadows` | Whether the mesh casts shadows. On by default. See [Shadows](rendering-shadows.md). |
 | `hiddenFromOwnCamera` | Whether the mesh is hidden from a camera in the same blueprint instance. A player's body has it set, so the player doesn't see the inside of their own head while everyone else sees them. Its shadow is still drawn. See [Players](players.md). |
 

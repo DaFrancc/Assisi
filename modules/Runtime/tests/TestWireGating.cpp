@@ -75,15 +75,15 @@ TEST_CASE("MeshRenderer puts its durable ids on the wire and its resolved pointe
     const Assisi::Core::Reflect::ComponentMeta *meta = MetaOf(typeid(Assisi::Runtime::MeshRenderer));
     REQUIRE(meta != nullptr);
 
-    // mesh + materialOverrides + castsShadows + hiddenFromOwnCamera travel;
+    // mesh + materialOverrides + sway + castsShadows + hiddenFromOwnCamera travel;
     // meshBuffer + materials are process-local pointers and not fields at all,
     // since a resolved pointer is meaningless in another process even when the
     // id behind it is not.
-    CHECK(Assisi::Core::Reflect::CountCodecFields(*meta) == 4);
+    CHECK(Assisi::Core::Reflect::CountCodecFields(*meta) == 5);
     for (const Assisi::Core::Reflect::FieldMeta &field : meta->fields)
     {
         CAPTURE(field.name);
-        const bool durable = field.name == "mesh" || field.name == "materialOverrides" ||
+        const bool durable = field.name == "mesh" || field.name == "materialOverrides" || field.name == "sway" ||
                              field.name == "castsShadows" || field.name == "hiddenFromOwnCamera";
         CHECK(durable);
         CHECK(Assisi::Core::Reflect::IsWireField(field));

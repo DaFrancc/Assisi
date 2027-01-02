@@ -448,7 +448,7 @@ std::uint8_t ToWindByte(float value)
 }
 
 /* Reads the wind of the primitive AppendPrimitive just appended, whose vertices
-   start at @p firstVertex. One without any leaves its vertices still. Returns
+   start at @p firstVertex. One without any moves only as the whole model does. Returns
    false when the attribute is there but is not four numbers for each vertex. */
 bool AppendPrimitiveWind(const fastgltf::Asset &asset, const fastgltf::Primitive &primitive, size_t firstVertex,
                          MeshData &mesh)
@@ -1191,8 +1191,8 @@ std::expected<MeshData, MeshImportError> ImportMesh(std::string_view virtualPath
             }
             if (!AppendPrimitiveWind(asset, *record.primitive, firstVertex, merged))
             {
-                Core::Log::Warn("MeshImporter: '{}' has a {} attribute that is not four numbers for each vertex, so "
-                                "that part of it stands still in the wind.",
+                Core::Log::Warn("MeshImporter: '{}' has a {} attribute that is not four numbers for each vertex; it "
+                                "is ignored.",
                                 virtualPath, kWindAttribute);
             }
             if (record.skinned)

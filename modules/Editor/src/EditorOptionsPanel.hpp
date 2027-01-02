@@ -103,6 +103,7 @@ private:
     /// size and the steps along each ray.
     static void DrawCloudSettings(const Frame &frame);
     static void DrawImpostorSettings(const Frame &frame);
+    static void DrawSwaySettings(const Frame &frame);
     static void DrawWaterSettings(const Frame &frame);
     /// @brief The bloom section: the switch, the intensity and the scatter.
     static void DrawBloomSettings(const Frame &frame);

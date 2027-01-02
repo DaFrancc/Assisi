@@ -352,6 +352,12 @@ OptionsConfig OptionsConfig::FromJsonText(std::string_view text, const OptionsCo
             cfg.impostors = Render::Sanitized(cfg.impostors);
         }
 
+        if (json.contains("sway"))
+        {
+            ReadField(json.at("sway"), "radius", cfg.sway.radius);
+            cfg.sway = Render::Sanitized(cfg.sway);
+        }
+
         if (json.contains("clouds"))
         {
             const auto &clouds = json.at("clouds");
@@ -584,6 +590,7 @@ nlohmann::json FullJson(const OptionsConfig &options)
     occlusion["strength"] = ambientOcclusion.strength;
 
     json["impostors"]["photoSize"] = options.impostors.photoSize;
+    json["sway"]["radius"] = options.sway.radius;
 
     nlohmann::json &clouds = json["clouds"];
     clouds["resolution"] = options.clouds.resolution;

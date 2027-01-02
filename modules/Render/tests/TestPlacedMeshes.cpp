@@ -8,6 +8,7 @@
 #include <Assisi/Render/Impostor.hpp>
 #include <Assisi/Render/MeshBuffer.hpp>
 #include <Assisi/Render/PlacedMeshes.hpp>
+#include <Assisi/Render/Sway.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -39,9 +40,11 @@ Geometry::SubMesh SubMeshOf(uint32_t firstIndex, uint32_t indexCount, uint32_t s
 }
 
 /// Two levels: trunk and leaves up close, one submesh of trunk far away.
-Render::MeshBuffer TreeMesh(uint32_t id)
+/// @p windy says how the wind moves it.
+Render::MeshBuffer TreeMesh(uint32_t id, bool windy = false)
 {
     Geometry::MeshData data;
+    data.Wind.resize(windy ? 1u : 0u);
     data.SubMeshes = {SubMeshOf(0u, 30u, 0u), SubMeshOf(30u, 60u, 1u), SubMeshOf(90u, 6u, 0u)};
     data.Lods = {Geometry::LodRange{.FirstSubMesh = 0u, .SubMeshCount = 2u, .ScreenSizeThreshold = 0.5f},
                  Geometry::LodRange{.FirstSubMesh = 2u, .SubMeshCount = 1u, .ScreenSizeThreshold = 0.f}};
@@ -248,6 +251,10 @@ TEST_CASE("A changed list, mesh or material is not described by the old tables")
     Render::PlacedFrame repainted = frame;
     repainted.bodies[0].models[0].materials[0] = Render::kNoMaterial;
     CHECK_FALSE(tables.Describe(repainted));
+
+    Render::PlacedFrame stiller = frame;
+    stiller.bodies[0].models[0].sway = 0.5f;
+    CHECK_FALSE(tables.Describe(stiller));
 
     Render::PlacedFrame relisted = frame;
     relisted.bodies[0].list = ListOf({"pine"}, positions);
@@ -569,4 +576,61 @@ TEST_CASE("A list far from the world's origin keeps its copies' places")
     REQUIRE(plan.runs.size() == 1u);
     CHECK(plan.runs[0].corner.x + tables.Placements()[0].position.x == doctest::Approx(10.25f));
     CHECK(plan.runs[0].corner.z + tables.Placements()[0].position.z == doctest::Approx(-39.75f));
+}
+
+TEST_CASE("The wind moves only the kinds whose mesh says how, as far as their model says")
+{
+    const Render::MeshBuffer tree = TreeMesh(1u, true);
+    const Render::MeshBuffer rock = TreeMesh(2u);
+    const std::array<glm::vec3, 2> positions{glm::vec3(0.f), glm::vec3(3.f, 0.f, 0.f)};
+    Render::PlacedFrame frame;
+    frame.bodies.push_back(
+        Render::PlacedBody{.list = ListOf({"pine", "rock"}, positions), .models = {ModelOf(tree), ModelOf(rock)}});
+    frame.bodies[0].models[0].sway = 1.5f;
+    Render::PlacedTables tables;
+    tables.Build(frame);
+
+    CHECK(tables.Kinds()[0].aabbMax.w == 1.5f);
+    CHECK(tables.Kinds()[1].aabbMax.w == 0.f);
+}
+
+TEST_CASE("A square is as wide as the wind can carry its copies, and no wider for ones it cannot move")
+{
+    const Render::MeshBuffer tree = TreeMesh(1u, true);
+    const Render::MeshBuffer rock = TreeMesh(2u);
+    const std::array<glm::vec3, 1> positions{glm::vec3(5.f, 0.f, 5.f)};
+    for (const Render::MeshBuffer *const mesh : {&tree, &rock})
+    {
+        Render::PlacedFrame frame;
+        frame.bodies.push_back(Render::PlacedBody{.list = ListOf({"kind"}, positions), .models = {ModelOf(*mesh)}});
+        Render::PlacedTables tables;
+        tables.Build(frame);
+        REQUIRE(tables.Squares().size() == 1u);
+        const Geometry::Aabb &box = tables.Squares()[0].box;
+        const float across = mesh->HasWind() ? kRadius + Render::MaxSwayReach(kRadius, 1.f) : kRadius;
+        CHECK(box.max.x - box.min.x == doctest::Approx(2.f * across));
+    }
+}
+
+TEST_CASE("The camera's view carries the wind to the graphics card, and a shadow map's copies stand still")
+{
+    const Render::MeshBuffer mesh = TreeMesh(1u, true);
+    const std::array<glm::vec3, 1> positions{glm::vec3(0.f, 0.f, -20.f)};
+    Render::PlacedFrame frame;
+    frame.bodies.push_back(Render::PlacedBody{.list = ListOf({"pine"}, positions), .models = {ModelOf(mesh)}});
+    Render::PlacedTables tables;
+    tables.Build(frame);
+
+    const Render::SwayView wind = Render::MakeSwayView(Render::Gusts{.speed = 8.f, .gustFactor = 1.5f},
+                                                       Render::SwaySettings{.radius = 90.f}, glm::dvec3(0.0), 12.0);
+    std::array<Render::PlacedView, 2> views{Camera(glm::dvec3(0.0)), Camera(glm::dvec3(0.0))};
+    views[0].sway = &wind;
+    Render::PlacedPlan plan;
+    Render::PlanPlacedViews(tables, frame, views, plan);
+
+    REQUIRE(plan.views.size() == 2u);
+    CHECK(plan.views[0].sway.x == 90.f);
+    CHECK(plan.views[0].gusts.wind == wind.gusts.wind);
+    CHECK(plan.views[0].gusts.cell == wind.gusts.cell);
+    CHECK(plan.views[1].sway.x == 0.f);
 }

@@ -812,6 +812,24 @@ void EditorOptionsPanel::DrawWaterSettings(const Frame &frame)
     ImGui::SetItemTooltip("Draws the level's Ocean and Lake components.");
 }
 
+// How far from the camera the wind is seen to move models.
+void EditorOptionsPanel::DrawSwaySettings(const Frame &frame)
+{
+    ImGui::TextUnformatted("Wind");
+    Assisi::Render::SwaySettings sway = frame.renderer.SwaySettings();
+    if (ImGui::SliderFloat("Sway Distance", &sway.radius, 0.f, Assisi::Render::kMaxSwayRadius, "%.0f m"))
+    {
+        frame.renderer.SetSwaySettings(sway);
+        frame.options.sway = frame.renderer.SwaySettings();
+    }
+    // Once the slider is let go of, rather than a file written for every step.
+    if (ImGui::IsItemDeactivatedAfterEdit())
+    {
+        frame.options.SaveToJson();
+    }
+    ImGui::SetItemTooltip("Trees and plants farther from the camera than this stand still. 0 keeps them all still.");
+}
+
 // Models far off, as flat pictures of themselves: how sharp the pictures are.
 void EditorOptionsPanel::DrawImpostorSettings(const Frame &frame)
 {
@@ -1314,6 +1332,10 @@ bool EditorOptionsPanel::Draw(const Frame &frame)
         ImGui::Separator();
 
         DrawImpostorSettings(frame);
+
+        ImGui::Separator();
+
+        DrawSwaySettings(frame);
 
         ImGui::Separator();
 

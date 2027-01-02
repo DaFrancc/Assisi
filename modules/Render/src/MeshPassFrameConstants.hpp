@@ -13,6 +13,7 @@
 #include <Assisi/Render/Fog.hpp>
 #include <Assisi/Render/GpuLayout.hpp>
 #include <Assisi/Render/ShadowSettings.hpp>
+#include <Assisi/Render/Sway.hpp>
 
 namespace Assisi::Render
 {
@@ -85,6 +86,9 @@ struct MeshPassFrameConstants
     /// y = the cascades a surface may be outside of, a bit each (see
     /// CascadeFit::partialMask), z and w unused.
     glm::uvec4 sunMaps;
+    /// The wind models move in. Before the cascades, where mesh.vert's copy
+    /// stops.
+    SwayConstants sway;
     /// One record per cascade: x = the distance from the camera it ends at (what the
     /// shader selects on), y = its constant depth bias already in the [0, 1]
     /// depth the shader compares in, z = its normal offset in world units,
@@ -141,7 +145,8 @@ ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, localShadowCounts, shadowCounts);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowParams, localShadowCounts);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowPcss, shadowParams);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, sunMaps, shadowPcss);
-ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowCascade, sunMaps);
+ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, sway, sunMaps);
+ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowCascade, sway);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, shadowViewProjection, shadowCascade);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, fog, shadowViewProjection);
 ASSISI_GPU_FIELD_AFTER(MeshPassFrameConstants, fogVolumes, fog);
