@@ -941,7 +941,7 @@ void GameApp::OnRender(Render::RenderFrame &frame)
     }
 
     _sceneRenderer->SetSimulationSeconds(SimulatedSeconds());
-    _sceneRenderer->SetWaterSeconds(PresentedSimulatedSeconds());
+    _sceneRenderer->SetWaterSeconds(PresentedSeconds(_stepTick));
     // Every frame, so a game's own options screen shows the change as it is made.
     _sceneRenderer->SetSwaySettings(GetOptions().sway);
     _sceneRenderer->SetViewingCamera(view && !_benchmark ? view->entity : ECS::NullEntity);
