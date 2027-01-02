@@ -40,6 +40,7 @@ has to look at the side it cares about. An event has:
 | `velocity` | `entity`'s velocity just before the impact, before the solver slowed it. |
 | `sensor` | Whether either side is a trigger. |
 | `piece`, `otherPiece` | The entities whose colliders touched: the part of `entity`, and of `other`, that did. The same as `entity` and `other` for a body made of one collider. |
+| `placed`, `otherPlaced` | Which copy touched, when `entity`, or `other`, is a [solid forest](rendering-placed-meshes.md#find-out-which-copy-was-hit). Empty otherwise. |
 
 Give each behaviour its own small system that checks for its own component,
 like `Window` above. Each one walks only that step's events, which are few.

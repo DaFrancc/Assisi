@@ -32,12 +32,13 @@ namespace Assisi::PhysicsTests
 /// The fixed step every test simulates at.
 inline constexpr float kStep = 1.f / 60.f;
 
-/// Collision models and heightmaps held in memory, for a test to name by id.
+/// Collision models, heightmaps and placement lists held in memory, for a test to name by id.
 class TestCollisionSource final : public Physics::CollisionSource
 {
 public:
     void Add(Core::AssetId id, Geometry::CollisionModel model) { _models[id] = std::move(model); }
     void AddHeightmap(Core::AssetId id, Geometry::Heightmap heightmap) { _heightmaps[id] = std::move(heightmap); }
+    void AddList(Core::AssetId id, Geometry::PlacementList list) { _lists[id] = std::move(list); }
 
     std::optional<Geometry::CollisionModel> Load(Core::AssetId id) const override
     {
@@ -61,13 +62,27 @@ public:
         return found->second;
     }
 
-    /// How many times a world has read a model, and a heightmap.
+    std::optional<Geometry::PlacementList> LoadPlacementList(Core::AssetId id) const override
+    {
+        ++listLoads;
+        const std::unordered_map<Core::AssetId, Geometry::PlacementList>::const_iterator found = _lists.find(id);
+        if (found == _lists.end())
+        {
+            return std::nullopt;
+        }
+        return found->second;
+    }
+
+    /// How many times a world has read a model, a heightmap, and a placement
+    /// list.
     mutable std::atomic<uint32_t> loads = 0;
     mutable std::atomic<uint32_t> heightmapLoads = 0;
+    mutable std::atomic<uint32_t> listLoads = 0;
 
 private:
     std::unordered_map<Core::AssetId, Geometry::CollisionModel> _models;
     std::unordered_map<Core::AssetId, Geometry::Heightmap> _heightmaps;
+    std::unordered_map<Core::AssetId, Geometry::PlacementList> _lists;
 };
 
 /// A scene and its world. Pinned, as both are: tests construct one in place.

@@ -295,7 +295,8 @@ class EditorApp : public Assisi::App::Application
     static std::optional<std::int64_t> SourceStamp(std::string_view vpath);
 
     /// Every kSourcePollSeconds, forgets each cooked asset whose files were
-    /// edited, so what uses it loads the new version.
+    /// edited, so what uses it loads the new version. What is solid follows once
+    /// nothing is playing.
     void ReloadEditedSources(float dt);
 
     // --- Setup ---
@@ -583,14 +584,14 @@ class EditorApp : public Assisi::App::Application
     // while the game is playing.
     void SubmitColliderWireframes();
 
-    // Whether a field is held while the selection is solid ground. Its bodies wait
-    // until it is let go: each step of a drag would build the ground again, which
-    // takes most of a second for a map kilometres wide.
+    // Whether a field is held while the selection is solid ground or a solid
+    // forest. Its bodies wait until it is let go: each step of a drag would build
+    // them again, which takes most of a second for ground kilometres wide.
     [[nodiscard]] bool IsEditingGround() const;
 
-    // The middle of the patch of ground whose outline is drawn: where the view
-    // meets @p ground, or below the camera when it looks elsewhere.
-    [[nodiscard]] glm::dvec3 GroundOutlineCentre(Assisi::ECS::Entity ground) const;
+    // The middle of the part of some ground or a forest whose outline is drawn:
+    // where the view meets anything solid, or the camera when it meets nothing.
+    [[nodiscard]] glm::dvec3 OutlineCentre() const;
 
     // Submits the collider volume's silhouette outline for one body: a box/sphere/
     // cylinder unit mesh scaled to the descriptor, a capsule as a cylinder + two
@@ -1736,6 +1737,10 @@ class EditorApp : public Assisi::App::Application
     // time it takes to look back at the game; each check stats every watched file.
     static constexpr float kSourcePollSeconds = 0.5f;
     float _sinceSourcePoll = 0.f;
+
+    // Files physics has still to read again. They wait while playing: ground and
+    // trees that changed under a game would spoil it.
+    std::vector<Assisi::Core::AssetId> _editedSources;
 
     // Mesh assets (by virtual path) the last reconcile left stale: their glTF
     // source changed in a way the conservative classifier couldn't auto-resolve.

@@ -83,12 +83,18 @@ void InitWorkerThread(int threadIndex)
 }
 #endif
 
+/// Jobs the pool has room for. One that is done keeps its place until a worker
+/// next runs, as the stepping thread does the work itself when they are slow to.
+/// On a busy machine a world stepped flat out gets through Jolt's own 2048 before
+/// any worker does, and then waits, or stops the program in a debug build.
+constexpr JPH::uint kMaxJobs = 16384u;
+
 struct JoltRuntime
 {
 #if defined(ASSISI_PHYSICS_TSAN)
     JPH::JobSystemSingleThreaded jobSystem;
 
-    JoltRuntime() { jobSystem.Init(JPH::cMaxPhysicsJobs); }
+    JoltRuntime() { jobSystem.Init(kMaxJobs); }
 #else
     // Default-constructed and then Init'd in the body rather than built by the
     // thread-starting constructor: Jolt requires the thread-init function to be
@@ -100,7 +106,7 @@ struct JoltRuntime
     JoltRuntime()
     {
         jobSystem.SetThreadInitFunction(&InitWorkerThread);
-        jobSystem.Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers,
+        jobSystem.Init(kMaxJobs, JPH::cMaxPhysicsBarriers,
                        static_cast<int>(std::thread::hardware_concurrency()) - 1);
     }
 #endif

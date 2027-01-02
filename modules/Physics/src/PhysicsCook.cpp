@@ -64,6 +64,12 @@ public:
         Core::Log::Warn("PhysicsWorld: heightmap {} cannot be read - this host loads none.", id.ToString());
         return std::nullopt;
     }
+
+    std::optional<Geometry::PlacementList> LoadPlacementList(Core::AssetId id) const override
+    {
+        Core::Log::Warn("PhysicsWorld: placement list {} cannot be read - this host loads none.", id.ToString());
+        return std::nullopt;
+    }
 };
 
 JPH::Vec3 ToJoltPoint(const glm::vec3 &point)
@@ -458,26 +464,37 @@ JPH::ShapeRefC PhysicsWorld::Impl::CookedShapeFor(const Collider &collider) cons
     return shape;
 }
 
+const std::vector<glm::vec3> &PhysicsWorld::Impl::OutlineFor(const CookedShapeKey &key,
+                                                             const JPH::ShapeRefC &shape) const
+{
+    using Outlines = std::unordered_map<CookedShapeKey, std::vector<glm::vec3>, CookedShapeKeyHash>;
+    Outlines::iterator found = outlines.find(key);
+    if (found == outlines.end())
+    {
+        found = outlines.emplace(key, shape != nullptr ? OutlineOf(*shape) : std::vector<glm::vec3>{}).first;
+    }
+    return found->second;
+}
+
+std::span<const glm::vec3> PhysicsWorld::Impl::OutlineOfBuilt(const JPH::Shape *shape) const
+{
+    for (const std::pair<const CookedShapeKey, JPH::ShapeRefC> &entry : cooked)
+    {
+        if (entry.second.GetPtr() == shape)
+        {
+            return OutlineFor(entry.first, entry.second);
+        }
+    }
+    return {};
+}
+
 void PhysicsWorld::CollisionAssetEdges(const Collider &collider, std::vector<glm::vec3> &out) const
 {
     out.clear();
-    if (!IsModelShape(collider.shape))
+    if (IsModelShape(collider.shape))
     {
-        return;
+        out = _impl->OutlineFor(Impl::CookedKeyOf(collider), _impl->CookedShapeFor(collider));
     }
-    const CookedShapeKey key = Impl::CookedKeyOf(collider);
-    using Outlines = std::unordered_map<CookedShapeKey, std::vector<glm::vec3>, CookedShapeKeyHash>;
-    Outlines::iterator found = _impl->outlines.find(key);
-    if (found == _impl->outlines.end())
-    {
-        std::vector<glm::vec3> edges;
-        if (const JPH::ShapeRefC shape = _impl->CookedShapeFor(collider); shape != nullptr)
-        {
-            edges = OutlineOf(*shape);
-        }
-        found = _impl->outlines.emplace(key, std::move(edges)).first;
-    }
-    out = found->second;
 }
 
 uint32_t PhysicsWorld::CookedShapeCount() const
@@ -499,8 +516,31 @@ void PhysicsWorld::InvalidateCollisionAssets()
     _impl->models.clear();
     _impl->cooked.clear();
     _impl->outlines.clear();
+    _impl->CollectBuiltGround();
     _impl->terrains.clear();
     Rebuild();
+}
+
+void PhysicsWorld::ReloadCollisionAsset(Core::AssetId id)
+{
+    ASSISI_ASSERT(!_impl->stepping, "PhysicsWorld::ReloadCollisionAsset called while the world is stepping");
+    for (TerrainShape &terrain : _impl->terrains)
+    {
+        if (terrain.key.heightmap == id)
+        {
+            terrain.isOutdated = true;
+            _impl->groundChanged = true;
+        }
+    }
+    for (std::pair<const std::uint32_t, Impl::PlacedBodies> &forest : _impl->forests)
+    {
+        if (forest.second.list == id)
+        {
+            // Names no list, so it matches none and is built again.
+            forest.second.list = Core::AssetId{};
+            _impl->outdatedForests.push_back(ECS::Entity{forest.first, _impl->slots[forest.first].generation});
+        }
+    }
 }
 
 } // namespace Assisi::Physics

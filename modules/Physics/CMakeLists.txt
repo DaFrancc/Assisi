@@ -18,6 +18,7 @@ target_sources(Assisi-Physics
     "src/PhysicsContacts.cpp"
     "src/PhysicsJoints.cpp"
     "src/PhysicsParts.cpp"
+    "src/PhysicsPlaced.cpp"
     "src/PhysicsQueries.cpp"
     "src/PhysicsReconcile.cpp"
     "src/PhysicsTerrain.cpp"

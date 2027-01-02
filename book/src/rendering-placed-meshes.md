@@ -1,9 +1,9 @@
 # Forests and other repeated models
 
 A forest is the same few trees over and over. If every tree were an entity, the
-processor would have to look at each one every frame, and 50,000 of them would
-take most of the frame. **`PlacedMeshes`**, in `<Assisi/ECS/PlacedMeshes.hpp>`,
-is one component that draws them all from a file.
+processor would have to look at each one every frame, which takes 3 to 4
+milliseconds for 50,000 of them. **`PlacedMeshes`**, in
+`<Assisi/ECS/PlacedMeshes.hpp>`, is one component that draws them all from a file.
 
 The file is a **placement list**: one line for each copy, saying what it is and
 where it stands. The graphics card keeps the list and picks what is in view by
@@ -73,6 +73,52 @@ triangles up close and then 500 works well: a 20 metre tree changes to the
 simpler one about 75 metres away. A third level is worth having too, because the
 sun's shadows of trees use it.
 
+### Step 4: Make it solid
+
+So far everything walks through the copies. To have them stop characters, bullets
+and falling objects:
+
+1. In each entry of `models`, set `collisionAsset` to a model with the solid
+   shape. A kind without one, such as grass, stays not solid.
+2. Add a `Collider` to the same entity, and set its `shape` to `Placed`.
+
+For a tree, make a small extra model of only the trunk and use that. If you
+choose the tree itself, its shape is wrapped around the whole crown, and
+characters bump into the air beside the trunk. You can also draw the trunk's
+shape inside the tree's own file: see
+[Collision from a model](physics-model-collision.md). For a boulder, its own
+model is fine.
+
+Each copy is as large, and turned the same way, as it is drawn. They never move,
+so the entity can't have a `RigidBody` or be a child of something that does.
+`friction`, `restitution` and the collision channels are set on the `Collider` and
+are the same for every copy.
+
+The editor draws green lines around the solid copies within 50 metres of the
+point you are looking at. While you drag a number in the inspector with the
+forest selected, they stay as they were and catch up when you let go.
+
+## Find out which copy was hit
+
+A hit on a solid copy gives the forest's entity, and the copy's **number** in
+`placed`. The number is its line in the file, counted from 0 and not counting the
+first line, which names the columns. It is the same for every player and every
+time the game runs.
+
+```cpp
+const std::optional<Assisi::Physics::QueryHit> hit =
+    ctx.world.physics.CastRay(eye, forward * kAxeReach, filter, player);
+if (hit.has_value() && hit->placed.has_value())
+{
+    ChopTree(hit->entity, *hit->placed);
+}
+```
+
+`placed` is empty when what was hit isn't a copy.
+[Contact events](physics-contacts.md#contact-events) have the same number:
+`placed` for `entity` and `otherPlaced` for `other`. Touching two trees at once is
+two contacts.
+
 ## Far copies are flat pictures
 
 A copy that covers less than an eighth of the screen's height is drawn as an
@@ -111,9 +157,7 @@ larger than 1080p, sharper ones are worth having: see
 
 ## Hide and show copies while playing
 
-Each copy has a **number**: its line in the file, counted from 0 and not
-counting the first line, which names the columns. A copy's number is the same
-for every player and every time the game runs.
+Use the copy's number, as above:
 
 ```cpp
 #include <Assisi/ECS/PlacedMeshes.hpp>
@@ -125,8 +169,11 @@ Assisi::ECS::HidePlaced(placed, treeNumber);
 Assisi::ECS::ShowPlaced(placed, treeNumber);
 ```
 
-The copy and its shadow are gone in the next frame. To drop a falling trunk where
-the tree stood, spawn an entity there as you hide the tree.
+The copy and its shadow are gone in the next frame. A solid copy stops being solid
+too, and what rested on it falls. Showing it makes it solid again.
+
+To drop a falling trunk where the tree stood, spawn an entity there as you hide
+the tree.
 
 - **Saving:** `hidden` is saved with the entity, so a saved game remembers which
   trees are gone.
@@ -134,19 +181,21 @@ the tree stood, spawn an entity there as you hide the tree.
   trees hidden. See [Multiplayer](multiplayer.md).
 - **Adding a line in the middle of the file changes the numbers after it.** Once
   players have saved games, add new copies at the end.
+- **Deleting a line changes the numbers after it too.** To take a copy out for
+  good once players have saved games, keep its line and change its `kind` to a
+  name with no entry in `models`, such as `removed`. Nothing is drawn or solid
+  there, and every other copy keeps its number.
 
 ## `PlacedMeshes` fields
 
 | Field | What it does |
 |---|---|
 | `list` | The placement list. |
-| `models` | For each kind: its name, its `mesh`, and its `options`: `CastsShadows` and `Impostor`, both on to begin with. |
+| `models` | For each kind: its name, its `mesh`, the `collisionAsset` that makes it solid, and its `options`: `CastsShadows` and `Impostor`, both on to begin with. |
 | `hidden` | The numbers of the copies that are not there, in any order. |
 
 ## Limits
 
-- **Copies are not solid.** Characters walk through them. Give the few that
-  matter colliders on entities of their own.
 - **[See-through materials](rendering-materials.md#see-through-materials) are not
   drawn.** Use a [masked](rendering-materials.md) material for leaves.
 - **Every copy of a kind looks the same.** To have trees with other materials,
@@ -166,9 +215,12 @@ desktop PC with an RX 9070 XT, with trees of 1,500, 500 and 150 triangles on a m
 | 200,000, spread evenly | 1.7 milliseconds |
 | 52,683, in thick woods | 1.0 to 1.2 milliseconds |
 
-The processor takes less than 0.1 milliseconds for any of them. With the same
-52,683 trees as entities, it took 21.
+The processor takes about 0.1 milliseconds for any of them. With the same
+52,683 trees as entities, it took 3.3 to 4.2.
 
+- **Making the trees solid costs almost nothing each frame.** All 52,496 trees in
+  one map add about 16 MB of memory and 0.02 seconds of loading, whether they are
+  one kind or eight.
 - **Only what is in view costs anything**, so a wide view over a valley costs more
   than standing in a small clearing.
 - **A tree behind a hill is still drawn.** Only trees outside the view are left

@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <typeindex>
@@ -23,7 +24,9 @@
 #include <Assisi/Core/BitStream.hpp>
 #include <Assisi/Core/CookedBlob.hpp>
 #include <Assisi/Core/CookedPayload.hpp>
+#include <Assisi/Core/InternedString.hpp>
 #include <Assisi/Core/Reflect/AssetTypeRegistry.hpp>
+#include <Assisi/ECS/PlacedMeshes.hpp>
 #include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/ECS/Transform.hpp>
 #include <Assisi/Geometry/CookedMesh.hpp>
@@ -31,8 +34,10 @@
 #include <Assisi/Geometry/MaterialData.hpp>
 #include <Assisi/Geometry/MeshData.hpp>
 #include <Assisi/Geometry/MeshValidate.hpp>
+#include <Assisi/Geometry/PlacementList.hpp>
 #include <Assisi/Image/CookedTexture.hpp>
 #include <Assisi/Physics/PhysicsComponents.hpp>
+#include <Assisi/Physics/PhysicsWorld.hpp>
 
 using namespace Assisi;
 
@@ -272,4 +277,94 @@ TEST_CASE("A world with no renderer has the ground of a cooked heightmap, and th
     }
     // Halfway from -4 to 6, and half the box above that.
     CHECK(world.scene.Get<ECS::Transform>(box)->position.y == doctest::Approx(1.5).epsilon(0.02));
+}
+
+TEST_CASE("The cooked collision source reads the placement list the cook writes, and nothing else as one")
+{
+    Geometry::Placement far;
+    far.position = glm::vec3(200.f, 0.f, 0.f);
+    far.kind = 1u;
+    Geometry::Placement near;
+    near.size = 2.f;
+    const std::expected<Geometry::PlacementList, Core::AssetError> list =
+        Geometry::MakePlacementList({"pine", "rock"}, {far, near});
+    REQUIRE(list.has_value());
+
+    MemoryProvider provider;
+    Core::BitWriter writer;
+    Core::WriteCookedHeader(writer, Geometry::kPlacementListKind);
+    writer.WriteBytes(Geometry::WritePlacementList(*list));
+    const Core::AssetId id = provider.Add("placements/forest.aplc", Bytes(writer));
+    Core::BitWriter shader;
+    Core::WriteShaderBlob(shader, std::array{std::byte{0x03}});
+    const Core::AssetId shaderId = provider.Add("shaders/mesh.vert.spv", Bytes(shader));
+
+    App::CookedCollisionSource source;
+    CHECK_FALSE(source.LoadPlacementList(id).has_value());
+    source.Read(provider);
+    const std::optional<Geometry::PlacementList> read = source.LoadPlacementList(id);
+    REQUIRE(read.has_value());
+    CHECK(read->kinds == list->kinds);
+    REQUIRE(read->places.size() == 2u);
+    CHECK(read->placements[read->places[0]].position == far.position);
+    CHECK(read->placements[read->places[1]].size == near.size);
+    CHECK_FALSE(source.LoadPlacementList(shaderId).has_value());
+    CHECK_FALSE(source.LoadHeightmap(id).has_value());
+}
+
+TEST_CASE("A world with no renderer has the solid trees of a cooked list")
+{
+    // A metre across and 8 m high.
+    constexpr float kHalf = 0.5f;
+    constexpr float kHeight = 8.f;
+    Geometry::MeshData trunk;
+    for (const float y : {0.f, kHeight})
+    {
+        for (const float x : {-kHalf, kHalf})
+        {
+            for (const float z : {-kHalf, kHalf})
+            {
+                Geometry::Vertex corner{};
+                corner.Position = glm::vec3(x, y, z);
+                trunk.Vertices.push_back(corner);
+            }
+        }
+    }
+    trunk.Indices = {0u, 1u, 2u, 4u, 5u, 6u};
+    Geometry::EnsureSubMeshTables(trunk);
+
+    Geometry::Placement tree;
+    tree.position = glm::vec3(3.f, 0.f, 0.f);
+    const std::expected<Geometry::PlacementList, Core::AssetError> list =
+        Geometry::MakePlacementList({"pine"}, {Geometry::Placement{}, tree});
+    REQUIRE(list.has_value());
+
+    MemoryProvider provider;
+    Core::BitWriter meshWriter;
+    Geometry::WriteCookedMesh(meshWriter, trunk, std::array<Core::AssetId, 1>{});
+    const Core::AssetId meshId = provider.Add("models/trunk.gltf", Bytes(meshWriter));
+    Core::BitWriter listWriter;
+    Core::WriteCookedHeader(listWriter, Geometry::kPlacementListKind);
+    listWriter.WriteBytes(Geometry::WritePlacementList(*list));
+    const Core::AssetId listId = provider.Add("placements/forest.aplc", Bytes(listWriter));
+    App::CookedCollisionSource source;
+    source.Read(provider);
+
+    App::World world{source};
+    const ECS::Entity forest = world.scene.Create();
+    REQUIRE(world.scene.Add(forest, ECS::Transform{}) != nullptr);
+    REQUIRE(world.scene.Add(forest, ECS::PlacedMeshes{.list = listId,
+                                                      .models = {ECS::PlacedModel{.kind = Core::InternedString("pine"),
+                                                                                  .collisionAsset = meshId}}}) !=
+            nullptr);
+    Physics::Collider solid;
+    solid.shape = Physics::ColliderShape::Placed;
+    REQUIRE(world.scene.Add(forest, solid) != nullptr);
+    world.physics.Reconcile();
+
+    const std::optional<Physics::QueryHit> hit =
+        world.physics.CastRay({3.0, 1.0, 5.0}, {0.f, 0.f, -10.f}, Physics::CollisionFilter{}, ECS::NullEntity);
+    REQUIRE(hit.has_value());
+    CHECK(hit->entity == forest);
+    CHECK(hit->placed == 1u);
 }

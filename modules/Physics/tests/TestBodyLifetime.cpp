@@ -288,3 +288,42 @@ TEST_CASE("A body past the world's limit is not built, and the rest are")
     }
     CHECK_FALSE(test.world.HasBody(boxes[kLimit]));
 }
+
+TEST_CASE("What rests on something falls when it is taken away")
+{
+    TestScene test;
+    (void)AddFloor(test.scene);
+    const ECS::Entity shelf = AddBody(test.scene, {0.0, 3.0, 0.0}, Box(glm::vec3(1.f, 0.2f, 1.f), true));
+    const ECS::Entity box = AddBody(test.scene, {0.0, 3.6, 0.0}, Box(glm::vec3(0.3f), false));
+    constexpr int32_t kSettleSteps = 200;
+    Step(test.world, kSettleSteps);
+    REQUIRE_FALSE(test.world.IsBodyActive(box));
+    const double rested = test.scene.Get<ECS::Transform>(box)->position.y;
+
+    SUBCASE("destroyed")
+    {
+        test.scene.Destroy(shelf);
+        test.scene.FlushDestroyed();
+    }
+    SUBCASE("its collider removed")
+    {
+        REQUIRE(test.scene.Remove<Physics::Collider>(shelf) == ECS::RemoveResult::Removed);
+    }
+    SUBCASE("turned off")
+    {
+        test.scene.GetMut<Physics::Collider>(shelf)->enabled = false;
+    }
+    SUBCASE("told to collide with nothing")
+    {
+        test.scene.GetMut<Physics::Collider>(shelf)->collidesWith = {};
+    }
+    SUBCASE("made smaller")
+    {
+        test.scene.GetMut<Physics::Collider>(shelf)->halfExtents = glm::vec3(0.05f);
+    }
+
+    // A shelf made smaller may still hold it, lower down.
+    constexpr double kFell = 0.1;
+    Step(test.world, kSettleSteps);
+    CHECK(test.scene.Get<ECS::Transform>(box)->position.y < rested - kFell);
+}

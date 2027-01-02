@@ -43,6 +43,11 @@ enum class ColliderShape : std::uint8_t
     /// size it takes. Static only: on or below something that moves it is an
     /// error, and the collider is left out.
     Terrain,
+
+    /// The copies drawn by the PlacedMeshes on the same entity, each a body of
+    /// its own, shaped by its kind's `collisionAsset`. Static only, as Terrain
+    /// is. A query or a contact names the copy by its number.
+    Placed,
     Count_,
 };
 
@@ -167,8 +172,9 @@ enum class LockedAxis : std::uint8_t
 /// depends on what is above it; see ColliderRole. The shape is built at the
 /// entity's world scale, composed through its parents; a sphere or a capsule
 /// takes one scale on every axis and a cylinder one across its round axes, so
-/// a non-uniform scale on those is clamped, with a warning. The Terrain shape
-/// lies as the ground is drawn: it takes no scale, no turn and no offset.
+/// a non-uniform scale on those is clamped, with a warning. The Terrain and
+/// Placed shapes lie as they are drawn: they take no scale, no turn and no
+/// offset.
 ///
 /// `shape` is a radio source: each dimension field lists the shapes it applies
 /// to and vanishes from the inspector for the others.

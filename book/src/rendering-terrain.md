@@ -87,7 +87,8 @@ at. They show the shape that objects stand on. If you don't see them, press
 hidden while you play.
 
 While you drag a number in the inspector with solid ground selected, the lines
-stay as they were and catch up when you let go.
+stay as they were. They catch up within about a second of letting go, as the solid
+ground is built in the background. The same goes for a heightmap you save again.
 
 ## Cover it with several materials
 

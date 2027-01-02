@@ -77,6 +77,8 @@ public:
 
     [[nodiscard]] std::optional<Geometry::Heightmap> LoadHeightmap(Core::AssetId id) const override;
 
+    [[nodiscard]] std::optional<Geometry::PlacementList> LoadPlacementList(Core::AssetId id) const override;
+
 private:
     const Core::AssetProvider *_provider = nullptr;
 };

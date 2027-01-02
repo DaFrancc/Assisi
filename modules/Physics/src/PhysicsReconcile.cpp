@@ -14,6 +14,7 @@
 
 #include <Assisi/Core/Logger.hpp>
 #include <Assisi/ECS/Hierarchy.hpp>
+#include <Assisi/ECS/PlacedMeshes.hpp>
 #include <Assisi/ECS/Scene.hpp>
 #include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/ECS/TransformPose.hpp>
@@ -163,8 +164,11 @@ void PhysicsWorld::Impl::ReconcileScene(float stepTime)
     // gained, edited or lost retune it in place.
     scratchChanged.clear();
     scratchChanged.insert(scratchChanged.end(), scratchRemoved.begin(), scratchRemoved.end());
+    CollectBuiltGround();
+    AppendOutdated(scratchChanged);
     scene.ChangedSince<Collider>(changeCursor, scratchChanged);
     scene.ChangedSince<ECS::Terrain>(changeCursor, scratchChanged);
+    scene.ChangedSince<ECS::PlacedMeshes>(changeCursor, scratchChanged);
     scene.ChangedSince<RigidBody>(changeCursor, scratchChanged);
     scene.ChangedSince<Character>(changeCursor, scratchChanged);
     scene.ChangedSince<CharacterLocomotion>(changeCursor, scratchChanged);
@@ -173,6 +177,7 @@ void PhysicsWorld::Impl::ReconcileScene(float stepTime)
     scene.ChangedSince<ECS::Parent>(changeCursor, scratchChanged);
     complete = scene.RemovedSince<RigidBody>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<ECS::Terrain>(changeCursor, scratchChanged) && complete;
+    complete = scene.RemovedSince<ECS::PlacedMeshes>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<CharacterLocomotion>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<SourceMovement>(changeCursor, scratchChanged) && complete;
     complete = scene.RemovedSince<ArcadeMovement>(changeCursor, scratchChanged) && complete;
@@ -274,7 +279,8 @@ PhysicsWorld::Impl::WantedSlot PhysicsWorld::Impl::WantedFor(ECS::Entity entity)
     case ColliderRole::Count_:
         break;
     }
-    return WantedSlot{ECS::NullEntity, SlotKind::Body};
+    const bool copies = scene.Get<Collider>(entity)->shape == ColliderShape::Placed;
+    return WantedSlot{ECS::NullEntity, copies ? SlotKind::Placed : SlotKind::Body};
 }
 
 void PhysicsWorld::Impl::SyncEntity(ECS::Entity entity)
@@ -339,6 +345,10 @@ void PhysicsWorld::Impl::SyncEntity(ECS::Entity entity)
         {
             EditCharacter(entity, *scene.Get<Character>(entity));
         }
+        break;
+    case SlotKind::Placed:
+        SyncPlaced(entity, *scene.Get<Collider>(entity),
+                   WorldPoseOf(scene, entity, *scene.Get<ECS::Transform>(entity)).position);
         break;
     case SlotKind::Empty:
     case SlotKind::Count_:
@@ -513,7 +523,14 @@ void PhysicsWorld::Impl::EditBody(ECS::Entity entity, const JPH::ShapeRefC &shap
     // The mass is set below: a kinematic body's shape may have none of its own.
     if (shape != nullptr)
     {
+        // What rests on a static body sleeps on when it shrinks from under it.
+        JPH::AABox touched = BoundsOf(slot.body);
         bodies.SetShape(slot.body, shape, /*inUpdateMassProperties=*/ false, wake);
+        if (!moving)
+        {
+            touched.Encapsulate(BoundsOf(slot.body));
+            WakeInside(touched, slot.filter);
+        }
     }
     // A new shape may move the centre of mass a joint is held about, and a new
     // motion may make a joint buildable or not.
@@ -581,6 +598,8 @@ void PhysicsWorld::Impl::SetBodyFilter(BodySlot &slot, CollisionFilter filter, B
     {
         return;
     }
+    // Under the old filter, which is what something resting on it was held by.
+    WakeInside(slot.body);
     physicsSystem.GetBodyInterface().SetObjectLayer(slot.body, LayerFor(filter, motion));
     {
         // Sensor-ness is a body flag rather than part of the layer, and Jolt
@@ -718,6 +737,12 @@ void PhysicsWorld::Impl::PushTransform(ECS::Entity entity, float stepTime)
             RePlacePiece(entity);
         }
         StampTransform(entity);
+        return;
+    }
+
+    if (slot->kind == SlotKind::Placed)
+    {
+        SyncPlaced(entity, slot->collider, world.position);
         return;
     }
 
@@ -871,10 +896,7 @@ void PhysicsWorld::Impl::DestroySlot(std::uint32_t index)
     // step cannot say so — the body will be gone. Build those Exits now and let
     // the next Update() deliver them.
     const ECS::Entity entity{index, slot.generation};
-    if (slot.kind != SlotKind::Piece)
-    {
-        EmitExitsFor(slot.body, pendingExits);
-    }
+    EmitExitsOf(slot, pendingExits);
 
     switch (slot.kind)
     {
@@ -900,6 +922,12 @@ void PhysicsWorld::Impl::DestroySlot(std::uint32_t index)
         {
             DetachJointsTouching(entity);
         }
+        // What rested on it is asleep, and would hang where it was. Nothing rests
+        // on a trigger.
+        if (slot.filter.channel != CollisionChannel::Trigger)
+        {
+            WakeInside(slot.body);
+        }
         JPH::BodyInterface &bodies = physicsSystem.GetBodyInterface();
         bodies.RemoveBody(slot.body);
         bodies.DestroyBody(slot.body);
@@ -913,6 +941,9 @@ void PhysicsWorld::Impl::DestroySlot(std::uint32_t index)
         }
         break;
     }
+    case SlotKind::Placed:
+        DestroyPlaced(index);
+        break;
     case SlotKind::Empty:
     case SlotKind::Count_:
         break;
@@ -974,6 +1005,11 @@ void PhysicsWorld::Impl::DestroyAll()
             ForgetBodyState(ECS::Entity{index, slot.generation});
         }
     }
+    for (const std::pair<const std::uint32_t, PlacedBodies> &forest : forests)
+    {
+        DestroyBodies(forest.second.bodies);
+    }
+    forests.clear();
     slots.clear();
     awake.clear();
     sweptThisStep.clear();

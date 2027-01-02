@@ -12,15 +12,19 @@
 #include "PhysicsTestScene.hpp"
 
 #include <Assisi/Core/AssetId.hpp>
+#include <Assisi/Core/JobSystem.hpp>
 #include <Assisi/ECS/Terrain.hpp>
 #include <Assisi/Geometry/Heightmap.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <future>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -174,6 +178,45 @@ void CheckHeights(const Physics::PhysicsWorld &world, ECS::Entity ground, const 
     // Rough ground goes from its lowest to its highest within any few squares.
     CHECK(worst < kHeightShare * static_cast<double>(terrain.highest - terrain.lowest));
 }
+
+/// A pool of one worker that starts nothing until it is let go, so what a build
+/// leaves in place while it waits can be looked at.
+class HeldWorker
+{
+  public:
+    HeldWorker()
+    {
+        const std::shared_future<void> opened = _gate.get_future().share();
+        jobs.Run(Core::Pool::Worker, [opened]() { opened.wait(); });
+    }
+
+    ~HeldWorker() { LetGo(); }
+
+    HeldWorker(const HeldWorker &) = delete;
+    HeldWorker &operator=(const HeldWorker &) = delete;
+
+    void LetGo()
+    {
+        if (!_open)
+        {
+            _gate.set_value();
+            _open = true;
+        }
+    }
+
+    /// Lets go and waits for everything queued.
+    void Finish()
+    {
+        LetGo();
+        jobs.Shutdown();
+    }
+
+    Core::JobSystem jobs{1u};
+
+  private:
+    std::promise<void> _gate;
+    bool _open = false;
+};
 
 } // namespace
 
@@ -465,7 +508,7 @@ TEST_CASE("Terrain: ground on or below something that moves is refused, and come
     REQUIRE(test.scene.Add(ground, Physics::RigidBody{}) != nullptr);
     test.world.Reconcile();
     CHECK_FALSE(test.world.HasBody(ground));
-    CHECK(log.Mentions("ground never moves"));
+    CHECK(log.Mentions("that shape never moves"));
 
     test.scene.Remove<Physics::RigidBody>(ground);
     test.world.Reconcile();
@@ -549,4 +592,101 @@ TEST_CASE("Terrain: the outline follows the ground around a point and no further
     test.world.Reconcile();
     test.world.TerrainEdges(ground, middle + glm::dvec3(200.0, 0.0, 0.0), edges);
     CHECK(edges.empty());
+}
+
+TEST_CASE("Terrain: ground built on a worker appears when it is done, and edited ground stays as it was until then")
+{
+    TestScene test;
+    test.collision.AddHeightmap(kFlat, Flat(0.5f));
+    HeldWorker first;
+    const ECS::Entity ground =
+        AddGround(test.scene, ECS::Transform{}, ECS::Terrain{.heightmap = kFlat, .width = 128.f, .highest = 20.f});
+    test.world.Reconcile(&first.jobs);
+    CHECK_FALSE(HeightAtMiddle(test.world).has_value());
+    first.Finish();
+    test.world.Reconcile(&first.jobs);
+    CHECK(HeightAtMiddle(test.world).value_or(-1.0) == doctest::Approx(10.0).epsilon(0.001));
+
+    HeldWorker second;
+    test.scene.GetMut<ECS::Terrain>(ground)->highest = 40.f;
+    test.world.Reconcile(&second.jobs);
+    test.world.Reconcile(&second.jobs);
+    CHECK(HeightAtMiddle(test.world).value_or(-1.0) == doctest::Approx(10.0).epsilon(0.001));
+    std::vector<glm::vec3> edges;
+    test.world.TerrainEdges(ground, glm::dvec3(0.0), edges);
+    CHECK_FALSE(edges.empty());
+    second.Finish();
+    test.world.Reconcile(&second.jobs);
+    CHECK(HeightAtMiddle(test.world).value_or(-1.0) == doctest::Approx(20.0).epsilon(0.001));
+    CHECK(test.collision.heightmapLoads == 2u);
+}
+
+TEST_CASE("Terrain: a step waits for ground still being built")
+{
+    TestScene test;
+    test.collision.AddHeightmap(kFlat, Flat(0.5f));
+    HeldWorker worker;
+    (void)AddGround(test.scene, ECS::Transform{}, ECS::Terrain{.heightmap = kFlat, .width = 128.f, .highest = 20.f});
+    test.world.Reconcile(&worker.jobs);
+    worker.LetGo();
+    Step(test.world);
+    CHECK(HeightAtMiddle(test.world).value_or(-1.0) == doctest::Approx(10.0).epsilon(0.001));
+    CHECK(test.collision.heightmapLoads == 1u);
+}
+
+TEST_CASE("Terrain: a heightmap that changed is read again, and nothing else is")
+{
+    TestScene test;
+    test.collision.AddHeightmap(kFlat, Flat(0.5f));
+    test.collision.AddHeightmap(kRough, Flat(1.f));
+    (void)AddGround(test.scene, ECS::Transform{}, ECS::Terrain{.heightmap = kFlat, .width = 128.f, .highest = 20.f});
+    (void)AddGround(test.scene, ECS::Transform{.position = {1000.0, 0.0, 0.0}},
+                    ECS::Terrain{.heightmap = kRough, .width = 128.f, .highest = 20.f});
+    test.world.Reconcile();
+    REQUIRE(test.collision.heightmapLoads == 2u);
+
+    test.collision.AddHeightmap(kFlat, Flat(0.25f));
+    test.world.Reconcile();
+    CHECK(HeightAtMiddle(test.world).value_or(-1.0) == doctest::Approx(10.0).epsilon(0.001));
+    test.world.ReloadCollisionAsset(kFlat);
+    test.world.Reconcile();
+    CHECK(HeightAtMiddle(test.world).value_or(-1.0) == doctest::Approx(5.0).epsilon(0.001));
+    CHECK(test.collision.heightmapLoads == 3u);
+}
+
+TEST_CASE("Terrain: a heightmap that could not be read is tried again once its file changed")
+{
+    TestScene test;
+    (void)AddGround(test.scene, ECS::Transform{}, ECS::Terrain{.heightmap = kFlat, .width = 128.f, .highest = 20.f});
+    test.world.Reconcile();
+    REQUIRE_FALSE(HeightAtMiddle(test.world).has_value());
+    test.collision.AddHeightmap(kFlat, Flat(0.5f));
+    test.world.ReloadCollisionAsset(kFlat);
+    test.world.Reconcile();
+    CHECK(HeightAtMiddle(test.world).value_or(-1.0) == doctest::Approx(10.0).epsilon(0.001));
+}
+
+TEST_CASE("Terrain: a world that goes while a worker builds its ground waits for it")
+{
+    TestCollisionSource collision;
+    collision.AddHeightmap(kFlat, Flat(0.5f));
+    HeldWorker worker;
+    std::thread opener;
+    {
+        ECS::Scene scene;
+        Physics::PhysicsWorld world(scene, collision);
+        (void)AddGround(scene, ECS::Transform{}, ECS::Terrain{.heightmap = kFlat, .width = 128.f});
+        world.Reconcile(&worker.jobs);
+        REQUIRE(collision.heightmapLoads == 0u);
+        // Let go well after the world has started to go.
+        opener = std::thread(
+            [&worker]()
+            {
+                constexpr std::chrono::milliseconds kLate{100};
+                std::this_thread::sleep_for(kLate);
+                worker.LetGo();
+            });
+    }
+    CHECK(collision.heightmapLoads == 1u);
+    opener.join();
 }
